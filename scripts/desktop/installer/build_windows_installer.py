@@ -118,8 +118,10 @@ def main():
 
     try:
         files, total_bytes = payload_entries(args.payload)
-        with TemporaryDirectory(prefix='studio-nsis-') as temporary:
+        with (TemporaryDirectory(prefix='studio-nsis-') as temporary,
+              TemporaryDirectory(prefix='studio-setup-', dir=args.output.parent) as pending):
             workspace = Path(temporary)
+            candidate = Path(pending) / args.output.name
             stub = workspace / 'CallflowStudio-installer.exe'
             shutil.copyfile(SCRIPT, workspace / SCRIPT.name)
             write_include(workspace / 'payload.nsh', stub, files, total_bytes, args.version)
@@ -127,12 +129,15 @@ def main():
                            cwd=workspace, check=True)
             # Windows tar supports a ZIP after an executable prefix. Appending its
             # records avoids NSIS mapping the whole desktop payload while building.
-            with args.output.open('xb') as setup:
+            with candidate.open('xb') as setup:
                 setup.write(stub.read_bytes())
-            with ZipFile(args.output, 'a', compression=ZIP_DEFLATED, compresslevel=3) as bundle:
+            with ZipFile(candidate, 'a', compression=ZIP_DEFLATED, compresslevel=3) as bundle:
                 for relative, source in sorted(files.items()):
                     bundle.write(source, relative)
-        checksum.write_text(f'{sha256(args.output)}  {args.output.name}\n', encoding='ascii')
+            pending_checksum = candidate.with_suffix('.exe.sha256')
+            pending_checksum.write_text(f'{sha256(candidate)}  {args.output.name}\n', encoding='ascii')
+            candidate.rename(args.output)
+            pending_checksum.rename(checksum)
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'{error}\n')
     print(f'{args.output} ({len(files)} verified payload files)')
