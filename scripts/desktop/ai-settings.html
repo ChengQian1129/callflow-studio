@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>Configure AI</title>
+  <link rel="stylesheet" href="ai-settings.css">
+  <script src="ai-settings-page.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Configure AI</h1>
+    <p>Use an OpenAI Responses model for descriptions and questions in this project.</p>
+    <form autocomplete="off">
+      <label for="model">Model ID</label>
+      <input id="model" name="model" type="text" required maxlength="128" spellcheck="false" autofocus>
+      <label for="key">OpenAI API key</label>
+      <input id="key" name="key" type="password" maxlength="1024" required spellcheck="false" autocomplete="new-password">
+      <p class="status" role="alert"></p>
+      <footer>
+        <button type="button" id="cancel">Cancel</button>
+        <button type="submit">Save and reopen</button>
+      </footer>
+    </form>
+  </main>
+</body>
+</html>

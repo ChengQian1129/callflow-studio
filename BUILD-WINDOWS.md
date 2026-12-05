@@ -30,9 +30,17 @@ Use a new output directory outside the unpacked source tree.
    python -B scripts/package_windows_studio.py --frontend "$studioBuild/frontend" --python-home $pythonHome --packages "$studioBuild/packages" --install-report "$studioBuild/python-install.json" --decoder $decoder --electron-zip $electronZip --project-license LICENSE --omit-message-catalog --out "$studioBuild/CallflowStudio-win-x64"
    ```
 
-4. Extract the result and double-click `Callflow Studio.exe`. Run
-   `Get-FileHash <zip-file>` to check the result against the SHA-256 sidecar.
-   `FRONTEND-THIRD-PARTY-NOTICES.txt` is included in the desktop ZIP.
+4. Build the setup executable with the [NSIS 3.11](https://nsis.sourceforge.io/Download) compiler.
+   Set `$makensis` to the path to `makensis.exe`.
+
+   ```powershell
+   python -B scripts/desktop/installer/build_windows_installer.py --makensis $makensis --payload "$studioBuild/CallflowStudio-win-x64" --output "$studioBuild/CallflowStudio-Setup.exe" --version 0.1.0
+   ```
+
+   Open setup and select an installation folder. After setup, open Callflow
+   Studio and use **File → Open Project Folder** to choose where to keep a project.
+   Run `Get-FileHash` on the setup executable or portable ZIP to check the result
+   against its SHA-256 sidecar. Both include `FRONTEND-THIRD-PARTY-NOTICES.txt`.
    The bundled catalog is empty in this source draft. Imported captures,
    original field values and saved local Cases remain available.
 

@@ -1,9 +1,15 @@
 # Callflow Studio for Windows x64
 
-Extract the entire ZIP and double-click **Callflow Studio.exe**. Studio opens
-in its own Windows window. The launcher starts the bundled local service on
-`127.0.0.1:18740` and stops it when you close Studio. If the port is in use,
-close the other local service and reopen Studio.
+Open the Windows setup program and choose where to install Callflow Studio.
+Once setup finishes, open **Callflow Studio** from the Start menu. If you have
+the portable ZIP, extract the entire archive and open **Callflow Studio.exe**.
+
+Use **File → Open Project Folder** to choose an existing folder or create one.
+Studio keeps that project's Case database, imported captures, and drafts in
+`.callflow-studio` inside the folder and reopens the last project when you
+start the app. **File → Current Project** shows its location. **File → Open
+Default Workspace** returns to the default workspace at
+`%LOCALAPPDATA%\CallflowStudio`. Windows uninstall leaves your projects in place.
 
 Open **Case actions → Import PCAP**, choose a PCAP or PCAPNG, and select
 **Decode capture**. You can supply a topology JSON or hosts file under **Node
@@ -14,18 +20,11 @@ Studio displays its interface in English by default. Capture filenames, case
 titles, and notes support Unicode, including Chinese characters. The capture
 reader displays arrival times in UTC for newly decoded captures.
 
-Studio keeps its database, captures, settings, and desktop profile in
-`%LOCALAPPDATA%\CallflowStudio`. Reuse this directory when upgrading. The
-desktop app opens directly into a local workspace. The desktop window keeps its
-own draft and session storage. Any unsaved draft
-from the previous browser launcher can be opened in that browser and saved as
-a private Case so it can also be opened in the desktop app.
-
-To use a real model for capture descriptions and **AI Assistant**, double-click
-**Configure AI.cmd**, enter a model enabled for your OpenAI API project, and
-enter its API key. Restart Studio after changing the configuration. Requested
-AI actions send selected evidence to the configured OpenAI Responses API.
-Keep `ai/` within the local data directory private.
+To use capture descriptions and **AI Assistant**, open **File → Configure AI**
+and enter the model ID and API key for your OpenAI API project. Studio reopens
+the current project after saving. AI requests send selected evidence to the
+OpenAI Responses API. Studio stores the new settings in your Windows user
+profile, associated with the current project.
 
 The ZIP bundles Electron, Python 3.12 x64, and TShark. The runtime versions and
 file hashes are in `manifest.json`. Electron's license and Chromium notices
@@ -54,5 +53,9 @@ The packager checks its pinned SHA-256 before unpacking it.
 python -B scripts/package_windows_studio.py --frontend "$build\frontend" --python-home "$pythonHome" --packages "$build\packages" --install-report "$build\python-install.json" --decoder "$decoder" --electron-zip "$electronZip" --project-license "$projectLicense" --out "$build\CallflowStudio-win-x64"
 ```
 
-For an isolated test, pass `--data-dir` with an absolute path to the desktop
-executable and to **Configure AI.cmd**. The test instance uses port 18740.
+Set `$makensis` to the path to `makensis.exe` from NSIS 3.11 and build the
+setup program from the resulting Windows payload.
+
+```powershell
+python -B scripts/desktop/installer/build_windows_installer.py --makensis $makensis --payload "$build\CallflowStudio-win-x64" --output "$build\CallflowStudio-Setup.exe" --version 0.1.0
+```

@@ -1,6 +1,7 @@
 """Run the maintained Callflow Studio from a private portable package."""
 import argparse
 from getpass import getpass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -71,12 +72,10 @@ def watch_desktop_host():
     os._exit(0)
 
 
-def configure_openai(directory):
-    model = input('OpenAI model ID available to your API project: ').strip()
+def write_openai_configuration(directory, model, key):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', model):
         raise SystemExit('Enter an OpenAI model ID.')
-    key = getpass('OpenAI API key: ').strip()
-    if not key or any(character.isspace() for character in key):
+    if not key or len(key) > 1024 or not key.isascii() or not all(33 <= ord(character) <= 126 for character in key):
         raise SystemExit('Enter an API key without spaces.')
     directory.mkdir(parents=True, exist_ok=True)
     configuration = {
@@ -89,7 +88,11 @@ def configure_openai(directory):
         temporary = directory / (name + '.tmp')
         temporary.write_text(json.dumps(payload) + '\n', encoding='utf-8')
         temporary.replace(directory / name)
-    print('Model configuration saved on this computer. Start Callflow again to use it.')
+
+
+def desktop_ai_directory(default_data, workspace):
+    workspace_key = hashlib.sha256(os.path.normcase(str(workspace)).encode()).hexdigest()
+    return default_data / 'desktop-ai' / workspace_key
 
 
 def main():
@@ -99,12 +102,14 @@ def main():
     launch_mode = parser.add_mutually_exclusive_group()
     launch_mode.add_argument('--no-browser', action='store_true')
     launch_mode.add_argument('--desktop', action='store_true', help=argparse.SUPPRESS)
-    parser.add_argument('--configure-ai', action='store_true', help='Set up your OpenAI API key and model')
+    configuration = parser.add_mutually_exclusive_group()
+    configuration.add_argument('--configure-ai', action='store_true', help='Set up your OpenAI API key and model')
+    configuration.add_argument('--configure-desktop-ai', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error('Port must be between 1024 and 65535')
     if args.desktop:
-        if sys.platform != 'win32' or args.configure_ai:
+        if sys.platform != 'win32' or args.configure_ai or args.configure_desktop_ai:
             parser.error('Desktop mode is supported by the Windows app launcher')
         try:
             contain_windows_process_tree()
@@ -123,9 +128,28 @@ def main():
     data = (args.data_dir or default_data).resolve()
     data.mkdir(parents=True, exist_ok=True)
     ai_config = data / 'ai'
-    if args.configure_ai:
-        configure_openai(ai_config)
+    if args.configure_desktop_ai:
+        if sys.platform != 'win32' or not args.data_dir or not args.data_dir.is_absolute():
+            parser.error('The Windows AI settings dialog requires an absolute project path')
+        try:
+            payload = json.loads(sys.stdin.buffer.read(4097))
+            model, key = payload['model'], payload['key']
+            if not isinstance(model, str) or not isinstance(key, str):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise SystemExit('Invalid AI configuration.') from None
+        write_openai_configuration(desktop_ai_directory(default_data, data), model.strip(), key.strip())
         return
+    if args.configure_ai:
+        model = input('OpenAI model ID available to your API project: ').strip()
+        key = getpass('OpenAI API key: ').strip()
+        write_openai_configuration(ai_config, model, key)
+        print('Model configuration saved on this computer. Start Callflow again to use it.')
+        return
+    if args.desktop:
+        local_ai = desktop_ai_directory(default_data, data)
+        if (local_ai / 'ai_upstreams.json').is_file():
+            ai_config = local_ai
     if not decoder:
         parser.error('TShark is required. Install the Ubuntu tshark package and start Callflow again.')
     listener = None
@@ -176,8 +200,11 @@ def main():
 
     if args.desktop:
         app.config['SECRET_KEY'] = os.environ['SECRET_KEY']
-    ai_setup = 'Configure AI.cmd' if sys.platform == 'win32' else './start-callflow.sh --configure-ai'
-    app.config['AI_UPSTREAM_SETUP_MESSAGE'] = f'Run {ai_setup} from the Studio folder, then restart Studio.'
+    if args.desktop:
+        app.config['AI_UPSTREAM_SETUP_MESSAGE'] = 'Open File > Configure AI in Callflow Studio to set up a model.'
+    else:
+        ai_setup = 'Configure AI.cmd' if sys.platform == 'win32' else './start-callflow.sh --configure-ai'
+        app.config['AI_UPSTREAM_SETUP_MESSAGE'] = f'Run {ai_setup} from the Studio folder, then restart Studio.'
     upstream_file = ai_config / 'ai_upstreams.json'
     if upstream_file.is_file():
         from utils.capture_description_focus import check_provider_configuration

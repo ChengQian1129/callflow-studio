@@ -4,6 +4,8 @@ const { mkdirSync } = require('node:fs');
 const { isIP } = require('node:net');
 const path = require('node:path');
 const { createInterface } = require('node:readline');
+const { openAISettings } = require('./ai-settings.cjs');
+const { createWorkspaceStore } = require('./workspace.cjs');
 
 const APP_NAME = 'Callflow Studio';
 const ORIGIN = 'http://127.0.0.1:18740';
@@ -23,6 +25,7 @@ let mainWindow;
 let backend;
 let quitting = false;
 let failed = false;
+let restartArgs;
 
 function parseUrl(value) {
   if (typeof value !== 'string') return null;
@@ -71,12 +74,93 @@ function showLaunchError(message) {
   })).finally(() => app.quit());
 }
 
-function dataDirectory(defaultData) {
+function dataOverride() {
   const index = process.argv.indexOf('--data-dir');
-  if (index === -1) return defaultData;
+  if (index === -1) return null;
   const requested = process.argv[index + 1];
   if (!requested || !path.isAbsolute(requested)) throw new Error('Use an absolute path after --data-dir.');
   return path.resolve(requested);
+}
+
+async function chooseFolder(store, parent, defaultPath) {
+  const options = { title: 'Open Project Folder', defaultPath, buttonLabel: 'Open Project Folder',
+    properties: ['openDirectory', 'createDirectory'] };
+  const selected = await (parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options));
+  return selected.canceled ? null : store.locate(selected.filePaths[0]);
+}
+
+async function startupWorkspace(store) {
+  try {
+    const remembered = store.rememberedFolder();
+    return remembered ? store.prepare(store.locate(remembered)) : store.defaultWorkspace;
+  } catch (error) {
+    await app.whenReady();
+    const { response } = await dialog.showMessageBox({
+      title: APP_NAME, type: 'warning', message: 'The last project folder could not be opened', detail: error.message,
+      buttons: ['Choose Project Folder…', 'Open Default Workspace', 'Close Studio'], cancelId: 2,
+    });
+    if (response === 2) return null;
+    const workspace = response === 0 ? await chooseFolder(store, null, app.getPath('documents')) : store.defaultWorkspace;
+    if (workspace) store.remember(store.prepare(workspace).folder);
+    return workspace;
+  }
+}
+
+function restartStudio(args = []) {
+  if (quitting || !mainWindow) return;
+  restartArgs = args;
+  mainWindow.webContents.session.flushStorageData();
+  mainWindow.close();
+}
+
+function createApplicationMenu(store, workspace, override) {
+  let actionInProgress = false;
+  const run = action => async () => {
+    if (actionInProgress || quitting || !mainWindow) return;
+    actionInProgress = true;
+    try {
+      await action(mainWindow);
+    } catch (error) {
+      if (mainWindow && !mainWindow.isDestroyed()) await dialog.showMessageBox(mainWindow, {
+        title: APP_NAME, type: 'error', message: 'Could not complete the action', detail: error.message,
+      });
+    } finally {
+      actionInProgress = false;
+    }
+  };
+  const switchProject = async (parent, selected) => {
+    if (!selected || path.relative(workspace.dataPath, selected.dataPath) === '') return;
+    const { response } = await dialog.showMessageBox(parent, {
+      title: APP_NAME, type: 'question', message: 'Open this project in Callflow Studio?',
+      detail: selected.folder + '\n\nStudio will reopen with this project. You can return to your current project from the File menu.',
+      buttons: ['Open Project', 'Cancel'], cancelId: 1, defaultId: 0,
+    });
+    if (response !== 0 || quitting) return;
+    store.remember(store.prepare(selected).folder);
+    restartStudio();
+  };
+  return Menu.buildFromTemplate([
+    { label: '&File', submenu: [
+      { label: 'Current Project…', click: run(parent => dialog.showMessageBox(parent, {
+        title: APP_NAME, message: 'Current project folder', detail: workspace.folder, buttons: ['OK'],
+      })) },
+      { label: 'Open Project Folder…', accelerator: 'CommandOrControl+Shift+O', click: run(async parent => {
+        await switchProject(parent, await chooseFolder(store, parent, workspace.folder));
+      }) },
+      { label: 'Open Default Workspace…', enabled: path.relative(workspace.dataPath, store.defaultWorkspace.dataPath) !== '',
+        click: run(parent => switchProject(parent, store.defaultWorkspace)) },
+      { type: 'separator' },
+      { label: 'Configure AI…', click: run(async parent => {
+        if (await openAISettings(parent, workspace.dataPath)) {
+          restartStudio(override ? ['--data-dir', override] : []);
+        }
+      }) },
+      { type: 'separator' },
+      { role: 'quit' },
+    ] },
+    { role: 'editMenu' },
+    { role: 'windowMenu' },
+  ]);
 }
 
 function launchBackend(dataPath) {
@@ -128,7 +212,7 @@ function createMainWindow(url) {
     width: 1440,
     height: 900,
     show: false,
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     webPreferences: WEB_PREFERENCES,
   });
   mainWindow = win;
@@ -148,12 +232,18 @@ async function start() {
   app.setAppUserModelId('Callflow.Studio');
   const defaultData = path.join(app.getPath('home'), 'AppData', 'Local', 'CallflowStudio');
   const localData = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'CallflowStudio') : defaultData;
-  const dataPath = dataDirectory(localData);
+  const override = dataOverride();
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
   }
-  const profile = path.join(dataPath, 'desktop-profile');
+  const store = createWorkspaceStore(localData, path.dirname(process.execPath));
+  const workspace = override ? { folder: override, dataPath: override } : await startupWorkspace(store);
+  if (!workspace) {
+    app.quit();
+    return;
+  }
+  const profile = path.join(workspace.dataPath, 'desktop-profile');
   mkdirSync(profile, { recursive: true });
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
@@ -173,6 +263,10 @@ async function start() {
   app.on('before-quit', event => {
     if (!backend) {
       quitting = true;
+      if (restartArgs) {
+        app.relaunch({ args: restartArgs });
+        restartArgs = undefined;
+      }
       return;
     }
     event.preventDefault();
@@ -188,7 +282,7 @@ async function start() {
   });
 
   await app.whenReady();
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'editMenu' }, { role: 'windowMenu' }]));
+  Menu.setApplicationMenu(createApplicationMenu(store, workspace, override));
   const studioSession = session.defaultSession;
   studioSession.setUserAgent(studioSession.getUserAgent(), `${APP_LOCALE},en`);
   studioSession.setPermissionCheckHandler((_contents, permission, origin) =>
@@ -196,7 +290,7 @@ async function start() {
   studioSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
     callback(permission === 'clipboard-sanitized-write' && isStudioUrl(details.requestingUrl)));
   await studioSession.setProxy({ mode: 'direct' });
-  const url = await launchBackend(dataPath);
+  const url = await launchBackend(workspace.dataPath);
   if (!quitting && !failed) await createMainWindow(url);
 }
 

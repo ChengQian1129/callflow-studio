@@ -184,7 +184,11 @@ def install_electron(archive, out):
     with ZipFile(archive) as bundle:
         bundle.extractall(out)
     (out / 'electron.exe').rename(out / 'Callflow Studio.exe')
-    for name in ('main.cjs', 'preload.cjs', 'package.json'):
+    for name in (
+        'main.cjs', 'preload.cjs', 'package.json', 'workspace.cjs',
+        'ai-settings.cjs', 'ai-settings-preload.cjs', 'ai-settings.html',
+        'ai-settings.css', 'ai-settings-page.js',
+    ):
         copy(ROOT / 'scripts' / 'desktop' / name, out / 'resources' / 'app' / name)
 
 
@@ -265,11 +269,9 @@ def main():
         (out / 'Start Callflow.cmd').write_text(
             '@echo off\nsetlocal\n"%~dp0python\\python.exe" -I -B "%~dp0start.py" %*\n'
             'if errorlevel 1 pause\n', encoding='ascii')
-    prefix = 'studio\\' if args.electron_zip else ''
-    (out / 'Configure AI.cmd').write_text(
-        f'@echo off\nsetlocal\n"%~dp0{prefix}python\\python.exe" -I -B '
-        f'"%~dp0{prefix}start.py" --configure-ai %*\npause\n',
-        encoding='ascii')
+        (out / 'Configure AI.cmd').write_text(
+            '@echo off\nsetlocal\n"%~dp0python\\python.exe" -I -B '
+            '"%~dp0start.py" --configure-ai %*\npause\n', encoding='ascii')
     if args.project_license:
         copy(args.project_license, out / 'LICENSE.Callflow-Studio.txt')
     write_studio_manifest(out, args.frontend, args.install_report, **runtime_manifest)

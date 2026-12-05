@@ -10,7 +10,7 @@ Callflow Studio is a Windows desktop application for reading signaling captures.
 - Generate explanations and ask follow-up questions with links to the original frames. Model access is opt-in, and capture reading works offline.
 - Use an English interface with Unicode filenames, case titles, and notes.
 
-See the [Windows build instructions](BUILD-WINDOWS.md) to build the preview for Windows x64. Extract the resulting ZIP and double-click `Callflow Studio.exe` to open the local workspace.
+Follow the [Windows build instructions](BUILD-WINDOWS.md) to build the Windows x64 preview. Open setup and choose an installation folder. Launch Callflow Studio from the Start menu and use **File → Open Project Folder** to choose where to keep a project.
 
 ## Project status
 
