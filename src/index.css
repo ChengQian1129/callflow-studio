@@ -1,0 +1,390 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Ship one font family so normal and emphasized UI text render consistently. */
+@font-face {
+  font-family: 'Callflow Sans';
+  src: url('/fonts/NotoSans-Variable.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --font-sans: 'Callflow Sans', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  font-weight: 400;
+  color-scheme: light;
+  --color-background: #f8fafc;
+  --color-foreground: #334155;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background-color: #f8fafc;
+  color: #334155;
+  overflow: hidden;
+}
+
+::selection {
+  background-color: #e2e8f0;
+  color: #0f172a;
+}
+
+/* Custom Scrollbar - Cleaner, Modern */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #e2e8f0; /* Slate 200 */
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #cbd5e1; /* Slate 300 */
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent; /* Slate 300 */
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #e2e8f0; /* Slate 200 */
+  border-radius: 3px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #cbd5e1; /* Slate 300 */
+}
+
+input, select, textarea {
+  outline: none;
+}
+
+button:focus-visible,
+[role="button"]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(59, 130, 246, 0.7); /* Blue 500 */
+  outline-offset: 2px;
+}
+
+/* Modal animations */
+@keyframes modal-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modal-content-in {
+  from { opacity: 0; transform: scale(0.95) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.animate-modal-backdrop {
+  animation: modal-backdrop-in 150ms ease-out both;
+}
+
+.animate-modal-content {
+  animation: modal-content-in 150ms ease-out both;
+  animation-delay: 30ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Keep the original callflow panels usable in a narrow app sidebar. */
+.callflow-mobile-tabs,
+.callflow-mobile-back,
+.procedure-mobile-back { display: none; }
+
+/* A Draft Preview lives inside Build, so its own width determines whether
+   notes can sit beside the diagram. Reuse the existing narrow pane switch. */
+.callflow-preview[data-compact-draft="true"] { flex-direction: column; }
+.callflow-preview[data-compact-draft="true"] > [data-preview-pane="flow"] { flex: 1 1 0%; min-height: 0; }
+.callflow-preview[data-compact-draft="true"] > .callflow-preview-detail-resizer { display: none; }
+.callflow-preview[data-compact-draft="true"] > .callflow-preview-detail { display: none; width: 100% !important; max-width: 100% !important; flex: 1 1 0%; min-height: 0; border-left: 0; border-top: 1px solid #e2e8f0; }
+.callflow-preview[data-compact-draft="true"][data-mobile-pane="detail"] > [data-preview-pane="flow"] { display: none; }
+.callflow-preview[data-compact-draft="true"][data-mobile-pane="detail"] > .callflow-preview-detail { display: flex; }
+.callflow-preview[data-compact-draft="true"] .callflow-preview-toolbar { position: static; flex-shrink: 0; flex-wrap: wrap; gap: 4px !important; padding: 6px 8px !important; border-bottom: 1px solid #e2e8f0; background: white; }
+.callflow-preview[data-compact-draft="true"] .callflow-preview-tools { flex-direction: row; gap: 0 !important; margin-left: auto; }
+.callflow-preview[data-compact-draft="true"] .callflow-draft-label { display: none; }
+.callflow-preview[data-compact-draft="true"] .callflow-preview-detail > div:first-child { padding: 10px 12px; }
+.callflow-preview[data-compact-draft="true"] .callflow-preview-detail > div:nth-child(2) { padding: 12px; }
+@media (max-width: 1023px) {
+  .callflow-draft-label { display: none; }
+}
+
+@media (max-width: 800px) {
+  .callflow-preview { flex-direction: column; }
+  .callflow-preview > div:first-child { flex: 1 1 0%; min-height: 0; }
+  .callflow-preview > div:nth-child(2) { display: none; }
+  .callflow-preview-detail { display: none; width: 100% !important; max-width: 100% !important; height: auto !important; flex: 1 1 0%; min-height: 0; border-left: 0; border-top: 1px solid #e2e8f0; }
+  .callflow-preview[data-mobile-pane="detail"] > div:first-child { display: none; }
+  .callflow-preview[data-mobile-pane="detail"] .callflow-preview-detail { display: flex; }
+  .callflow-preview-toolbar { position: static; flex-shrink: 0; flex-wrap: wrap; gap: 4px !important; padding: 6px 8px !important; border-bottom: 1px solid #e2e8f0; background: white; }
+  .callflow-preview-tools { flex-direction: row; gap: 0 !important; margin-left: auto; }
+  .callflow-mobile-tabs { order: 3; display: flex; flex: 0 0 100%; height: 32px; padding: 2px; border: 1px solid #e2e8f0; background: #f1f5f9; }
+  .callflow-mobile-tabs button { display: flex; flex: 1 1 50%; align-items: center; justify-content: center; gap: 6px; min-width: 0; color: #64748b; font-size: 12px; font-weight: 600; }
+  .callflow-mobile-tabs button.is-active { background: #fff; color: #1e293b; box-shadow: 0 1px 2px rgb(15 23 42 / 0.12); }
+  .callflow-mobile-tabs button:disabled { opacity: 0.45; }
+  .callflow-mobile-back { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; color: #475569; font-size: 12px; font-weight: 600; }
+  .callflow-preview .callflow-mobile-desktop-toggle { display: none; }
+  .callflow-preview-detail > div:first-child { padding: 10px 12px; }
+  .callflow-preview-detail > div:nth-child(2) { padding: 12px; }
+  .callflow-diagram-scroll { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+
+  .procedure-legacy .procedure-body { flex-direction: column; }
+  .procedure-legacy .procedure-list { display: flex; width: 100%; min-width: 0; flex: 1 1 0%; border-right: 0; }
+  .procedure-legacy .procedure-preview { display: none; min-width: 0; min-height: 0; flex: 1 1 0%; }
+  .procedure-legacy[data-mobile-panel="preview"] .procedure-list { display: none; }
+  .procedure-legacy[data-mobile-panel="preview"] .procedure-preview { display: flex; }
+  .procedure-mobile-back { display: flex; flex: 0 0 36px; align-items: center; gap: 6px; border-bottom: 1px solid #e2e8f0; padding: 0 12px; color: #475569; font-size: 12px; font-weight: 600; }
+  .procedure-flow-toolbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .procedure-flow-heading { flex: 1 1 100%; flex-wrap: wrap; align-items: flex-start; row-gap: 2px; }
+  .procedure-flow-heading > span:nth-child(2) { flex: 1 1 auto; white-space: normal; }
+  .procedure-flow-heading > span:nth-child(3) { flex: 0 0 100%; }
+  .procedure-flow-actions { width: 100%; flex-wrap: wrap; gap: 6px; }
+  .procedure-flow-actions > select { min-width: 0; max-width: 100%; }
+  .procedure-flow-actions > button { min-height: 32px; }
+}
+
+@media (max-width: 640px) {
+  .preview-perspective-menu > [role="dialog"] { left: 0; right: auto; }
+}
+
+.callflow-preview[data-recorded-comparison] .callflow-preview-toolbar {
+  position: static;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  background: white;
+}
+.callflow-preview[data-recorded-comparison] .preview-checkpoint-tools { flex: 1 0 205px; }
+.callflow-preview[data-recorded-comparison] .callflow-preview-tools { flex-direction: row; align-items: center; gap: 0; margin-left: auto; border: 0; padding: 0; box-shadow: none; }
+@media (min-width: 801px) {
+  .callflow-preview[data-note-layout="side"]:not([data-recorded-comparison]) .callflow-preview-toolbar {
+    position: static;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    background: white;
+  }
+  .callflow-preview[data-note-layout="side"]:not([data-recorded-comparison]) .callflow-preview-tools {
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    margin-left: auto;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+}
+.preview-scene-popup {
+  position: fixed;
+  z-index: 60;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  box-shadow: 0 10px 24px -8px rgb(15 23 42 / 20%);
+  transition: opacity 120ms ease-in, transform 140ms ease-in, visibility 0ms linear 140ms;
+}
+.preview-scene-popup[data-side="above"] { transform: translateY(4px); }
+.preview-scene-popup[data-open="true"] {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  transition: opacity 140ms ease-out, transform 180ms cubic-bezier(.2, .8, .2, 1);
+}
+@starting-style {
+  .preview-scene-popup[data-open="true"] { opacity: 0; transform: translateY(-4px); }
+  .preview-scene-popup[data-side="above"][data-open="true"] { transform: translateY(4px); }
+}
+@media (pointer: coarse) {
+  .preview-scene-trigger, .preview-scene-option { min-height: 44px; }
+  .preview-scene-popup input { font-size: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .preview-scene-popup, .preview-scene-popup[data-open="true"] { transition-property: none; }
+}
+.preview-branch-menu {
+  position: fixed;
+  z-index: 60;
+  width: min(312px, calc(100vw - 16px));
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 120ms ease-in, transform 140ms ease-in, visibility 0ms linear 140ms;
+}
+.preview-branch-menu[data-side="above"] { transform: translateY(4px); }
+.preview-branch-menu[data-open="true"] {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  transition: opacity 140ms ease-out, transform 180ms cubic-bezier(.2, .8, .2, 1);
+}
+@media (pointer: coarse) {
+  .preview-branch-trigger { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .preview-branch-menu, .preview-branch-menu[data-open="true"], .preview-branch-menu * { transition-property: none; }
+}
+@media (max-width: 800px) {
+  .callflow-preview[data-recorded-comparison] .preview-checkpoint-tools { flex-basis: 100%; }
+  .callflow-preview[data-recorded-comparison] .callflow-mobile-tabs { display: none; }
+  .callflow-preview[data-recorded-comparison] .callflow-compact-details { display: inline-flex; }
+}
+
+.capture-evidence:not([open]) .evidence-chevron { transform: rotate(-90deg); }
+.capture-evidence summary::-webkit-details-marker { display: none; }
+.preview-documentation pre { max-width: 100%; overflow-x: auto; }
+.preview-documentation table { display: block; max-width: 100%; overflow-x: auto; }
+.preview-detail-scroll { scrollbar-gutter: stable; }
+.callflow-preview[data-pdf-layout="compact"] > .callflow-preview-detail,
+.callflow-preview[data-pdf-layout="compact"] > .callflow-preview-detail-resizer { display: none; }
+
+/* All Preview panes share a quiet edge and a single motion rhythm. Geometry
+   transitions use FLIP transforms in PreviewMode; resizers remain immediate. */
+[data-preview-pane] { transform-origin: top left; }
+
+[data-bottom-walkthrough]:has(details[open]) {
+  z-index: 45;
+}
+
+.ie-field-row[data-walkthrough-field-focus],
+.ie-container-header[data-walkthrough-field-focus] {
+  background: #eff6ff;
+  outline: 1px solid #60a5fa;
+  outline-offset: -1px;
+}
+
+@media (max-width: 639px) and (max-height: 700px) {
+  .callflow-preview-detail[data-walkthrough-field="true"] {
+    overflow-y: auto;
+  }
+
+  .callflow-preview-detail[data-walkthrough-field="true"] > .preview-detail-scroll {
+    flex: none;
+    overflow: visible;
+  }
+}
+.callflow-preview-detail-resizer,
+.callflow-preview-pdf-resizer { transition: background-color 140ms ease; }
+.callflow-preview-pdf { box-shadow: -6px 0 24px rgb(30 41 59 / 4%); }
+.preview-spec-header {
+  position: absolute; top: 0; right: 8px; z-index: 1;
+  display: flex; height: 40px; align-items: center; gap: 4px;
+  padding: 0; background: #f8fafc;
+}
+.preview-spec-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex: 0 0 auto; border-radius: 6px; color: #64748b;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.preview-spec-action:hover { color: #1e293b; background: #e9eef5; }
+.preview-spec-action:active { background: #dfe7f0; }
+.preview-spec-divider { width: 1px; height: 14px; background: #dbe3ed; margin: 0 2px; }
+.callflow-preview-pdf[data-expanded="true"] {
+  position: fixed; inset: 0; z-index: 100; width: 100%; height: 100dvh;
+  border: 0; max-width: none; box-shadow: none;
+}
+.callflow-preview-pdf[data-expanded="true"] .preview-spec-header { right: 12px; }
+@media (max-width: 800px) {
+  .callflow-preview-pdf:not([data-expanded="true"]) { position: absolute; inset: 0; width: 100% !important; z-index: 50; }
+  .callflow-preview { position: relative; }
+  .callflow-preview-pdf-resizer { display: none; }
+}
+@media (max-width: 800px) {
+  .callflow-preview-detail button[aria-label$="reading area"] { display: none; }
+}
+
+/* Workspace switch and sections share one row; only the sections may scroll. */
+.callflow-header { gap: 24px; }
+.callflow-header-navigation { display: flex; align-items: center; flex: 1; min-width: 0; }
+.callflow-workspace-switch { display: flex; flex: 0 0 auto; padding: 4px; border-radius: 12px; background: #f3f4f6; }
+.callflow-workspace-option { width: 96px; height: 36px; border-radius: 8px; color: #6b7280; font-size: 14px; font-weight: 500; }
+.callflow-workspace-option[aria-pressed="true"] { background: white; color: #111827; font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.06); }
+.callflow-workspace-option:hover { color: #111827; }
+.callflow-nav-divider { flex: 0 0 1px; height: 24px; margin: 0 20px; background: #e5e7eb; }
+.callflow-section-viewport { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.callflow-section-viewport::-webkit-scrollbar { height: 3px; }
+.callflow-main-nav { display: flex; align-items: center; width: max-content; gap: 4px; padding: 2px; }
+.callflow-nav-button { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 44px; padding: 0 12px; color: #6b7280; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.callflow-nav-button svg { flex: 0 0 18px; width: 18px; height: 18px; }
+.callflow-nav-button:hover { color: #111827; background: #f9fafb; }
+.callflow-nav-button[aria-current="page"] { color: #111827; font-weight: 600; }
+.callflow-nav-button[aria-current="page"]::after { content: ''; position: absolute; bottom: 0; left: 12px; right: 12px; height: 2px; background: #111827; }
+.callflow-nav-label-short { display: none; }
+.callflow-header button:focus-visible { outline: 2px solid #3b82f6; outline-offset: -2px; }
+.callflow-ai-status { flex: 0 0 auto; margin-left: 16px; white-space: nowrap; }
+.callflow-header-actions { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 1280px) {
+  .callflow-main-nav { gap: 0; }
+  .callflow-header { gap: 12px; }
+  .callflow-ai-status--secondary { display: none; }
+}
+
+@media (max-width: 1100px) {
+  .callflow-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: auto; gap: 4px 8px; padding: 8px; }
+  .callflow-header-navigation { display: contents; }
+  .callflow-workspace-switch { grid-column: 1; grid-row: 1; width: max-content; }
+  .callflow-header-actions { grid-column: 2; grid-row: 1; gap: 8px; }
+  .callflow-header-actions .callflow-guest-avatar { display: none; }
+  .callflow-section-viewport { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .callflow-nav-divider, .callflow-ai-status { display: none; }
+}
+
+@media (max-width: 800px) {
+  .callflow-header-actions .callflow-run-menu { display: none; }
+  .callflow-main-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+  .callflow-nav-button { flex-direction: column; justify-content: center; gap: 3px; min-width: 0; height: 46px; padding: 0 2px 2px; font-size: 12px; line-height: 16px; }
+  .callflow-nav-button svg { flex-basis: 16px; width: 16px; height: 16px; }
+  .callflow-nav-button[aria-current="page"]::after { left: 6px; right: 6px; }
+  .callflow-nav-label-full { display: none; }
+  .callflow-nav-label-short { display: inline; }
+}
+
+.studio-build-pane { container-type: inline-size; }
+@container (min-width: 56rem) {
+  .studio-build-toolbar { flex-direction: row; align-items: center; justify-content: space-between; }
+}

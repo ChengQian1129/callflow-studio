@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Specification PDF</title>
+  </head>
+  <body>
+    <main>
+      <header class="spec-heading">
+        <h1 id="spec-title">Specification PDF</h1>
+        <select id="spec-version" aria-label="Select a specification version" title="Select a specification version" hidden></select>
+        <a id="spec-full-document" aria-label="Open the original PDF in a new window" title="Open original PDF" target="_blank" rel="noopener" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg></a>
+      </header>
+      <nav id="spec-toolbar" aria-label="Specification navigation and zoom" hidden>
+        <div class="spec-controls">
+          <button id="spec-previous" aria-label="Previous page" title="Previous page">‹</button>
+          <input id="spec-page-number" type="number" min="1" aria-label="PDF page number" />
+          <span id="spec-page-count"></span>
+          <button id="spec-next" aria-label="Next page" title="Next page">›</button>
+        </div>
+        <div class="spec-controls">
+          <button id="spec-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+          <span id="spec-zoom">100%</span>
+          <button id="spec-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+        </div>
+      </nav>
+      <div id="spec-pages">
+        <p id="spec-status" role="status"></p>
+        <div id="spec-page" hidden>
+          <canvas id="spec-canvas" role="img"></canvas>
+          <p id="spec-page-text" class="sr-only"></p>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/specViewer.ts"></script>
+  </body>
+</html>

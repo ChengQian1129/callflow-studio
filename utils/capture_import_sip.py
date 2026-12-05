@@ -1,0 +1,172 @@
+"""SIP transaction observations extracted from one decoded capture."""
+import re
+
+from lab_capture import field, fields
+
+
+def via_hops(proto):
+    hops = []
+    for header in fields(proto, 'sip.Via'):
+        hop = None
+        for child in header:
+            name = child.get('name')
+            if name == 'sip.Via.transport':
+                if hop is not None:
+                    hops.append(hop)
+                hop = {}
+            elif name in ('sip.Via.sent-by.address', 'sip.Via.sent-by.port', 'sip.Via.branch'):
+                if hop is None:
+                    hop = {}
+                if name in hop:
+                    return []
+                hop[name] = child.get('show', '')
+        if hop is not None:
+            hops.append(hop)
+    return [(hop.get('sip.Via.branch', ''), hop.get('sip.Via.sent-by.address', '').lower(),
+             hop.get('sip.Via.sent-by.port', '')) for hop in hops]
+
+
+def collect_sip(proto, message, groups, scope):
+    method = field(proto, 'sip.CSeq.method')
+    cseq = field(proto, 'sip.CSeq.seq')
+    request_method = field(proto, 'sip.Method')
+    status = field(proto, 'sip.Status-Code')
+    if not method or not cseq:
+        return
+    message['sip'] = {'method': method, 'cseq': cseq}
+    call_ids = {node.get('show', '') for node in fields(proto, 'sip.Call-ID')}
+    call_id = next(iter(call_ids)) if len(call_ids) == 1 else ''
+    if call_id and len(call_id) <= 512:
+        message['sip']['callId'] = call_id
+    if status:
+        if not re.fullmatch(r'[1-6][0-9]{2}', status):
+            return
+        message['sip']['status'] = status
+    elif request_method != method:
+        return
+    vias = via_hops(proto)
+    if not vias:
+        return
+    branch, host, port = vias[0]
+    from_tag = field(proto, 'sip.from.tag')
+    to_tag = field(proto, 'sip.to.tag')
+    if (not branch.startswith('z9hG4bK') or not (host and call_id and from_tag)
+            or not cseq.isascii() or not cseq.isdecimal() or len(cseq) > 10):
+        return
+    caller, callee = field(proto, 'sip.from.addr'), field(proto, 'sip.to.addr')
+    key = (scope, branch, host.lower(), port, call_id, cseq, method, from_tag)
+    uri = field(proto, 'sip.r-uri')
+    if caller and callee:
+        message['_sipSession'] = {
+            'key': key, 'from': (from_tag, caller), 'to': (to_tag, callee), 'uri': uri,
+            'vias': tuple(vias),
+            'credentials': bool(fields(proto, 'sip.Authorization') or fields(proto, 'sip.Proxy-Authorization')),
+            'statusField': next(iter(fields(proto, 'sip.Status-Code')), None),
+        }
+    if method == 'ACK':
+        return
+    # The response may come through a local shim. Request-side peer identity
+    # still distinguishes conflicting observations of a reused transaction key.
+    signature = (uri, to_tag, message['sourceKey'], message['targetKey'])
+    groups.setdefault(key, []).append((message, to_tag, signature))
+    if (method == 'INVITE' and caller and callee
+            and all(hop_branch.startswith('z9hG4bK') and hop_host for hop_branch, hop_host, _ in vias)):
+        message['_invite'] = {
+            'dialog': (scope, call_id, from_tag, cseq, caller, callee),
+            'vias': tuple(vias), 'caller': caller, 'callee': callee,
+        }
+
+
+def link_sip_transactions(groups):
+    for observations in groups.values():
+        requests = [(message, tag, signature) for message, tag, signature in observations
+                    if 'status' not in message['sip']]
+        if not requests or len({signature for _, _, signature in requests}) != 1:
+            continue
+        request, to_tag, _ = requests[0]
+        responses = [message for message, tag, _ in observations if 'status' in message['sip']
+                     and message['order'] > request['order'] and (not to_tag or tag == to_tag)]
+        statuses = sorted({message['sip']['status'] for message in responses
+                           if int(message['sip']['status']) >= 200})
+        members = [*(item[0] for item in requests), *responses]
+        for message in members:
+            message['sip'].update(transactionId=request['id'], finalStatuses=statuses, transactionSize=len(members))
+        for repeated, _, _ in requests[1:]:
+            repeated['sip']['retransmissionOf'] = request['id']
+        if not statuses:
+            for message, _, _ in requests:
+                message['warnings'].append('No final SIP response was matched in this capture.')
+
+
+def matching_rewritten_response(received, sent, responses):
+    def witnesses(request):
+        data = request['_sipSession']
+        for response in responses.get(request['id'], ()):
+            observed = response['_sipSession']
+            if (observed['vias'] == data['vias'] and observed['from'] == data['from']
+                    and observed['to'][0] and observed['to'][1] == data['to'][1]
+                    and (response['sourceKey'], response['targetKey']) == (request['targetKey'], request['sourceKey'])):
+                yield (observed['to'][0], response['sip']['status']), response['order']
+
+    downstream = {}
+    for key, order in witnesses(sent):
+        downstream.setdefault(key, order)
+    return any(key in downstream and downstream[key] < order for key, order in witnesses(received))
+
+
+def label_sip_participants(messages):
+    def frame(message):
+        return message['packetLocations'][0]['frame']
+
+    def witness(message, side):
+        participant = message['nodeParticipants'][side]
+        return {'id': participant['id'], 'label': participant['label'], 'frame': frame(message),
+                'messageId': message['id']}
+
+    requests, rewritten_candidates, responses, members = {}, {}, {}, []
+    for message in messages:
+        invite = message.pop('_invite', None)
+        sip = message.get('sip', {})
+        if sip.get('status'):
+            message['sipParticipants'] = {
+                'responseSender': {**witness(message, 'source'), 'status': sip['status']},
+            }
+        transaction = sip.get('transactionId')
+        if transaction and sip.get('method') == 'INVITE' and message.get('_sipSession'):
+            if int(sip.get('status', '0')) >= 200:
+                responses.setdefault(transaction, []).append(message)
+        if invite and transaction:
+            members.append((message, invite))
+            if transaction == message['id']:
+                requests.setdefault((invite['dialog'], invite['vias']), []).append(message)
+                rewritten_candidates.setdefault((invite['dialog'][:-1], invite['vias']), []).append(message)
+
+    links = {}
+    for message, invite in members:
+        if message['id'] != message['sip']['transactionId'] or len(invite['vias']) < 2:
+            continue
+        parent = requests.get((invite['dialog'], invite['vias'][1:]), ())
+        if not parent and not message['_sipSession']['to'][0]:
+            candidates = rewritten_candidates.get((invite['dialog'][:-1], invite['vias'][1:]), ())
+            if len(candidates) == 1:
+                received = candidates[0]
+                if (not received['_sipSession']['to'][0] and received['order'] < message['order']
+                        and received['targetKey'] == message['sourceKey']
+                        and received['transport'] == message['transport']
+                        and matching_rewritten_response(received, message, responses)):
+                    parent = candidates
+        if len(parent) == 1:
+            received = parent[0]
+            same_node = received['nodeParticipants']['target']['id'] == message['nodeParticipants']['source']['id']
+            same_socket = (received['targetKey'] == message['sourceKey']
+                           and received['transport'] == message['transport'])
+            if received['order'] < message['order'] and (same_socket or same_node):
+                links[message['id']] = {'received': witness(received, 'target'), 'sent': witness(message, 'source')}
+
+    for message, invite in members:
+        sip = message['sip']
+        participants = message.setdefault('sipParticipants', {})
+        participants.update(caller=invite['caller'], callee=invite['callee'])
+        if sip['transactionId'] in links:
+            participants['forwarder'] = links[sip['transactionId']]
+        message['_sipSession']['vias'] = invite['vias']

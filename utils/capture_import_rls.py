@@ -1,0 +1,43 @@
+"""Read the physical hop carried by the fixed UERANSIM RLS decoder profile."""
+from lab_capture import field
+
+
+def rls_observation(proto, rls, udp, carrier):
+    # UERANSIM v3.3 RlsPduTransmission encodes one complete RRC PDU at byte 26.
+    # The decoder's RRC root is a sibling of the RLS envelope in PDML.
+    if udp is None or udp.get('name') != 'udp' or not len(proto):
+        return None
+    payloads = udp.findall('field[@name="udp.payload"]')
+    if len(payloads) != 1:
+        return None
+    payload, = payloads
+    try:
+        start = int(payload.get('pos', ''))
+        size = int(payload.get('size', ''))
+        if (start != int(udp.get('pos', '')) + 8 or start != int(rls.get('pos', ''))
+                or size != int(rls.get('size', '')) or int(proto.get('pos', '')) != start + 26
+                or int(proto.get('size', '')) != size - 26):
+            return None
+    except ValueError:
+        return None
+
+    unresolved = {'unresolved': 'Invalid or conflicting UERANSIM RLS framing'}
+    raw = payload.get('value', '')
+    try:
+        header = bytes.fromhex(raw[:52])
+    except ValueError:
+        return unresolved
+    if (len(header) != 26 or len(raw) != size * 2 or header[:3] != b'\x03\x03\x03'
+            or header[4] != 6 or header[13] != 1
+            or not 1 <= size - 26 == int.from_bytes(header[22:26], 'big') <= 16384):
+        return unresolved
+
+    channel = int.from_bytes(header[18:22], 'big')
+    if not 0 <= channel <= 7 or field(rls, 'ueransim_rls.channel') != str(channel):
+        return unresolved
+    uplink = channel >= 5
+    src_is_gnb = carrier['src_port'] == '4997'
+    dst_is_gnb = carrier['dst_port'] == '4997'
+    if src_is_gnb != (not uplink) or dst_is_gnb != uplink:
+        return {'unresolved': 'UERANSIM RLS channel and UDP endpoint disagree'}
+    return {'direction': 'uplink' if uplink else 'downlink'}

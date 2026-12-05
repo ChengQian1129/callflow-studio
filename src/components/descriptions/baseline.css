@@ -1,0 +1,83 @@
+.relation-range-viewport{position:absolute;inset:0;pointer-events:none;z-index:16}
+.relation-frame{position:absolute;border:1px solid var(--relation-line);border-left:0;border-radius:0 3px 3px 0;box-sizing:border-box;pointer-events:none}
+.relation-range-caps{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.relation-range-caps path{fill:none;stroke:var(--relation-line);stroke-width:1;stroke-linejoin:round;stroke-linecap:round}
+.relation-range:is([data-selected],[data-preview]) .relation-frame{border-color:var(--relation-rail)}
+.relation-range:is([data-selected],[data-preview]) .relation-range-caps path{stroke:var(--relation-rail)}
+.relation-range[data-active] :is(.relation-frame,.relation-range-caps){z-index:1}
+.relation-rail{position:absolute;z-index:2;pointer-events:auto;padding:0;border:0;background:transparent;cursor:pointer}
+.relation-rail>span{position:absolute;background:var(--relation-rail);border-radius:2px}
+.relation-range:is([data-selected],[data-preview]) .relation-rail>span{background:var(--relation-ink)}
+.relation-title{position:absolute;z-index:3;pointer-events:auto;border:0;background:var(--relation-paper);padding:0 6px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;text-align:left;font:500 12px/20px 'Callflow Sans',sans-serif;white-space:nowrap;color:var(--relation-ink);cursor:pointer}
+.relation-title:is(:hover,[aria-expanded=true]){text-decoration:underline;text-underline-offset:3px}
+.relation-range[data-preview] .relation-title{text-decoration:underline;text-underline-offset:3px}
+.relation-title:focus-visible{outline:2px solid var(--relation-ink);outline-offset:2px;border-radius:2px}
+.relation-rail:focus-visible{outline:1px solid var(--relation-ink);outline-offset:1px;border-radius:3px}
+.relation-gap{position:absolute;pointer-events:auto;border:0;border-radius:4px;box-shadow:inset 0 0 0 1px #d8d2c4;background:#fbfaf6;padding:calc(5px * var(--relation-scale)) calc(12px * var(--relation-scale));font:500 calc(12px * var(--relation-scale))/calc(18px * var(--relation-scale)) 'Callflow Sans',sans-serif;color:#5f5749;cursor:pointer;text-align:left;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:calc(10px * var(--relation-scale))}
+.relation-gap>span>span{display:block;white-space:pre}
+.relation-gap>small{font-size:calc(11px * var(--relation-scale));font-weight:400;color:#746954;border-left:1px solid #d8d2c4;padding-left:calc(8px * var(--relation-scale))}
+.relation-gap:is(:hover,[aria-expanded=true]){box-shadow:inset 0 0 0 1px #a99a7f;background:#f7f4ec}
+.relation-link{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.relation-link path{fill:none;stroke:#b8ad98;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.relation-link[data-selected] path{stroke:#8d7d5b}
+.relation-choice{display:block;border:0;border-bottom:1px solid #e2e8f0;background:transparent;color:#334155;padding:10px 0;text-align:left;font:500 13px/20px 'Callflow Sans',sans-serif;cursor:pointer;width:100%}
+.relation-choice:hover{color:#1e40af;text-decoration:underline;text-underline-offset:3px}
+.relation-choice:last-child{border-bottom:0}
+.relation-study .pc-reader header>button.relation-all{font-weight:400}
+@media(prefers-reduced-motion:no-preference){.relation-gap,.relation-frame,.relation-rail>span{transition:background-color 140ms ease,border-color 140ms ease}.relation-range-caps path{transition:stroke 140ms ease}}
+
+.nc-callout{position:absolute;pointer-events:auto;padding:calc(5px * var(--pc-note-scale)) calc(10px * var(--pc-note-scale));border:0;border-radius:4px;background:#fbfaf6;box-shadow:inset 0 0 0 1px #d8d2c4;color:#5f5749;text-align:left;cursor:pointer;font:400 calc(12px * var(--pc-note-scale))/calc(18px * var(--pc-note-scale)) 'Callflow Sans',sans-serif;box-sizing:border-box}
+.nc-callout small{display:block;margin-bottom:calc(2px * var(--pc-note-scale));font:500 calc(11px * var(--pc-note-scale))/calc(14px * var(--pc-note-scale)) 'Callflow Sans',sans-serif;color:#746954}.nc-callout>span>span{display:block;white-space:pre}
+.nc-callout[data-cued]{background:#f7f4ec;box-shadow:inset 0 0 0 1px #a99a7f;color:#544b3b}
+.nc-callout[data-discovery]{background:#f4f1f8;box-shadow:inset 0 0 0 1px #b9afc8;color:#504966}
+.nc-callout[data-discovery] small{color:#685c7b}.nc-callout-leaders [data-discovery] path{stroke:#a99ab9}.nc-callout-leaders [data-discovery] circle{fill:#a99ab9}
+.nc-callout[data-discovery]:is(:hover,[data-cued]){background:#ede8f2;box-shadow:inset 0 0 0 1.5px #8d7da1;color:#433b57}
+.nc-callout-leaders{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}.nc-callout-leaders path{fill:none;stroke:#b8ad98;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}.nc-callout-leaders circle{fill:#b8ad98}.nc-callout-leaders [data-cued] path{stroke:#8d7d5b}.nc-callout-leaders [data-cued] circle{fill:#8d7d5b}
+
+.pc-reference-arms{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.pc-reference-arms path{fill:none;stroke:#aab6c4;stroke-width:1;stroke-linecap:butt}.pc-reference-arms [data-cued] path{stroke:#718298}
+.pc-procedure-reference{position:absolute;display:flex;align-items:stretch;box-sizing:border-box;padding:0;border:calc(1px * var(--pc-note-scale)) solid #b9c4d0;border-radius:calc(3px * var(--pc-note-scale));background:#f8fafc;color:#475569;pointer-events:auto;cursor:pointer;text-align:left;font:500 calc(12px * var(--pc-note-scale))/calc(18px * var(--pc-note-scale)) 'Callflow Sans',sans-serif}
+.pc-procedure-reference small{display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 0 calc(28px * var(--pc-note-scale));border-right:calc(1px * var(--pc-note-scale)) solid #cbd5e1;background:#f1f5f9;border-radius:calc(2px * var(--pc-note-scale)) 0 0 calc(2px * var(--pc-note-scale));color:#64748b;font:500 calc(10px * var(--pc-note-scale))/1 'Callflow Sans',sans-serif;letter-spacing:.02em}
+.pc-procedure-reference>span{align-self:center;padding:0 calc(8px * var(--pc-note-scale))}.pc-procedure-reference>span>span{display:block;white-space:pre}
+.pc-procedure-reference:is(:hover,[data-cued]){border-color:#7e8fa4;background:#f1f5f9;color:#334155}.pc-procedure-reference:is(:hover,[data-cued]) small{border-color:#a3b0c1;color:#475569}
+
+/* The open reader keeps a quiet location in the flow while another note is
+   previewed. These paint-only rules do not change the accepted note geometry
+   or the original page-31 / nested compositions. */
+.mixed-study .nc-callout[aria-expanded=true]{background:#f4f0e7;box-shadow:inset 0 0 0 1.5px #9b8960;color:#544b3b}
+.mixed-study .nc-callout[aria-expanded=true] small{color:#67593f}
+.mixed-study .nc-callout-leaders [data-selected] path{stroke:#8d7d5b}
+.mixed-study .nc-callout-leaders [data-selected] circle{fill:#8d7d5b}
+.mixed-study .nc-callout[data-discovery][aria-expanded=true]{background:#ede8f2;box-shadow:inset 0 0 0 1.5px #8d7da1;color:#433b57}
+.mixed-study .nc-callout[data-discovery][aria-expanded=true] small{color:#685c7b}
+.mixed-study .nc-callout-leaders [data-discovery]:is([data-cued],[data-selected]) path{stroke:#756486}
+.mixed-study .nc-callout-leaders [data-discovery]:is([data-cued],[data-selected]) circle{fill:#756486}
+.mixed-study .nc-callout[data-topic-count]>small{display:flex;align-items:baseline;justify-content:space-between;gap:calc(10px * var(--pc-note-scale))}
+
+/* Match the warm node-note vocabulary without changing measured allocations. */
+.mixed-study .relation-gap>small{border-left:0;padding-left:0}
+.mixed-study .relation-gap[data-cued]{box-shadow:inset 0 0 0 1px #a99a7f;background:#f7f4ec}
+.mixed-study .relation-link[data-cued] path{stroke:#9b8960}
+.mixed-study .relation-gap[aria-expanded=true]{box-shadow:inset 0 0 0 1.5px #9b8960;background:#f4f0e7;color:#544b3b}
+.mixed-study .relation-gap[aria-expanded=true]>small{color:#67593f}
+.mixed-study .relation-link[data-selected] path{stroke:#8d7d5b}
+
+/* A quiet caption on the existing, measured procedure span. Dimensions and
+   native message geometry remain owned by the unchanged placement planner. */
+.mixed-study .pc-procedure-reference[data-treatment=caption]{border-color:transparent;background:#f8fafc;color:#475569}
+.mixed-study .pc-procedure-reference[data-treatment=caption] small{border-right-color:transparent;background:transparent;color:#64748b}
+.mixed-study .pc-reference-arms[data-treatment=caption] path{stroke:#aab6c4;stroke-linecap:round;stroke-linejoin:round}
+.mixed-study .pc-procedure-reference[data-treatment=caption]:is(:hover,[data-cued]){border-color:#cbd5e1;background:#f1f5f9;color:#334155}
+.mixed-study .pc-procedure-reference[data-treatment=caption]:is(:hover,[data-cued],[aria-expanded=true],:focus-visible)>span{text-decoration:underline;text-underline-offset:3px}
+.mixed-study .pc-reference-arms[data-treatment=caption] [data-cued] path{stroke:#8a99ad}
+.mixed-study .pc-procedure-reference[data-treatment=caption][aria-expanded=true]{border-color:#718298;background:#edf2f7;color:#334155}
+.mixed-study .pc-procedure-reference[data-treatment=caption][aria-expanded=true] small{color:#53657c}
+.mixed-study .pc-reference-arms[data-treatment=caption] [data-selected] path{stroke:#718298}
+
+/* Preserve the existing 2px keyboard outline and offset. Match description
+   focus to its own selected connector, leaving native message focus intact. */
+.mixed-study :is(.nc-callout,.relation-gap):focus-visible{outline-color:#8d7d5b}
+.mixed-study .pc-procedure-reference:focus-visible{outline-color:#718298}
+.mixed-study :is(.relation-title,.relation-rail):focus-visible{outline-color:var(--relation-ink)}
+
+.mixed-study :is(.nc-callout,.relation-gap,.pc-procedure-reference):focus-visible{outline-width:2px;outline-style:solid;outline-offset:2px}

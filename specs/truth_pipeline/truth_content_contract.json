@@ -1,0 +1,90 @@
+{
+  "id": "callflow.reusable-truth",
+  "version": "3.0.0",
+  "purpose": "Explain the protocol message and its IEs themselves as reusable, normative-source-backed definitions. Captures supply structural discovery and binding only; capture tools, decoder implementation, packet artifacts and observation provenance are never Truth content.",
+  "scope": {
+    "tree": "Preserve the complete original selected tree and recorded values in the capture reader. Give every actual protocol message, container, IE and nested field a definition in its message and parent context. The top protocol grouping binds the message definition, not a description of a software tree container. Explicitly identified decoder-only annotations are retained as capture metadata, not promoted into IEs or assigned public Truth. Their classification must be recorded internally and must not drop protocol fields. Do not invent unobserved IEs or require reconstructing the entire standard.",
+    "definition": "Explain valid rules, meaningful alternatives, conditions and necessary lifetime qualifications for the field, including alternatives not present in the sample. Fixed values mandated for this message are legitimate definition content; packet-specific identifiers, lengths, sequence numbers, frame numbers and measured times are not.",
+    "observation": "Keep recorded values and original-packet access in their existing capture display. None of these, or their relation to Truth, belongs in message/IE definitions. No capture, PCAP, frame, decoder, analyzer, dissector, tool revision or software-tree narration is permitted in Truth. This boundary applies to message documentation, IE prose and their public references, not only to visible headings.",
+    "counterfactual": "With the message identity, field identity and structural context held fixed, changing a legal sample value must not require changing the Truth definition. A definition may describe conditional branches, but must not select a branch on behalf of the sample."
+  },
+  "dimensions": [
+    {
+      "id": "presence",
+      "name": "Presence",
+      "requirement": "State mandatory, optional or conditional presence in this message and enclosing structure, including the actual inclusion, omission and multiplicity conditions when defined. Merely observing this node is insufficient."
+    },
+    {
+      "id": "meaning",
+      "name": "Meaning",
+      "requirement": "Explain the concept, information and object represented by the field. Decoding the sample value or restating the field name is insufficient."
+    },
+    {
+      "id": "type_domain",
+      "name": "Type and value domain",
+      "requirement": "Explain the data type, encoding/width or structure, permitted range, relevant enumeration meanings, reserved/invalid values and dependencies when defined. Cover the valid domain rather than only the observed value. For large registries, explain the complete domain organization and distinct behavior categories with an exact value-table reference; do not require deterministic table extraction or a prose transcription of every registry row."
+    },
+    {
+      "id": "message_role",
+      "name": "Message role",
+      "requirement": "Explain why this message uses the field and how it affects procedure processing, correlation, interpretation or outcome. Cover relevant conditional outcomes rather than only the sample outcome."
+    },
+    {
+      "id": "value_owner",
+      "name": "Value owner",
+      "requirement": "Identify who allocates, sets or maintains the value and distinguish allocator, sender, receiver and the identified object when necessary. Coding bits may inherit the enclosing producer; do not invent separate business owners."
+    },
+    {
+      "id": "value_source",
+      "name": "Value source",
+      "requirement": "Explain the general input source: configuration, stored context, earlier message, peer-provided information or other defined input. A captured value or a byte offset is not a source mechanism."
+    },
+    {
+      "id": "production",
+      "name": "Production mechanism",
+      "requirement": "Explain allocation, selection, calculation, copying or derivation rules and required conditions, correlation scope, uniqueness, validity and lifetime when applicable. Do not assert which runtime branch occurred in a particular capture."
+    }
+  ],
+  "evidence": [
+    "Every public claim has its own exact original-source citations. A message reference does not cover its IE claims and a parent IE reference does not cover child claims.",
+    "Models read original normative source text and relevant page images. Exact quotations, source hashes and target binding are mechanically replayed; semantic applicability and coverage require independent source-reading review.",
+    "Use applicable approved sources and identify the edition actually cited. Follow required delegated definitions. A version/date mismatch alone is not a reason for historical-version research.",
+    "Public Truth and its references concern normative message/IE definitions only. Analyzer implementation and tool documentation may support internal tree classification, but must not appear as public Truth claims or public Truth citations. Explain protocol encoding from normative definitions when relevant; never substitute how a capture program constructs or displays a node."
+  ],
+  "presentation": [
+    "Render natural English prose and its relevant source links. Do not render dimension names as headings or labels, confidence, verification status, source-search failures, coverage ledgers or internal open questions.",
+    "Organize content by understanding, not by seven mandatory headings or seven mandatory paragraphs. A sourced paragraph can answer several dimensions. Preserve other useful sourced definition facts rather than dropping them because they do not fit a dimension.",
+    "State message purpose, procedure behavior and IE rules directly. Never open a definition by explaining an analyzer container, a decoded tree item or the sample packet. Removing a product name from implementation narration does not turn it into protocol Truth."
+  ],
+  "acceptance": [
+    "Every protocol Truth subject has seven explicit internal assessments. Decoder-only metadata is separately classified outside Truth scope, never waived through not_applicable assessments. supported requires substantive public content and applicable normative evidence; not_applicable requires a source-supported explanation of why the dimension does not apply, not merely that the source was not found; unresolved remains a blocking content gap.",
+    "An independent reviewer assesses each node and each dimension from original sources, with supporting claim IDs, evidence IDs and a substantive reason. Seven tags, seven populated strings or exact quotations alone do not establish semantic coverage.",
+    "The reviewer explicitly tests reusability, domain breadth, conditional alternatives, protocol-only subject scope and public presentation. Reject capture-tool/decoder/implementation narration even if fully cited; reject occurrence narration, sample-selected branches, truncated domains and boilerplate that merely repeats the field name. Check that metadata classification did not remove a protocol IE and that message prose actually defines the message.",
+    "Generation, repair, review, checkpoint resume and preview admission bind the same contract ID, version and SHA256. Old or mismatched bindings require a new current-contract run; never relabel an earlier pass.",
+    "Keep partial results and failures, with missing content internal. Do not claim completion or admit a preview as compliant until the structural/source checks and the current-contract semantic review pass. A source-reading review is bounded evidence, not a universal proof of correctness."
+  ],
+  "known_occurrence_phrases": [
+    "this captured",
+    "the captured value",
+    "its captured value",
+    "captured sequence number",
+    "captured eight-octet seid",
+    "here its value",
+    "this occurrence carries",
+    "the analyzer displays a response time of",
+    "response to: 8"
+  ],
+  "forbidden_public_patterns": [
+    "\\b(?:wireshark|tshark|pcap(?:ng)?|dissector|decoder|analy[sz]er)\\b",
+    "\\b(?:captured?|capturing)\\b",
+    "\\b(?:protocol tree|tree item|software tree|tool revision|implementation revision)\\b",
+    "\\bframe\\s+(?:number|[0-9]+)\\b"
+  ],
+  "capture_only_decoder_fields": {
+    "per.choice_index": "Decoder bookkeeping duplicates the enclosing ASN.1 CHOICE; it is not an additional protocol IE.",
+    "per.enum_index": "Decoder bookkeeping duplicates the enclosing ASN.1 ENUMERATED value; it is not an additional protocol IE.",
+    "pfcp.response_to": "Analyzer-generated reference to an observed request frame, not a PFCP IE.",
+    "pfcp.response_in": "Analyzer-generated reference to an observed response frame, not a PFCP IE.",
+    "pfcp.response_time": "Analyzer-calculated observation timing, not a PFCP IE."
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "callflow-studio-desktop",
+  "productName": "Callflow Studio",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs"
+}

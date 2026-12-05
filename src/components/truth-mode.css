@@ -1,0 +1,211 @@
+.truth-mode { display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; background: #fff; color: #334155; font-size: 13px; }
+.truth-mode :is(button, input, select, summary, a):focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.truth-mode button:disabled { cursor: not-allowed; opacity: .5; }
+.truth-mode button, .truth-mode summary { -webkit-tap-highlight-color: transparent; }
+.truth-library { display: flex; flex: 0 0 320px; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid #e2e8f0; background: #f8fafc; }
+.truth-library-heading { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; }
+.truth-library-title { display: flex; align-items: center; gap: 8px; color: #475569; }
+.truth-library-title h2 { margin: 0; font-size: 14px; font-weight: 600; color: #1e293b; }
+.truth-icon-button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; color: #64748b; }
+.truth-icon-button:hover:not(:disabled) { background: #e2e8f0; color: #1e293b; }
+.truth-library-controls { flex: 0 0 auto; padding: 0 16px; }
+.truth-scope { display: flex; padding: 3px; margin-bottom: 12px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f1f5f9; }
+.truth-scope button { flex: 1; padding: 5px 8px; border: 1px solid transparent; border-radius: 4px; font-size: 12px; font-weight: 500; color: #64748b; }
+.truth-scope button:hover { color: #1e293b; }
+.truth-scope button[aria-pressed="true"] { border-color: #e2e8f0; background: #fff; color: #1d4ed8; box-shadow: 0 1px 2px rgb(15 23 42 / 4%); }
+.truth-search { display: flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; color: #64748b; }
+.truth-search:has(> input:focus-visible) { outline: 2px solid #2563eb; outline-offset: 2px; }
+.truth-search input { flex: 1; min-width: 0; height: 100%; padding: 0; outline: none; border: 0; background: transparent; color: #334155; font-size: 12px; }
+.truth-search input:focus-visible { outline: none; }
+.truth-search input::-webkit-search-cancel-button { display: none; }
+.truth-search input::placeholder { color: #64748b; }
+.truth-search > svg { flex: 0 0 auto; }
+.truth-search button { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 4px; color: #475569; }
+.truth-search button:focus-visible { outline-offset: -2px; }
+.truth-search button:hover { background: #f1f5f9; }
+.truth-filter-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.truth-filter-row > select { flex: 1; min-width: 0; }
+.truth-mode select { height: 30px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 7px; background: #fff; color: #475569; font-size: 12px; }
+.truth-filter-disclosure { position: relative; flex: 0 0 auto; }
+.truth-filter-disclosure > summary { display: flex; list-style: none; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; color: #475569; font-size: 12px; cursor: pointer; }
+.truth-filter-disclosure > summary:hover, .truth-filter-disclosure[open] > summary { background: #f1f5f9; color: #1e293b; }
+.truth-filter-disclosure > summary.is-filtered { border-color: #93c5fd; color: #1d4ed8; }
+.truth-filter-dot { height: 5px; width: 5px; border-radius: 50%; background: #2563eb; }
+.truth-filter-panel { position: absolute; z-index: 40; right: 0; top: calc(100% + 6px); display: grid; gap: 12px; width: 280px; max-width: calc(100vw - 48px); padding: 14px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; box-shadow: 0 6px 20px rgb(15 23 42 / 10%); }
+.truth-filter-panel label { display: grid; gap: 5px; font-size: 11px; font-weight: 600; }
+.truth-filter-panel select { width: 100%; font-weight: 400; }
+.truth-result-count { display: flex; align-items: center; justify-content: space-between; min-height: 34px; color: #64748b; font-size: 11px; font-variant-numeric: tabular-nums; }
+.truth-result-count button { padding: 3px 0 3px 8px; color: #1d4ed8; }
+.truth-result-count button:hover { text-decoration: underline; }
+.truth-message-list { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid #e2e8f0; background: #fff; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.truth-message { display: flex; flex-direction: column; gap: 7px; width: 100%; min-height: 76px; padding: 14px 16px; border-bottom: 1px solid #f1f5f9; text-align: left; }
+.truth-message:hover { background: #f8fafc; }
+.truth-message[aria-pressed="true"] { background: #eff6ff; box-shadow: inset 2px 0 #3b82f6; }
+.truth-message:focus-visible { position: relative; z-index: 1; outline-offset: -3px; }
+.truth-message-name { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; color: #334155; font-size: 12px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.truth-message-name > svg { flex: 0 0 auto; margin-top: 2px; color: #94a3b8; opacity: 0; }
+.truth-message:hover .truth-message-name > svg, .truth-message[aria-pressed="true"] .truth-message-name > svg { opacity: 1; }
+.truth-message[aria-pressed="true"] .truth-message-name { color: #1e40af; }
+.truth-message[aria-pressed="true"] .truth-message-meta { color: #475569; }
+.truth-message-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; color: #64748b; font-size: 11px; line-height: 1.5; }
+.truth-message-meta > span:first-child { font-weight: 500; color: #475569; }
+.truth-message-warning { color: #92400e; font-size: 11px; }
+.truth-case-context { flex: 0 0 auto; padding: 10px 16px 12px; border-top: 1px solid #e2e8f0; background: #f8fafc; font-size: 11px; line-height: 1.6; }
+.truth-case-context > p { margin: 0; color: #475569; }
+.truth-case-context > p > span { color: #64748b; }
+.truth-match-gaps { margin-top: 5px; }
+.truth-match-gaps > summary { display: flex; align-items: center; gap: 5px; list-style: none; color: #92400e; cursor: pointer; }
+.truth-match-gaps > summary > svg { flex: 0 0 auto; }
+.truth-match-gaps > summary > svg:last-child { margin-left: auto; }
+.truth-match-gaps[open] > summary > svg:last-child { transform: rotate(180deg); }
+.truth-match-gap-list { max-height: 220px; overflow-y: auto; margin-top: 8px; border-top: 1px solid #e2e8f0; overscroll-behavior: contain; }
+.truth-match-gap-list > p { padding-top: 8px; color: #64748b; }
+.truth-match-gap { padding: 10px 0; border-bottom: 1px solid #e2e8f0; overflow-wrap: anywhere; }
+.truth-match-gap > div { display: flex; justify-content: space-between; gap: 12px; }
+.truth-match-gap strong { font-weight: 600; }
+.truth-match-gap p { margin-top: 3px; color: #64748b; }
+.truth-detail { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.truth-detail-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.truth-detail-inner { width: 100%; max-width: 1060px; margin: 0 auto; padding: 28px 32px 36px; }
+.truth-back { display: none; }
+.truth-detail-heading { padding-bottom: 20px; border-bottom: 1px solid #e2e8f0; }
+.truth-detail-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 8px; font-size: 12px; color: #64748b; }
+.truth-protocol { font-weight: 600; color: #1d4ed8; }
+.truth-detail-eyebrow > span:last-child { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.truth-detail-heading h2 { margin: 0; color: #1e293b; font-size: 18px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.truth-detail-identity { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; color: #64748b; }
+.truth-detail-identity code { min-width: 0; padding-top: 5px; font-size: 11px; line-height: 1.65; overflow-wrap: anywhere; }
+.truth-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; color: #64748b; font-size: 11px; }
+.truth-detail-meta:empty { display: none; }
+.truth-status { display: inline-flex; align-items: center; min-height: 22px; padding: 1px 7px; border-width: 1px; border-style: solid; border-radius: 4px; font-weight: 500; }
+.truth-procedures { overflow-wrap: anywhere; }
+.truth-mode .message-documentation { margin: 20px 0 0; }
+.truth-mode .message-documentation-heading { align-items: center; margin-bottom: 14px; }
+.truth-mode .message-documentation-heading h3 { font-size: 13px; color: #334155; letter-spacing: 0; }
+.truth-mode .message-documentation-heading h3 svg { display: none; }
+.truth-mode .message-documentation-heading > a { font-size: 11px; }
+.truth-mode .message-documentation-section h4 { font-size: 11px; font-weight: 600; color: #64748b; margin-bottom: 5px; }
+.truth-mode .message-documentation-summary { padding: 0; border: 0; border-radius: 0; background: transparent; color: #334155; font-size: 13px; line-height: 1.8; }
+.truth-mode .message-documentation-steps { border: 0; border-radius: 4px; padding: 10px 12px; font-family: inherit; font-size: 12px; line-height: 1.75; }
+.truth-mode .message-documentation-prose { border: 0; border-radius: 0; padding: 0; background: transparent; font-size: 13px; line-height: 1.8; }
+.truth-mode .message-documentation-prose :is(h1, h2, h3) { font-size: 13px; }
+.truth-mode .message-documentation-section + .message-documentation-section { margin-top: 14px; }
+.truth-mode .message-documentation-secondary { margin-top: 10px; font-size: 12px; }
+.truth-mode .message-documentation-secondary > summary { width: fit-content; padding: 4px 0; color: #475569; cursor: pointer; }
+.truth-mode .message-documentation-secondary > summary:hover { color: #1d4ed8; }
+.truth-mode .message-documentation-secondary > .message-documentation-section { margin-top: 12px; }
+.truth-source-details { margin: 14px 0 0; font-size: 12px; color: #64748b; }
+.truth-source-details > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.truth-source-details ul { display: grid; gap: 10px; padding-top: 10px; }
+.truth-source-details p { margin-top: 3px; color: #64748b; overflow-wrap: anywhere; }
+.truth-definitions { margin-top: 24px; min-width: 0; }
+.truth-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 12px; }
+.truth-section-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0; color: #334155; font-size: 13px; font-weight: 600; }
+.truth-count { color: #64748b; font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.truth-presence-legend { margin-top: 4px; color: #64748b; font-size: 11px; line-height: 1.6; }
+.truth-field-search { display: flex; align-items: center; gap: 6px; max-width: 180px; height: 30px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; color: #64748b; }
+.truth-field-search > svg { flex: 0 0 auto; }
+.truth-field-search input { width: 100%; min-width: 0; padding: 0; background: transparent; font-size: 12px; color: #334155; outline: none; }
+.truth-field-search input::placeholder { color: #64748b; }
+.truth-field-search:focus-within { border-color: #3b82f6; outline: 2px solid #dbeafe; }
+.truth-field-search input:focus-visible { outline: none; }
+.truth-ie-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; line-height: 1.65; }
+.truth-ie-table .truth-ie-presence-col { width: 80px; }
+.truth-ie-table .truth-ie-type-col { width: 35%; }
+.truth-ie-table thead th { padding: 8px 10px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; background: #f8fafc; color: #64748b; font-size: 11px; font-weight: 500; text-align: left; }
+.truth-ie-table thead th:nth-child(2) { text-align: center; }
+.truth-ie-row > th { padding: 0; font-weight: 500; text-align: left; }
+.truth-ie-row > :is(th, td) { border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+.truth-ie-row > td { padding: 10px; }
+.truth-ie-row:hover { background: #f8fafc; }
+.truth-ie-row.is-expanded { background: #f8fafc; }
+.truth-ie-trigger { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 10px; text-align: left; color: #334155; line-height: 1.65; overflow-wrap: anywhere; }
+.truth-ie-trigger > svg { flex: 0 0 auto; margin-top: 3px; color: #64748b; }
+.truth-ie-trigger > svg.is-open { transform: rotate(90deg); }
+.truth-ie-trigger > span:first-of-type { min-width: 0; }
+.truth-ie-trigger:hover { color: #1d4ed8; }
+.truth-ie-child-count { flex: 0 0 auto; margin-top: 1px; padding: 0 5px; border-radius: 3px; background: #f1f5f9; color: #64748b; font-size: 10px; font-weight: 400; }
+.truth-ie-presence { text-align: center; }
+.truth-presence { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border: 1px solid #e2e8f0; border-radius: 3px; background: #fff; color: #475569; font-size: 11px; font-weight: 600; }
+.truth-presence--m { border-color: #cbd5e1; background: #f1f5f9; color: #334155; }
+.truth-presence--c { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+.truth-ie-type { color: #475569; overflow-wrap: anywhere; }
+.truth-ie-constraint { display: block; color: #64748b; font-size: 11px; line-height: 1.7; }
+.truth-ie-expanded > td { padding: 0; border-bottom: 1px solid #cbd5e1; }
+.truth-ie-detail { padding: 4px 14px 12px 32px; background: #f8fafc; }
+.truth-mode .truth-ie-detail .ie-explanation-panel--inline { width: 100%; max-height: none; margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.truth-mode .truth-ie-detail .ie-explanation-panel__header { top: 5px; right: 0; }
+.truth-mode .truth-ie-detail .ie-explanation-panel__truth { padding-right: 24px; font-size: 12px; line-height: 1.8; }
+.truth-mode .truth-ie-detail .ie-explanation-facts > div { grid-template-columns: 100px minmax(0, 1fr); }
+.truth-mode .truth-ie-detail .ie-explanation-facts dd { font-size: 12px; }
+.truth-ie-qualifiers { margin-bottom: 8px; padding-right: 24px; font-size: 12px; }
+.truth-ie-qualifiers > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; margin-top: 4px; }
+.truth-ie-qualifiers dt { color: #64748b; }
+.truth-ie-qualifiers dd { overflow-wrap: anywhere; }
+.truth-ie-children { margin-top: 8px; }
+.truth-ie-children .truth-ie-detail { padding-left: 16px; }
+.truth-ie-children .truth-ie-table .truth-ie-presence-col { width: 64px; }
+.truth-definition-loading { display: flex; align-items: center; gap: 8px; padding: 24px 0; color: #64748b; }
+.truth-empty-inline { margin-top: 16px; color: #64748b; font-size: 12px; line-height: 1.8; }
+.truth-empty-list { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px 20px; color: #64748b; font-size: 12px; line-height: 1.8; }
+.truth-empty-list h3 { color: #334155; font-weight: 600; }
+.truth-empty-detail { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: #64748b; text-align: center; }
+.truth-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 9px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; color: #475569; font-size: 12px; font-weight: 500; }
+.truth-button:hover:not(:disabled) { background: #f1f5f9; color: #1e293b; }
+.truth-feedback { margin: 10px 0; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 4px; color: #475569; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.truth-library > .truth-feedback { margin: 0 12px 10px; }
+.truth-feedback--error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.truth-feedback--warning { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+.truth-feedback h3 { font-weight: 600; }
+.truth-feedback ul { list-style: disc; padding-left: 18px; }
+.truth-feedback .truth-button { margin-top: 8px; }
+.truth-muted { padding: 6px 0; color: #64748b; font-size: 12px; }
+.truth-maintenance { margin-top: 28px; border-top: 1px solid #e2e8f0; font-size: 12px; }
+.truth-maintenance > summary { display: flex; align-items: center; gap: 8px; list-style: none; padding: 14px 0; color: #475569; font-weight: 500; cursor: pointer; }
+.truth-maintenance > summary > svg { transform: rotate(-90deg); }
+.truth-maintenance[open] > summary > svg { transform: none; }
+.truth-maintenance > summary > span { margin-left: auto; color: #64748b; font-size: 11px; font-weight: 400; }
+.truth-maintenance-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.truth-maintenance-body { min-width: 0; }
+.truth-maintenance-body > div.rounded-lg { margin-bottom: 16px; border-radius: 4px; }
+.truth-maintenance-body pre, .truth-raw pre { max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.truth-raw { padding: 12px 0; color: #64748b; }
+.truth-raw > summary { cursor: pointer; }
+.truth-raw pre { max-height: 420px; margin-top: 10px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f8fafc; color: #475569; font-size: 11px; }
+.truth-filter-disclosure > summary::-webkit-details-marker, .truth-match-gaps > summary::-webkit-details-marker, .truth-maintenance > summary::-webkit-details-marker { display: none; }
+@media (max-width: 1100px) {
+  .truth-library { flex-basis: 290px; }
+  .truth-detail-inner { padding: 24px; }
+  .truth-ie-table .truth-ie-type-col { width: 32%; }
+}
+@media (max-width: 800px) {
+  .truth-library { flex-basis: 100%; width: 100%; border-right: 0; }
+  .truth-detail { display: none; }
+  .truth-mode--detail .truth-library { display: none; }
+  .truth-mode--detail .truth-detail { display: flex; }
+  .truth-back { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; margin: -8px 0 12px; color: #475569; font-size: 12px; }
+  .truth-back:hover { color: #1d4ed8; }
+  .truth-detail-inner { padding: 16px 20px 28px; }
+  .truth-library-heading { padding-top: 12px; }
+  .truth-scope button { min-height: 36px; }
+  .truth-search { height: 38px; }
+  .truth-filter-row > select, .truth-filter-disclosure > summary { min-height: 36px; }
+  .truth-message { min-height: 76px; }
+  .truth-icon-button { width: 36px; height: 36px; }
+  .truth-detail-identity code { padding-top: 8px; }
+  .truth-ie-table .truth-ie-type-col { width: 34%; }
+}
+@media (max-width: 640px) {
+  .truth-detail-inner { padding-left: 16px; padding-right: 16px; }
+  .truth-detail-heading h2 { font-size: 16px; }
+  .truth-detail-identity { gap: 4px; }
+  .truth-maintenance > summary { flex-wrap: wrap; }
+  .truth-maintenance > summary > span { margin-left: 22px; flex-basis: 100%; }
+  .truth-ie-table .truth-ie-presence-col { width: 62px; }
+  .truth-ie-table thead th { padding: 8px 5px; }
+  .truth-ie-row > td { padding: 10px 5px; }
+  .truth-ie-trigger { gap: 5px; padding: 10px 5px; }
+  .truth-ie-detail { padding-left: 12px; padding-right: 10px; }
+  .truth-field-search { max-width: 150px; }
+  .truth-mode .truth-ie-detail .ie-explanation-facts > div { grid-template-columns: 80px minmax(0, 1fr); }
+}

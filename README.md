@@ -1,19 +1,20 @@
 # Callflow Studio
 
-Callflow Studio is a desktop-oriented workspace for reading and investigating signaling captures. It brings the existing Callflow browser interface into a locally running application.
+Callflow Studio is a Windows desktop application for reading signaling captures. It opens the Callflow interface in its own window and keeps captures, drafts, and private cases on the local computer.
 
-## What the project is building
+## Windows preview
 
 - Import PCAP and PCAPNG files and inspect recorded messages and fields.
 - Find relevant conversations and messages through session detection and filtering.
 - Read and edit signaling flows, follow walkthroughs, and reopen saved local work.
 - Generate explanations and ask follow-up questions with links to the original frames. Model access is opt-in, and capture reading works offline.
+- Use an English interface with Unicode filenames, case titles, and notes.
 
-The desktop application is intended to retain the browser workflow and improve responsiveness on real captures. Windows x64 is the initial packaging target.
+See the [Windows build instructions](BUILD-WINDOWS.md) to build the preview for Windows x64. Extract the resulting ZIP and double-click `Callflow Studio.exe` to open the local workspace.
 
 ## Project status
 
-This repository is being prepared for its first public source release. Source, build instructions, and downloadable packages are pending. The initial release will include a reproducible build from the published source.
+The Windows source preview includes Studio and Explore. This build starts with an empty message catalog. Import a capture to populate the workspace.
 
 ## License
 

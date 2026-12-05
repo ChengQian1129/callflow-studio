@@ -1,0 +1,1712 @@
+{
+  "specs/HTTP-SBI/TS29503_Nudm_UECM.yaml": {
+    "ts": "29.503",
+    "version": "18.9.0",
+    "sha256": "131dc70c12feb63be7e71a019c8a2126082c2c3f19498833985e6d8bd078802a"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_SDM.yaml": {
+    "ts": "29.503",
+    "version": "18.12.0",
+    "sha256": "3914d729a0119910719419c2ba6324794a780956b41e936541f9df5f8f6384bb"
+  },
+  "specs/HTTP-SBI/TS29507_Npcf_AMPolicyControl.yaml": {
+    "ts": "29.507",
+    "version": "18.8.0",
+    "sha256": "15fd337148b5f6a44a3d7be69f674897dcce15bdf2359e12a2a045fa000900b6"
+  },
+  "specs/HTTP-SBI/TS29502_Nsmf_PDUSession.yaml": {
+    "ts": "29.502",
+    "version": "18.11.0",
+    "sha256": "806824ed5b558b5a0f41b112f2dd8093dd9f96506c6930a076c8b7a3eb1a91ad"
+  },
+  "specs/HTTP-SBI/TS29521_Nbsf_Management.yaml": {
+    "ts": "29.521",
+    "version": "18.6.0",
+    "sha256": "d48cbb7536e773bcaaedd1515fadf22bd2e8c5142bd90655364ef2908ed8d984"
+  },
+  "specs/HTTP-SBI/TS29512_Npcf_SMPolicyControl.yaml": {
+    "ts": "29.512",
+    "version": "18.13.0",
+    "sha256": "bb326c207f74c92ef303816964af3036cc3f9b268d6240e7c2abc3eceb6770fc"
+  },
+  "specs/HTTP-SBI/TS29514_Npcf_PolicyAuthorization.yaml": {
+    "ts": "29.514",
+    "version": "18.13.0",
+    "sha256": "1ca8aa80d5b2b90880de3c8b90d81421bba8f62aea05270290f9a5d851bd8a8b"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_UEAU.yaml": {
+    "ts": "29.503",
+    "version": "18.9.0",
+    "sha256": "35136f15051786e9b2f6a8adc82fd5e343894d368b841d159b63de6e310c32ad"
+  },
+  "specs/HTTP-SBI/TS29509_Nausf_UEAuthentication.yaml": {
+    "ts": "29.509",
+    "version": "18.5.0",
+    "sha256": "19c5ec6585c37bb24fa3d44ecc43bb5e1990b53d6c920e6632cc45470e57ad2d"
+  },
+  "specs/HTTP-SBI/TS29505_Subscription_Data.yaml": {
+    "ts": "29.505",
+    "version": "18.7.0",
+    "sha256": "aed5475616fda93669215a5db07c8c55f2eb0dbbfe9d878c1269dab088e9e91f"
+  },
+  "specs/HTTP-SBI/TS29518_Namf_Communication.yaml": {
+    "ts": "29.518",
+    "version": "18.13.0",
+    "sha256": "4ddd187e271a5b7e34af31229fc14b6557238a3bae2ec9dc0618d46bfee77740"
+  },
+  "specs/HTTP-SBI/TS29519_Policy_Data.yaml": {
+    "ts": "29.519",
+    "version": "18.7.0",
+    "sha256": "6a9f6994000b0271544355eba1a0805de3323890d7eb99fc32d3f62fdda42aaa"
+  },
+  "specs/HTTP-SBI/TS29522_5GLANParameterProvision.yaml": {
+    "ts": "29.522",
+    "version": "18.7.0",
+    "sha256": "104275811af527781a0279c7d01cea7c5b2f25a284d1578e29b08fde4a11335a"
+  },
+  "specs/HTTP-SBI/TS29522_ACSParameterProvision.yaml": {
+    "ts": "29.522",
+    "version": "17.8.0",
+    "sha256": "f2cb7188acf15a6d05340f6d8803a6aecb9f2c678df0fa80201aa6766d25c013"
+  },
+  "specs/HTTP-SBI/TS24559_ADAE_ServiceConfiguration.yaml": {
+    "ts": "24.559",
+    "version": "18.1.0",
+    "sha256": "f9721a9f4234038c099006aa07dd613178f0b695704342561fa7fae64b37c90a"
+  },
+  "specs/HTTP-SBI/TS29222_AEF_Security_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "e279e373f41f6535ac0c1ac7ba825481a0902f561c165f80a67f0f76459ee92e"
+  },
+  "specs/HTTP-SBI/TS29522_AKMA.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "4ef4375ef7a9b5b9099baf36343781e6499a26e90cc13b857762b58036b83f61"
+  },
+  "specs/HTTP-SBI/TS29522_AMInfluence.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "bf64da13f560e4ce865c25f1a6ed1cc6234f8ece975f328ca6f84d2f09ba8bb0"
+  },
+  "specs/HTTP-SBI/TS29522_AMPolicyAuthorization.yaml": {
+    "ts": "29.522",
+    "version": "18.10.0",
+    "sha256": "248666a71aa47ba67ee605d048c9298e7f118eb2130bb4d5ee8d9c3c34149e4d"
+  },
+  "specs/HTTP-SBI/TS29522_ASTI.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "8ea2ca01415122bd322accdc6c4151175375f5afcac2c8554faa0e9d0a43fcae"
+  },
+  "specs/HTTP-SBI/TS29506_Aiot_Data.yaml": {
+    "ts": "29.506",
+    "version": "19.2.0",
+    "sha256": "225cb7dbc291aaa81c0910758c1185987e5099203bb6ab4a8477e81001cd6401"
+  },
+  "specs/HTTP-SBI/TS29522_AnalyticsExposure.yaml": {
+    "ts": "29.522",
+    "version": "18.10.0",
+    "sha256": "dc57ddaace8a8186f7b18b7c4fa75f9b35bc168b950061127460857bb9ec988d"
+  },
+  "specs/HTTP-SBI/TS29519_Application_Data.yaml": {
+    "ts": "29.519",
+    "version": "18.10.0",
+    "sha256": "e3cd036b987c752d855f6b42f616f4685c25a70e03e780129e3147f4c5bb32db"
+  },
+  "specs/HTTP-SBI/TS29522_ApplyingBdtPolicy.yaml": {
+    "ts": "29.522",
+    "version": "17.7.0",
+    "sha256": "296453840605a708b7688b0b047e025d4376abb4dd8378eec99191e3ee3c26d1"
+  },
+  "specs/HTTP-SBI/TS29122_AsSessionWithQoS.yaml": {
+    "ts": "29.122",
+    "version": "18.9.0",
+    "sha256": "d475c06c532f3fc4d7aad4c8dff5c832873ff7c46f8e0aaa3f17963159fa3577"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_API_Invoker_Management_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "263693b906e30e6436303cfa89baaccb4129bb36eaa693c24b6631c9a64f129b"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_API_Provider_Management_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "b0559016ec402994220bc6c6f075b17fd79530c8eb945616e90494bf4e09472a"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Access_Control_Policy_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "af1330d442955cc064b27c9ab6b81b9f868c06f6378bc984bbc69d76c8c59e26"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Auditing_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "45de26eea3897dbd898b459ad56617da5a262ca26fb06a5caa9098ad42c91bca"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Discover_Service_API.yaml": {
+    "ts": "29.222",
+    "version": "18.7.0",
+    "sha256": "c9b2edbdd1b4ce8e2f6093a2cd09cc87ee79d257564b0ddbe9fd71e2e455d6c0"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Events_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "a5abdaf1478f782390b66cdd9181998b209cfdaa72a2ae607a4a6a03092e335a"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Logging_API_Invocation_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "ff961cfefb9d70cc05585341ac0efb59400241327568c605335d1f25cabed4ee"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Publish_Service_API.yaml": {
+    "ts": "29.222",
+    "version": "18.7.0",
+    "sha256": "4a870108b5c83783c59e8329592533a310980c43b122f9771233e25217312d10"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Routing_Info_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "7e550f85b41b982ffea31a944146be68e0f676331102073f75de57eb5ffe99a2"
+  },
+  "specs/HTTP-SBI/TS29222_CAPIF_Security_API.yaml": {
+    "ts": "29.222",
+    "version": "18.6.0",
+    "sha256": "476684b41f788d03b4ecbb658b21b93653dc092f89a0f35c925a6eca0e3796a8"
+  },
+  "specs/HTTP-SBI/TS29122_ChargeableParty.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "97b0c33126dfa14522252c093905c517047a319380c8681dfe3b5ca142f7a1ba"
+  },
+  "specs/HTTP-SBI/TS29122_CpProvisioning.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "bedf36fcec3a0ab2063c0590b11f144d135d4f0bee193bad1ae1c25a7a7db8bf"
+  },
+  "specs/HTTP-SBI/TS29522_DNAIMapping.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "234e83c4545e58e8a0e77b080ba0e27e470108ca0d1276bd2506afeaf0db8ae0"
+  },
+  "specs/HTTP-SBI/TS29522_DataReporting.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "1b9b4cc62ad957fcded32cf454dc509bdc4457593eda4929c4413df302da2ef7"
+  },
+  "specs/HTTP-SBI/TS29522_DataReportingProvisioning.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "3fd854372b01c8ee878750d8144e3d4df2f89238f7bc2f627211d7442e46b0b5"
+  },
+  "specs/HTTP-SBI/TS29122_DeviceTriggering.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "99824823215cc46264cbadc36ab6dd89b8704c5720a10ca7bc66c78b72f7e116"
+  },
+  "specs/HTTP-SBI/TS29522_EASDeployment.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "232e22ff694dff5a7bfcd3c48169392f1fca0770844e9e5e0459f4f6c63a1d04"
+  },
+  "specs/HTTP-SBI/TS29122_ECRControl.yaml": {
+    "ts": "29.122",
+    "version": "17.6.0",
+    "sha256": "a524d39456b77fef8d77e5ff742dd751ad310f05245fbf5cf168c68e34709cd2"
+  },
+  "specs/HTTP-SBI/TS29522_ECSAddress.yaml": {
+    "ts": "29.522",
+    "version": "18.7.0",
+    "sha256": "ba5e34ebdf7e7597b4a72da938cd9bbdbc83da9366a021c2d00cb301c337867d"
+  },
+  "specs/HTTP-SBI/TS24549_ETC_Configuration.yaml": {
+    "ts": "24.549",
+    "version": "18.4.0",
+    "sha256": "1b99571252f4c406df4acab52e6eaf3c2c91491c5ad3a9359f856fa7ad9ab706"
+  },
+  "specs/HTTP-SBI/TS29558_Ecas_SelectedEES.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "661d6219475e13e3ed3e34d918de51dda480d9735c6e3610ce7f085b63014407"
+  },
+  "specs/HTTP-SBI/TS29522_EcsAddressProvision.yaml": {
+    "ts": "29.522",
+    "version": "18.7.0",
+    "sha256": "0761d2c16f33377bacf7ff9c7ec05107e0c01ee8d2b1d0882bc89c093bdbc3d8"
+  },
+  "specs/HTTP-SBI/TS29558_Eecs_EASInfoManagement.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "d2c4dd4ecad4b50de237502b3dff4cefdb097f93fd4bba6780d330cbaa255c5c"
+  },
+  "specs/HTTP-SBI/TS29558_Eecs_ECSDiscovery.yaml": {
+    "ts": "29.558",
+    "version": "18.9.0",
+    "sha256": "53f0d7c40325654cb894fa73909a4734b7db31a7b4adacd9c6d3482fd415e31a"
+  },
+  "specs/HTTP-SBI/TS29558_Eecs_ECSServiceProvisioning.yaml": {
+    "ts": "29.558",
+    "version": "18.10.0",
+    "sha256": "70953af523e7f06b93ed7033f2d89d41c0553b34530f43af3ac4426b467cdd30"
+  },
+  "specs/HTTP-SBI/TS29558_Eecs_EESRegistration.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "4bb460296d5a1e7f0eddc2b10e72f5edab9e217eb4af5a0632aca9e01b7e00cd"
+  },
+  "specs/HTTP-SBI/TS24558_Eecs_ServiceProvisioning.yaml": {
+    "ts": "24.558",
+    "version": "18.8.0",
+    "sha256": "e465d1a39023a8f3f73729e07ef29037a2a928568db509e701f4a534c9647579"
+  },
+  "specs/HTTP-SBI/TS29558_Eecs_TargetEESDiscovery.yaml": {
+    "ts": "29.558",
+    "version": "18.10.0",
+    "sha256": "1f849fe3d928bda6425e227aa6864cb09f96e75851b309ced6ea4f8e4b54246c"
+  },
+  "specs/HTTP-SBI/TS24558_Eees_ACREvents.yaml": {
+    "ts": "24.558",
+    "version": "18.8.0",
+    "sha256": "fd3f8890a443de0f6f2da80542bed557bfe6bf8b06b698a0d5f96c40c14ebddc"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_ACRManagementEvent.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "5454661feb9b20a8c5fde98fea0536e7859ca858397fd02b6f6c4dbdb2ba49ca"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_ACRParameterInformation.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "27ed08d6e4f645188b84ddb466c797ec50864df67564e85271dc63409286c8aa"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_ACRStatusUpdate.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "1bfe921adc42e8e994a1629404d7113eba5be99a06f92414d7a9746f1a3c2122"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_AppClientInformation.yaml": {
+    "ts": "29.558",
+    "version": "18.8.0",
+    "sha256": "f8aeb198042810ad422d1781b53aa5c5c926bbc459ffa32bfd7614b893992ac7"
+  },
+  "specs/HTTP-SBI/TS24558_Eees_AppContextRelocation.yaml": {
+    "ts": "24.558",
+    "version": "18.9.0",
+    "sha256": "61799692d10484f1aa0b92c961876eb214300f79cb46833408a42a882e35d146"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_CommonEASAnnouncement.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "a9646cdf4b54bcca321f6645ca50d7ff759059e0336f7f2e581e859474e5f0b8"
+  },
+  "specs/HTTP-SBI/TS24558_Eees_EASDiscovery.yaml": {
+    "ts": "24.558",
+    "version": "18.7.0",
+    "sha256": "7836500d77d54f2d508c96e85a55b000717766a53ac070e190296ea20a6081b3"
+  },
+  "specs/HTTP-SBI/TS24558_Eees_EASInformationProvisioning.yaml": {
+    "ts": "24.558",
+    "version": "18.5.1",
+    "sha256": "0c2221577ce71f6c6865d9ab6b75612f4d4c7167d66def802537bc5290736225"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_EASRegistration.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "ec88e4cfbcf8f1e6d126fde9f03e113f0cafbae910636087b681afd1c914e7ca"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_EECContextRelocation.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "6cc30c2ee4ec808e5b8a5bb9ffe65c6be515c453651f82c3944be332cf7a74a8"
+  },
+  "specs/HTTP-SBI/TS24558_Eees_EECRegistration.yaml": {
+    "ts": "24.558",
+    "version": "18.9.0",
+    "sha256": "211f8dca71267fc1746b2af65a3d89575a24b4580db91e6a2497d67f858d16ff"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_EELManagedACR.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "2718e81704b3c1bee2b44a4564c99decaea2d3e6f70bb9c71bab824b8e6435fb"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_SessionWithQoS.yaml": {
+    "ts": "29.558",
+    "version": "18.11.0",
+    "sha256": "1620bcc5a52803b47cc9cf6caaedca2429c92f172c2cef1ca5f9b517dc838d5e"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_TrafficInfluenceEAS.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "83841dc1370f98fc2ae6319a1158e48b94a3b00414f12e371206e5835889ae6f"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_UEIdentifier.yaml": {
+    "ts": "29.558",
+    "version": "18.6.0",
+    "sha256": "66ef978d1fa67b4d54582a2ee38ed7ea9511f827bee1351cc1df85bd9564be9d"
+  },
+  "specs/HTTP-SBI/TS29558_Eees_UELocation.yaml": {
+    "ts": "29.558",
+    "version": "18.9.0",
+    "sha256": "91ab757f9d7f1dbf5a17110781bc7663f611149eacc87b77f9a69a53e10d50b6"
+  },
+  "specs/HTTP-SBI/TS29519_Exposure_Data.yaml": {
+    "ts": "29.519",
+    "version": "18.1.0",
+    "sha256": "e60fd3ec63a3147628c91d57fd9552d97b192090055b5c52018e113b95b187ad"
+  },
+  "specs/HTTP-SBI/TS28532_FaultMnS.yaml": {
+    "ts": "28.532",
+    "version": "17.3.0",
+    "sha256": "d22625561bed18b422a14c2fbaf94f241c13dd23a2fd1936035165a6b4574474"
+  },
+  "specs/HTTP-SBI/TS28111_FaultNotifications.yaml": {
+    "ts": "28.111",
+    "version": "18.1.0",
+    "sha256": "0b7aef2b92f4eb80febf2c804e9ef422066446d7ac34e39939244b9aa11dcc5c"
+  },
+  "specs/HTTP-SBI/TS28532_FileDataReportingMnS.yaml": {
+    "ts": "28.532",
+    "version": "18.2.0",
+    "sha256": "e49605f011817de4e3b3e0b00c71a383a9c02396ea86bab875339c5f0e9ece3f"
+  },
+  "specs/HTTP-SBI/TS28532_StreamingDataMnS.yaml": {
+    "ts": "28.532",
+    "version": "18.1.0",
+    "sha256": "8945502e378cb546ba2317c337e150bf63693810352ee8bd132dd7e9aeeeaef2"
+  },
+  "specs/HTTP-SBI/TS29122_GMDviaMBMSbyMB2.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "999bb920f16f48df696af1ef495a610437aac466b8d458d577684470602516b3"
+  },
+  "specs/HTTP-SBI/TS29122_GMDviaMBMSbyxMB.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "cdcf5a30f2235225d4847394b94dd441cf6081368cc9eb72db1874f9ec049456"
+  },
+  "specs/HTTP-SBI/TS29522_GroupParametersProvisioning.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "e148fdae2620d2b7031b144a049a120c7ae73aed4af7302e599cb06165117801"
+  },
+  "specs/HTTP-SBI/TS29522_IPTVConfiguration.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "577e1aafa76d035e3c28d51178b2591cf8293beb182babbe9745a5c705e6e8a4"
+  },
+  "specs/HTTP-SBI/TS29573_JOSEProtectedMessageForwarding.yaml": {
+    "ts": "29.573",
+    "version": "18.7.0",
+    "sha256": "747634f7ee98d4c0580166dee33be922743db8a33911dd439567f00094f8ae14"
+  },
+  "specs/HTTP-SBI/TS29522_LpiParameterProvision.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "fb66dcbd2d8482c553a51cf654d59f87eb5dce90fbd238290265713fe366600d"
+  },
+  "specs/HTTP-SBI/TS26512_M1_ConsumptionReportingProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.7.0",
+    "sha256": "10ad5033eabd2553074f26611f7ed4330796aa685df08709c831c33042fd5c8b"
+  },
+  "specs/HTTP-SBI/TS26512_M1_ContentHostingProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.10.0",
+    "sha256": "0208ce0c77b1c77bd83a57cf5b63dc504f1994c02873e8da0eff3d1a34786d08"
+  },
+  "specs/HTTP-SBI/TS26512_M1_ContentPreparationTemplatesProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.7.0",
+    "sha256": "9e7bf2035bae6918930ccffb2cda81e7f09a6013b4a88d4bd54ae6ea68a2501b"
+  },
+  "specs/HTTP-SBI/TS26512_M1_ContentProtocolsDiscovery.yaml": {
+    "ts": "26.512",
+    "version": "17.2.0",
+    "sha256": "e6982f9aab30b7d97b27c41624a3c1eccad9a5a08bc4f222787df92e7ccecde6"
+  },
+  "specs/HTTP-SBI/TS26512_M1_EdgeResourcesProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.10.0",
+    "sha256": "70672ace69193e43306cada51bf4d4a110d84510ad894c9658297bcecf21d0d8"
+  },
+  "specs/HTTP-SBI/TS26512_M1_EventDataProcessingProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.10.0",
+    "sha256": "79d3321bd39fcf5b941d8a3f25c6a439279ade23d4bf9c14ed80a1ddd049f4d9"
+  },
+  "specs/HTTP-SBI/TS26512_M1_MetricsReportingProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.10.0",
+    "sha256": "0a729960d68cf0b1367a2b641410980aa6eaa4956664dbf53d27f87c985092aa"
+  },
+  "specs/HTTP-SBI/TS26512_M1_PolicyTemplatesProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.7.0",
+    "sha256": "10d23bd606a328c0f7c0b9301a82e185556a41ea6660137c20631c88bdb232f1"
+  },
+  "specs/HTTP-SBI/TS26512_M1_ProvisioningSessions.yaml": {
+    "ts": "26.512",
+    "version": "17.10.0",
+    "sha256": "48c6516242814f5f6d2f916e3ea9cb1f71799549b0ebfadf70db823031f39972"
+  },
+  "specs/HTTP-SBI/TS26512_M1_ServerCertificatesProvisioning.yaml": {
+    "ts": "26.512",
+    "version": "17.5.0",
+    "sha256": "b263036beb9457eba852e3031534b2ee61623d67f1ec53ece08038792424b7b3"
+  },
+  "specs/HTTP-SBI/TS26512_M5_ConsumptionReporting.yaml": {
+    "ts": "26.512",
+    "version": "17.10.0",
+    "sha256": "a4d697f88005d7c923e70f489c325f828af705e7ac588bdd5dfef8fe2f29ae0e"
+  },
+  "specs/HTTP-SBI/TS26512_M5_MetricsReporting.yaml": {
+    "ts": "26.512",
+    "version": "17.2.0",
+    "sha256": "6ee75a1b58c146a6b59c64167a76de7834af9559495d32a87cc183dcf716185e"
+  },
+  "specs/HTTP-SBI/TS26512_M5_ServiceAccessInformation.yaml": {
+    "ts": "26.512",
+    "version": "17.10.0",
+    "sha256": "8fce7aee6fda2126faf16122004e68f9e026edbb73f64dd7dfa81b23e1dd8213"
+  },
+  "specs/HTTP-SBI/TS29522_MBSGroupMsgDelivery.yaml": {
+    "ts": "29.522",
+    "version": "18.9.0",
+    "sha256": "079ac7b9a5e95c6380684aebbe362420b6b43ccbf1a58a83a218a1ca7cdcf227"
+  },
+  "specs/HTTP-SBI/TS29522_MBSSession.yaml": {
+    "ts": "29.522",
+    "version": "18.9.0",
+    "sha256": "7ab339e3ea613a467cec31525d0fb0f43f503af9821649544f91daaca0bec50b"
+  },
+  "specs/HTTP-SBI/TS29522_MBSTMGI.yaml": {
+    "ts": "29.522",
+    "version": "18.7.0",
+    "sha256": "7b89049c0c18e7146f9c04c20e458717144857d2373a0f753aa8929bf1fd9a4a"
+  },
+  "specs/HTTP-SBI/TS29522_MBSUserDataIngestSession.yaml": {
+    "ts": "29.522",
+    "version": "18.9.0",
+    "sha256": "9196093ce76203078684bbf7e95cb77c7b6710eab961fd5aac84caa23de66565"
+  },
+  "specs/HTTP-SBI/TS29522_MBSUserService.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "0006b96e8a6f51c03099e7d77c332ac294cbe165edd1bb79be718d3d40e40046"
+  },
+  "specs/HTTP-SBI/TS26517_MBSUserServiceAnnouncement.yaml": {
+    "ts": "26.517",
+    "version": "18.3.0",
+    "sha256": "9a9073a2ea3884e752ef98363cd7b717665f6d2ac7985838d158cd07a5d656f9"
+  },
+  "specs/HTTP-SBI/TS29522_MSEventExposure.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "4fe02e27b7de131d11f26cb1debbc30fa061b0c9ce0038e1cf4c4be8b724c1f1"
+  },
+  "specs/HTTP-SBI/TS29538_MSGG_BGDelivery.yaml": {
+    "ts": "29.538",
+    "version": "18.6.0",
+    "sha256": "cbad2b34886530bce22188750095eb167e8db61b9b32f74074593aab755c9290"
+  },
+  "specs/HTTP-SBI/TS29538_MSGG_L3GDelivery.yaml": {
+    "ts": "29.538",
+    "version": "18.6.0",
+    "sha256": "fdf3674deab28a9de1b74a41ee86e118c1783f7395c18c8f4230bcd8e1e575ed"
+  },
+  "specs/HTTP-SBI/TS29538_MSGG_N3GDelivery.yaml": {
+    "ts": "29.538",
+    "version": "18.6.0",
+    "sha256": "42bd8c9c67854813049ef934d5476396976abb57552b1d2d46408362208877f6"
+  },
+  "specs/HTTP-SBI/TS29538_MSGS_ASRegistration.yaml": {
+    "ts": "29.538",
+    "version": "18.6.0",
+    "sha256": "ddc63a39d45d6440bbe322d2ce4f88e154483a4041384e47c29dece10c1b9a0b"
+  },
+  "specs/HTTP-SBI/TS29538_MSGS_MSGDelivery.yaml": {
+    "ts": "29.538",
+    "version": "18.6.0",
+    "sha256": "ba640529524bcfb238ac20ee1a591520e86915fd4e31f59a0fa9cd6e6630610e"
+  },
+  "specs/HTTP-SBI/TS29538_MSGS_TopiclistEvent.yaml": {
+    "ts": "29.538",
+    "version": "18.8.0",
+    "sha256": "8cd6bcc195744d8a2024668b2ed92b31104bb8fdec2789d20bb5d1a73f872d02"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_ConsumptionReporting.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "b58958a0af29dba1dc8d001f6c227754094b17745a03d1ca0f72d96bd01b15ea"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_ContentHosting.yaml": {
+    "ts": "26.510",
+    "version": "18.5.0",
+    "sha256": "409803add64b70d55be2d45600b1a500d39ba5df3cdb8b79abdb5e71e3347761"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_ContentPreparationTemplates.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "b9c21ac44df3b6e7dd2b5c8c1873fe42577339e279c792ba6797720348b8e3e9"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_ContentProtocols.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "7c1bfafca19902d515e768d194542d0a64ea99ebaf712300a385d2efdd66b1fc"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_ContentPublishing.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "7c5bd72bf8e312d694c2b6a8ec5235408d164894939e6aa8333e1ae35c4bd587"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_EdgeResources.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "c1d0a2a7dd8406eca105bb741c47e961e590932c81b151e1c695cfe8918ca96a"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_EventDataProcessing.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "f95c5cc9f05082cc804687afe74d7bb123fc40ead7f6a62f70fc3f88ee016994"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_MetricsReporting.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "4cda56878a7f2bb90dea6d9425e13292419caa413f8d9cdce6be5cef9a5be08b"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_PolicyTemplates.yaml": {
+    "ts": "26.510",
+    "version": "18.5.0",
+    "sha256": "d8fc426c48484e445241de344d0ec64762063aaab6b42862627d402bcace849a"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_ProvisioningSessions.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "de60c92bef0c6faff5279b2c202bbae9dbdcfe71969b4aeda4465d18344be542"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_RealTimeCommunication.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "3be31b250f8155e6a8b5904a3bf895bd0f00822072718cf422c67f1a1ead5192"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_Provisioning_ServerCertificates.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "f810ffd914afca66bf09afd48902f6343ed7955964aeb963cde5cc9257dd95e5"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_SessionHandling_ConsumptionReporting.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "99f11ea76d0a974cf4d1713d413359d97166769b332aa829d92ca564b67c20dd"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_SessionHandling_DynamicPolicy.yaml": {
+    "ts": "26.510",
+    "version": "18.5.0",
+    "sha256": "0a0ad3b52b3b8163e2145b9e9feb672f2a40fd4643cc731cd943c9955394cc54"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_SessionHandling_MetricsReporting.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "c02a662b8440630898b5252d8f6afd7a773e43111c63eb9085f31d3fd4f0cd7f"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_SessionHandling_NetworkAssistance.yaml": {
+    "ts": "26.510",
+    "version": "18.5.0",
+    "sha256": "5ed99f1458c132e8a84de4354614198483e3f565eb680303da2638d85125528e"
+  },
+  "specs/HTTP-SBI/TS26510_Maf_SessionHandling_ServiceAccessInformation.yaml": {
+    "ts": "26.510",
+    "version": "18.4.0",
+    "sha256": "b3601be4735e307e19e79b5fc891c9d6efd54aa3933aedcb29b4b54653255a5e"
+  },
+  "specs/HTTP-SBI/TS26512_Mas_Configuration_ContentHosting.yaml": {
+    "ts": "26.512",
+    "version": "18.6.0",
+    "sha256": "e7c22a64f6017bf2fdd3387ab73603d494d12c00a1e4690a1920f7ec3fa9e252"
+  },
+  "specs/HTTP-SBI/TS26512_Mas_Configuration_ContentPreparationTemplates.yaml": {
+    "ts": "26.512",
+    "version": "18.6.0",
+    "sha256": "898c5c61135e6d021155172db402529133d77b2691f3186cc449af0d429cc6c4"
+  },
+  "specs/HTTP-SBI/TS26512_Mas_Configuration_ContentPublishing.yaml": {
+    "ts": "26.512",
+    "version": "18.6.0",
+    "sha256": "be85e2545c0371c317b3812a1fdfa8ec58564bd8a0f223d4534f019f7586f0f3"
+  },
+  "specs/HTTP-SBI/TS26512_Mas_Configuration_ServerCertificates.yaml": {
+    "ts": "26.512",
+    "version": "18.6.0",
+    "sha256": "d0b1c2df25f9f165b9c66ca9a83764deb37d1f4cead029c0241adc3a76013551"
+  },
+  "specs/HTTP-SBI/TS29522_MemberUESelectionAssistance.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "2b33b149841ec11c8d172ef7d9d91cd144198cd517633233c47deccfaefe3091"
+  },
+  "specs/HTTP-SBI/TS29522_MoLcsNotify.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "2bf1b9a56abe0e7d649ce0d36e2b1c2afb63150bad94b9400efa5a953dfe256c"
+  },
+  "specs/HTTP-SBI/TS29122_MonitoringEvent.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "498fcdf501cd6ff24c68423847f1323975e9359ca07d05aeae536d8ebcdad543"
+  },
+  "specs/HTTP-SBI/TS29122_MsisdnLessMoSms.yaml": {
+    "ts": "29.122",
+    "version": "17.6.0",
+    "sha256": "a5e2993a865f0aa2ab8f52cbde21ddb7ed9f1ef37b851a596e4194ffa06b77bd"
+  },
+  "specs/HTTP-SBI/TS29573_N32_Handshake.yaml": {
+    "ts": "29.573",
+    "version": "18.11.0",
+    "sha256": "92d3b0dad2a5e77a5114e1a0de84b48bb5db398cd0d1a46d13ca5bebe106a232"
+  },
+  "specs/HTTP-SBI/TS29555_N5g-ddnmf_Discovery.yaml": {
+    "ts": "29.555",
+    "version": "18.5.0",
+    "sha256": "d714c93e041a1f6e4497520c6e358c79100f98c0343f08ac62724e881c8a3856"
+  },
+  "specs/HTTP-SBI/TS29511_N5g-eir_EquipmentIdentityCheck.yaml": {
+    "ts": "29.511",
+    "version": "18.3.0",
+    "sha256": "ecd5b85406ade33d369819859f937efa282387e9144baba4c87c409d7ceb1bf8"
+  },
+  "specs/HTTP-SBI/TS29122_NIDD.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "d17de7901c3236f4981d8744822131ba898581e560f676afa7d73fb7a3311ae2"
+  },
+  "specs/HTTP-SBI/TS29522_NIDDConfigurationTrigger.yaml": {
+    "ts": "29.522",
+    "version": "17.7.0",
+    "sha256": "08c3a6f50f145aacacf3f8f8a3ce21c31c09564121c61c34a657e080cab7d127"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_FaultDiagnosis.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "3ec5f6f6c3b595a40da9bce10c7e127f4f3b66f5f0f48d81b39e850e2ca321a7"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_InfoCollection.yaml": {
+    "ts": "29.435",
+    "version": "18.2.0",
+    "sha256": "095bee01a8f5f759f523d5db814f97ac096bdfb631e95351b08fd634b79a8114"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_InterPLMNContinuity.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "3a0f8e8d67d8a7a1365153160db3c38ad14132bf0aba34c39fa9db66fbef6ca0"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_ManagementServiceDiscovery.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "22161c60dade8bdb922681fca4c3e5ee0c0f0c496eb27eb37a4afaaa289de1e3"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_MultiSlicesOptimization.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "e7d1435c2a6dcc0230405f54b4a1d0f6f86f6ad89b56b7473671bc4de060ec9e"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_NSAllocation.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "11be2e7b671ddf478c2df9997a8cabd8d8062982d92c31327037aa43bafe691c"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_NSDiagnostics.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "166e19d50c2df54a481630e07031e56823aeec088ab1a2af7ad93c0d7657bae4"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_NSInfoDelivery.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "df5af15d18ea3708b8088e44a49091150b0109efe1303afb619e662f154aab0e"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_NSOptimization.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "3322611aeba96660b06733ab2af79e92d7cf296a02fe442c916a31d328d58318"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_NetSliceLifeCycleMngt.yaml": {
+    "ts": "29.435",
+    "version": "18.2.0",
+    "sha256": "45b5543fc571b057ea6ca7a0d36d0bf8999ecb8fbf7ed2b8207a43a7b5efde7b"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_NetworkSliceAdaptation.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "b66d552cf324c027d1cf34ceda882bc69ff3fdc450b0b229c89369f1c76d6cab"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_PerfMonitoring.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "a2222d3e2779b7960fee613a43964e94793c61bf410daf1e646c7c592e4853e2"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_PolicyManagement.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "b91d996dbbfe7e9ed06b0427973d6cd328e546450e39881ea91d2ddeeb5d031e"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_ServiceContinuity.yaml": {
+    "ts": "29.435",
+    "version": "18.2.0",
+    "sha256": "0d8d892f9b4d9f90e2675add7a03c3ed3fa52401011086090fc84d9cab214cdd"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_SliceApiManagement.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "b638336f64f4caf806c350bc928e9f8162a67903cb0241126eed57c1918ce318"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_SliceCommService.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "b88ebf4959dc43ed8df997a7961bbd11bba9158525c4a1f31d23838886331dfe"
+  },
+  "specs/HTTP-SBI/TS24549_NSCE_SliceInfo.yaml": {
+    "ts": "24.549",
+    "version": "18.4.0",
+    "sha256": "c3c83cee4edf45af2ccdad2eaf16f8932e644e0af62eb4cc6e41b2be0f65e2ba"
+  },
+  "specs/HTTP-SBI/TS29435_NSCE_SliceReqVerifyAndAlign.yaml": {
+    "ts": "29.435",
+    "version": "18.1.0",
+    "sha256": "ebb58819c30f4d09c9a996d452d210ddac007cdad9adfd72e8e29a407708f569"
+  },
+  "specs/HTTP-SBI/TS28531_NSProvMnS.yaml": {
+    "ts": "28.531",
+    "version": "18.6.0",
+    "sha256": "d5f35416ab73214bdbe0de3d7efa0b380cfd23b84ac2f00c489d6aa8b5825267"
+  },
+  "specs/HTTP-SBI/TS28531_NSSProvMnS.yaml": {
+    "ts": "28.531",
+    "version": "18.6.0",
+    "sha256": "04291151b45b6bae2c7196776f6bf08016e4415e389bf08c1425d805b10dc066"
+  },
+  "specs/HTTP-SBI/TS29535_Naanf_AKMA.yaml": {
+    "ts": "29.535",
+    "version": "18.7.0",
+    "sha256": "d1065005b13ef66ee3142aab4b1a90cc077f475ba8b1bffd55b27ad39ba07eef"
+  },
+  "specs/HTTP-SBI/TS29575_Nadrf_DataManagement.yaml": {
+    "ts": "29.575",
+    "version": "18.11.0",
+    "sha256": "1f86235326f0417356a11374bb86cf628af97cb4954f03c9c48af609e764f8d7"
+  },
+  "specs/HTTP-SBI/TS29575_Nadrf_MLModelManagement.yaml": {
+    "ts": "29.575",
+    "version": "18.7.0",
+    "sha256": "3d5b794a6801d7adfcdd3c14efdce37fea128c87fe2c2ad5fddec9e68d9ebd10"
+  },
+  "specs/HTTP-SBI/TS29255_Naf_Authentication.yaml": {
+    "ts": "29.255",
+    "version": "18.3.0",
+    "sha256": "64565ac92db43f09a4936c51c5393fd8d56aae9ec9f8bdb10d45c49814343b27"
+  },
+  "specs/HTTP-SBI/TS29517_Naf_EventExposure.yaml": {
+    "ts": "29.517",
+    "version": "18.11.0",
+    "sha256": "193190bd7916af692c84a3e9b3e5ad28d31a51fc46292f284dbaf01bd058c03b"
+  },
+  "specs/HTTP-SBI/TS29530_Naf_Inference.yaml": {
+    "ts": "29.530",
+    "version": "19.1.0",
+    "sha256": "3663f1a7cc06d4a8f702f63c030189b8a9c87cea3a5c1981466ff2359a8170cf"
+  },
+  "specs/HTTP-SBI/TS29557_Naf_ProSe.yaml": {
+    "ts": "29.557",
+    "version": "18.3.0",
+    "sha256": "590bf50dafe2f6acec23cf2efd058080b65207f676ac9f0ded3dc3ab30349835"
+  },
+  "specs/HTTP-SBI/TS29530_Naf_Training.yaml": {
+    "ts": "29.530",
+    "version": "19.1.0",
+    "sha256": "c3564aea43a6f209b33967a49a1789d15c75f6155fd7c2c4827bf5001caa73b2"
+  },
+  "specs/HTTP-SBI/TS29530_Naf_VFLInference.yaml": {
+    "ts": "29.530",
+    "version": "19.1.0",
+    "sha256": "e907e9605154811088f34cac614ee18a93758b4b6af5e67dd146be3e7fef4d57"
+  },
+  "specs/HTTP-SBI/TS29530_Naf_VFLTraining.yaml": {
+    "ts": "29.530",
+    "version": "19.0.0",
+    "sha256": "da3f55ed80ff9c3c1dac5d46d9793e9ef2c1ce54c5d8f6d4396b833507d09793"
+  },
+  "specs/HTTP-SBI/TS29569_Naiotf_AIoT.yaml": {
+    "ts": "29.569",
+    "version": "19.2.0",
+    "sha256": "952b64ba165f73d405146a451a0ef56d6942618f1d03ab913dfce03e28d09f60"
+  },
+  "specs/HTTP-SBI/TS29518_Namf_EventExposure.yaml": {
+    "ts": "29.518",
+    "version": "18.10.0",
+    "sha256": "1836f8918685c0f1a43ed6b62b8237860375d591b1f6b124079064a0407b7737"
+  },
+  "specs/HTTP-SBI/TS29518_Namf_Location.yaml": {
+    "ts": "29.518",
+    "version": "18.9.0",
+    "sha256": "59025c2144a4848dd3267cd5833bff08a233a4f2454fe6dadb6e1546b7f10c79"
+  },
+  "specs/HTTP-SBI/TS29518_Namf_MBSBroadcast.yaml": {
+    "ts": "29.518",
+    "version": "18.6.0",
+    "sha256": "ca932d9b9909d8ba2f28570a2b4bc2f7e10bc7d567f1ef152ec4916254cf7ae6"
+  },
+  "specs/HTTP-SBI/TS29518_Namf_MBSCommunication.yaml": {
+    "ts": "29.518",
+    "version": "18.6.0",
+    "sha256": "f1cebc6e6df56baa3317b10ab48a816bab1a0376d46345104af916dffbc0b4a8"
+  },
+  "specs/HTTP-SBI/TS29518_Namf_MT.yaml": {
+    "ts": "29.518",
+    "version": "18.6.0",
+    "sha256": "8fe3c80856529f6b77b2720d628b6211f4b4dfe3b316b89509c78ab1921b98ed"
+  },
+  "specs/HTTP-SBI/TS29509_Nausf_SoRProtection.yaml": {
+    "ts": "29.509",
+    "version": "18.6.0",
+    "sha256": "73d6644206d58e24d07913eddf115452f1506906c65846e1616be9ed96e485aa"
+  },
+  "specs/HTTP-SBI/TS29509_Nausf_UPUProtection.yaml": {
+    "ts": "29.509",
+    "version": "18.5.0",
+    "sha256": "c8c20f1d6c27b5f2dde5c89380c1d5f4b4bcad8fcffa9e6279f1f525dabe02e4"
+  },
+  "specs/HTTP-SBI/TS29309_Nbsp_GBA.yaml": {
+    "ts": "29.309",
+    "version": "18.2.0",
+    "sha256": "94232ca939e004567a33c78ed4a5d7d97f9596aea38b469e06d0b2096dcd5a2c"
+  },
+  "specs/HTTP-SBI/TS32291_Nchf_ConvergedCharging.yaml": {
+    "ts": "32.291",
+    "version": "18.12.0",
+    "sha256": "3d22a08c37f75be5a505e87e2180576696419ef70a38ac2cc9076bfac51f586e"
+  },
+  "specs/HTTP-SBI/TS32291_Nchf_OfflineOnlyCharging.yaml": {
+    "ts": "32.291",
+    "version": "18.7.0",
+    "sha256": "b21d45d03242961f6b01ba5e42e26afbfec0f27498bce64144823c1d703d2a1e"
+  },
+  "specs/HTTP-SBI/TS29594_Nchf_SpendingLimitControl.yaml": {
+    "ts": "29.594",
+    "version": "18.4.0",
+    "sha256": "28a685773677c513f839025997edde0dc1535591edd621cfce4ae397476e715a"
+  },
+  "specs/HTTP-SBI/TS26532_Ndcaf_DataReporting.yaml": {
+    "ts": "26.532",
+    "version": "18.5.0",
+    "sha256": "5b9aafea97d3ac68579222fede126768eed88e8c3f79bcfa40862e2946d61328"
+  },
+  "specs/HTTP-SBI/TS26532_Ndcaf_DataReportingProvisioning.yaml": {
+    "ts": "26.532",
+    "version": "18.5.0",
+    "sha256": "634499cda3463bdd4b47c2e6f65d11dc6fe6df0c21f2aea8b0d6e187c2187848"
+  },
+  "specs/HTTP-SBI/TS29574_Ndccf_ContextManagement.yaml": {
+    "ts": "29.574",
+    "version": "18.11.0",
+    "sha256": "cea8f0833feca843d46c568ba0cf8dd1144d92c324c6e9a0142cc377dab95783"
+  },
+  "specs/HTTP-SBI/TS29574_Ndccf_DataManagement.yaml": {
+    "ts": "29.574",
+    "version": "18.11.0",
+    "sha256": "d8d6bf143d1e9520c827ee467e698d914a5a6f830e0598c3c17504502bfdf5c1"
+  },
+  "specs/HTTP-SBI/TS29556_Neasdf_BaselineDNSPattern.yaml": {
+    "ts": "29.556",
+    "version": "18.6.0",
+    "sha256": "cc0152be1ea6637f221925cdd37477cd6dd5a2126520a11b916fda71a07a25c2"
+  },
+  "specs/HTTP-SBI/TS29556_Neasdf_DNSContext.yaml": {
+    "ts": "29.556",
+    "version": "18.6.0",
+    "sha256": "6e0e3dc07b7eada91150cbd502461ae544fe5bee72d11eac4eae7593f9b21bfb"
+  },
+  "specs/HTTP-SBI/TS29566_Neif_EventExposure.yaml": {
+    "ts": "29.566",
+    "version": "19.0.0",
+    "sha256": "9824d15b378236b1dca074e7fca3f807286c4a8d13d7e4dd21e2a86b6ce264f3"
+  },
+  "specs/HTTP-SBI/TS29515_Ngmlc_Location.yaml": {
+    "ts": "29.515",
+    "version": "18.8.0",
+    "sha256": "835af202d02913a91cde24c8cc529776451b11716a61e2e6e4228fa29c079e70"
+  },
+  "specs/HTTP-SBI/TS29563_Nhss_EE.yaml": {
+    "ts": "29.563",
+    "version": "18.5.0",
+    "sha256": "cd78b75dd66122198ef7fb13ae6f5d8f108b505c6c5f44e4749425058a5be15c"
+  },
+  "specs/HTTP-SBI/TS29563_Nhss_SDM.yaml": {
+    "ts": "29.563",
+    "version": "18.5.0",
+    "sha256": "ff7354784a956f6c1348982ba095d27acc92a6fa2e646f6013fcf05737bb3fd9"
+  },
+  "specs/HTTP-SBI/TS29563_Nhss_UEAU.yaml": {
+    "ts": "29.563",
+    "version": "18.5.0",
+    "sha256": "a2915b70c29416b72b053951055ea220cc25e5a2694886dcdd765add9ba3229a"
+  },
+  "specs/HTTP-SBI/TS29563_Nhss_UECM.yaml": {
+    "ts": "29.563",
+    "version": "18.6.0",
+    "sha256": "fbf120ae4b8ddacda8f976c09fa72ef20da67c84fb72601164a4f003faebf08b"
+  },
+  "specs/HTTP-SBI/TS29562_Nhss_gbaSDM.yaml": {
+    "ts": "29.562",
+    "version": "18.5.0",
+    "sha256": "8a640800219a91d57878913bad0e9597f257130d95d484f2b92cf10e1dffb4da"
+  },
+  "specs/HTTP-SBI/TS29562_Nhss_gbaUEAU.yaml": {
+    "ts": "29.562",
+    "version": "18.5.0",
+    "sha256": "e165bbe3c0d36c3c09ae09d7bd7377c304588a123ffc688fb773122c5f91149b"
+  },
+  "specs/HTTP-SBI/TS29562_Nhss_imsSDM.yaml": {
+    "ts": "29.562",
+    "version": "18.5.0",
+    "sha256": "715ee76bed2c44cf6d20ea7dfe90ef3786ac2104aa52f9ce8890c95f24888ded"
+  },
+  "specs/HTTP-SBI/TS29562_Nhss_imsUEAU.yaml": {
+    "ts": "29.562",
+    "version": "18.5.0",
+    "sha256": "b2544c3823d46d5443a1047c38a9148c901aef10dd99b1ca8b45decb96f920d7"
+  },
+  "specs/HTTP-SBI/TS29562_Nhss_imsUECM.yaml": {
+    "ts": "29.562",
+    "version": "18.7.0",
+    "sha256": "b96e42c1630e849d707827509f9003f4c73663d4b486af3eed8dba66c1f1ed9c"
+  },
+  "specs/HTTP-SBI/TS29175_Nimsas_MediaControl.yaml": {
+    "ts": "29.175",
+    "version": "18.6.0",
+    "sha256": "a85924eb86668a13a65298c452412e5904a7e4eef74f911e220c74cadbcb7c42"
+  },
+  "specs/HTTP-SBI/TS29175_Nimsas_SessionEventControl.yaml": {
+    "ts": "29.175",
+    "version": "18.4.0",
+    "sha256": "e2f994a3e0c2617cb4abce10cc0e8e947484213405d361f224ebd700c24f9889"
+  },
+  "specs/HTTP-SBI/TS29577_Nipsmgw_SMService.yaml": {
+    "ts": "29.577",
+    "version": "18.4.0",
+    "sha256": "a7a2abbf83aa1648fea9c1a500953ff74ad324be9acb86964328f0b41745f714"
+  },
+  "specs/HTTP-SBI/TS29579_Niwmsc_SMService.yaml": {
+    "ts": "29.579",
+    "version": "18.4.0",
+    "sha256": "5a67da26fad89b40cfaa2de1297700ec35864d9563fff5a80813f175a82f05b9"
+  },
+  "specs/HTTP-SBI/TS29572_Nlmf_Broadcast.yaml": {
+    "ts": "29.572",
+    "version": "18.6.0",
+    "sha256": "4bddab84aec4a00b553308cce060d95f83d47d92d89e3e5af6b9215fc75776ec"
+  },
+  "specs/HTTP-SBI/TS29572_Nlmf_Location.yaml": {
+    "ts": "29.572",
+    "version": "18.10.0",
+    "sha256": "2590d73f3a36643fb712f8ea3074680a3d129406533fb0dc7164ec0375e025ee"
+  },
+  "specs/HTTP-SBI/TS29580_Nmbsf_MBSUserDataIngestSession.yaml": {
+    "ts": "29.580",
+    "version": "18.7.0",
+    "sha256": "1a2cbd062f1d9bd214fe8c802c89996f11149de3be97b5545fd29197be3e32c7"
+  },
+  "specs/HTTP-SBI/TS29580_Nmbsf_MBSUserService.yaml": {
+    "ts": "29.580",
+    "version": "18.5.0",
+    "sha256": "13d498fe28fda0ef1d74880a076701c63d8726972820b3f096615b51e97241aa"
+  },
+  "specs/HTTP-SBI/TS29532_Nmbsmf_MBSSession.yaml": {
+    "ts": "29.532",
+    "version": "18.6.0",
+    "sha256": "8626cee6c98bb7858a3020bbd322cef9993b57d771293138ecd21c50b44b062a"
+  },
+  "specs/HTTP-SBI/TS29532_Nmbsmf_TMGI.yaml": {
+    "ts": "29.532",
+    "version": "17.3.0",
+    "sha256": "cf8ed3c1ac2941acd550e43f845a92792036bec5c1b92f1caf40b63bf611d4e2"
+  },
+  "specs/HTTP-SBI/TS29581_Nmbstf_DistSession.yaml": {
+    "ts": "29.581",
+    "version": "18.6.0",
+    "sha256": "4ba7d28a93085f2932f9cbc9d4cd84fc302b0321c491d721ceb07b7abc4de95d"
+  },
+  "specs/HTTP-SBI/TS29176_Nmf_MRM.yaml": {
+    "ts": "29.176",
+    "version": "18.5.0",
+    "sha256": "c7b0cf3d1387177f7dbe0c7b0b2347ab17a80770f0e60abc05a786658b294331"
+  },
+  "specs/HTTP-SBI/TS29576_Nmfaf_3caDataManagement.yaml": {
+    "ts": "29.576",
+    "version": "18.7.0",
+    "sha256": "238b5727726eb9ff625beac5498c29f06311f939b406fbb262a3d92365cdb04b"
+  },
+  "specs/HTTP-SBI/TS29576_Nmfaf_3daDataManagement.yaml": {
+    "ts": "29.576",
+    "version": "18.4.0",
+    "sha256": "63ca4a0fe4385ecf2cdc1a3d99c60916075cbd806027f9717348cfde25be2614"
+  },
+  "specs/HTTP-SBI/TS29578_Nmnpf_NPStatus.yaml": {
+    "ts": "29.578",
+    "version": "18.2.0",
+    "sha256": "9edb5a6739cc8e092ca6917c2417ab5f2c11d5794c3135a91e32088d57f54040"
+  },
+  "specs/HTTP-SBI/TS29256_Nnef_Authentication.yaml": {
+    "ts": "29.256",
+    "version": "18.4.0",
+    "sha256": "eb464fa2886d6840ed2f014eb2868af238df176d1bc974edc2b6b3372aa74dc1"
+  },
+  "specs/HTTP-SBI/TS29591_Nnef_DNAIMapping.yaml": {
+    "ts": "29.591",
+    "version": "18.6.0",
+    "sha256": "7a875d8f0d1c24af2b06008545be7d89fd7ea0dd05414b4a36a102e5a2d1313d"
+  },
+  "specs/HTTP-SBI/TS29591_Nnef_EASDeployment.yaml": {
+    "ts": "29.591",
+    "version": "18.8.1",
+    "sha256": "b3a988b1461e898be89ae0c910964e6a54b4a9d654c4667de3cafe6cec4e0bc5"
+  },
+  "specs/HTTP-SBI/TS29591_Nnef_ECSAddress.yaml": {
+    "ts": "29.591",
+    "version": "18.7.0",
+    "sha256": "5a8ff29c14e98efbd4323efd44a1d292be9d37b9dce57478e3fdbfcb7846c2bd"
+  },
+  "specs/HTTP-SBI/TS29591_Nnef_EventExposure.yaml": {
+    "ts": "29.591",
+    "version": "18.10.0",
+    "sha256": "5a63d22add3dbf5f17c368c10bda605284bca4e8bc0c80276a6d3f4d540a95d4"
+  },
+  "specs/HTTP-SBI/TS29551_Nnef_PFDmanagement.yaml": {
+    "ts": "29.551",
+    "version": "18.5.0",
+    "sha256": "4906a888cd17659f2f2c6e2d124bcefbd472d364de260e0b9183974a6d007ba2"
+  },
+  "specs/HTTP-SBI/TS29541_Nnef_SMContext.yaml": {
+    "ts": "29.541",
+    "version": "18.3.0",
+    "sha256": "c17803fd0731acce352ac32079cd8056fac074798c7e36be0fc54ff5e36f02f8"
+  },
+  "specs/HTTP-SBI/TS29541_Nnef_SMService.yaml": {
+    "ts": "29.541",
+    "version": "18.3.0",
+    "sha256": "a919f8b60c2cd3e7be04f54fb8bb3ad8ab82d6ad3fa4b8d6e351c1e25c43c487"
+  },
+  "specs/HTTP-SBI/TS29591_Nnef_TrafficInfluenceData.yaml": {
+    "ts": "29.591",
+    "version": "18.6.0",
+    "sha256": "797d672faf3fdec0f736812aaf87f4469d0419eab81bd2473d600c1138f7f737"
+  },
+  "specs/HTTP-SBI/TS29591_Nnef_UEId.yaml": {
+    "ts": "29.591",
+    "version": "18.7.0",
+    "sha256": "4a87ce0133152cca701eb2b8901dc9fb7405dd6d59ea8040419a1440deb55941"
+  },
+  "specs/HTTP-SBI/TS29510_Nnrf_AccessToken.yaml": {
+    "ts": "29.510",
+    "version": "18.8.0",
+    "sha256": "6878a7dc76a0cb8f14d18b98b6727412c0bf68f60fe94ec7ed9b22daaeafd36c"
+  },
+  "specs/HTTP-SBI/TS29510_Nnrf_Bootstrapping.yaml": {
+    "ts": "29.510",
+    "version": "18.7.0",
+    "sha256": "2dd26babf2521f0ce368d2e72c639f743136dbb76a14dbc99e0af0d2bbc8c56c"
+  },
+  "specs/HTTP-SBI/TS29510_Nnrf_NFDiscovery.yaml": {
+    "ts": "29.510",
+    "version": "18.11.0",
+    "sha256": "cb55d9118634dfa888e6b2574daf80bbfb70ee0048ca77ecda68a999a25bce96"
+  },
+  "specs/HTTP-SBI/TS29510_Nnrf_NFManagement.yaml": {
+    "ts": "29.510",
+    "version": "18.11.0",
+    "sha256": "1f0aba0b0234637a0ab876d690cdb30384b11f0fbaf44d9f7447f1fe27acfbbe"
+  },
+  "specs/HTTP-SBI/TS29536_Nnsacf_NSAC.yaml": {
+    "ts": "29.536",
+    "version": "18.8.0",
+    "sha256": "2b1ba829db0cd68b398abda5aa275fd583c76f1e98991e3632041e4b10906b10"
+  },
+  "specs/HTTP-SBI/TS29536_Nnsacf_SliceEventExposure.yaml": {
+    "ts": "29.536",
+    "version": "18.6.0",
+    "sha256": "5cdd1399cadc6d0cb9d73481f8925d5edc352e2e2f2d16d5c56045a03d419dd6"
+  },
+  "specs/HTTP-SBI/TS29526_Nnssaaf_AIW.yaml": {
+    "ts": "29.526",
+    "version": "18.6.0",
+    "sha256": "3b1aa17c57812e47b9c100a9fd5615d01531ca4cbbd7339ce6156afa47dded0e"
+  },
+  "specs/HTTP-SBI/TS29526_Nnssaaf_NSSAA.yaml": {
+    "ts": "29.526",
+    "version": "18.7.0",
+    "sha256": "3f5654c716464e403bf9c99672401c9aeeefcad8f63646c1fb549fa2b3b139e2"
+  },
+  "specs/HTTP-SBI/TS29531_Nnssf_NSSAIAvailability.yaml": {
+    "ts": "29.531",
+    "version": "18.9.0",
+    "sha256": "8c7df40bfed9b7d4d9240229f851043a0776ec84a48c8db957fcf7070ce37bdf"
+  },
+  "specs/HTTP-SBI/TS29531_Nnssf_NSSelection.yaml": {
+    "ts": "29.531",
+    "version": "18.7.0",
+    "sha256": "1b6b5dd1a19f7256b02ef850135580f17a1f444493703bf57c8795e9141e16c5"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_AnalyticsInfo.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "1b8d480a45721f7bfef6db7733c189528480dd33a6e31bcab64abcf6ded2f239"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_DataManagement.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "5922d5d975e71f82b53006f01c285398f8701f02efdb6b53a677d25ff631d499"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_EventsSubscription.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "6603c6af385accee815a5bbc76152fb52afbed66167ced9f0ac96f1a9ebe7dee"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_MLModelMonitor.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "63841486cfe523ac43015516bd1ded54795a81e783cf8954252a69c3679bc47e"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_MLModelProvision.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "49fca42f3b33dc518580f9797d1517cd5fb041d65e8e502d64fcd53ceb4d717b"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_MLModelTraining.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "82cb274c8be2d6b6dd205379c04f10b8c65e9d0a26841e6060a4a8f5282dabce"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_RoamingAnalytics.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "620e549e96a6cb623d7cc17ddcb451df7d8e2b48954fdace900e37206c51c88b"
+  },
+  "specs/HTTP-SBI/TS29520_Nnwdaf_RoamingData.yaml": {
+    "ts": "29.520",
+    "version": "18.13.0",
+    "sha256": "8add0a519f601205334e35a0f1d0d846857b23da23fee7b3a9f8045b04de358d"
+  },
+  "specs/HTTP-SBI/TS29122_NpConfiguration.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "67c7ae43fca2812c0dbcb7fc16fa40fe8a0bba460148f0d997c1fbff6d00f268"
+  },
+  "specs/HTTP-SBI/TS29553_Npanf_ProseKey.yaml": {
+    "ts": "29.553",
+    "version": "18.4.0",
+    "sha256": "f0e78df706f1c8deefc5c0d163762b759be3f5164641eb61cd7bc16f0d372bb6"
+  },
+  "specs/HTTP-SBI/TS29553_Npanf_ResolveRemoteUserId.yaml": {
+    "ts": "29.553",
+    "version": "18.4.0",
+    "sha256": "00fa81962d4c1933b0f283529a0bd18e31f93a7d3740b73cdefe142c5bb850f1"
+  },
+  "specs/HTTP-SBI/TS29534_Npcf_AMPolicyAuthorization.yaml": {
+    "ts": "29.534",
+    "version": "18.4.0",
+    "sha256": "06f3ace2e2f4c3547a8698d3f6b499121c307ff2d2f599a6fd7b7306bb8c7050"
+  },
+  "specs/HTTP-SBI/TS29554_Npcf_BDTPolicyControl.yaml": {
+    "ts": "29.554",
+    "version": "18.3.0",
+    "sha256": "9dd9e32af85c9d0f1059fb7a409d07283fe1b740756b65f9fc4bd353151a96c4"
+  },
+  "specs/HTTP-SBI/TS29523_Npcf_EventExposure.yaml": {
+    "ts": "29.523",
+    "version": "18.5.0",
+    "sha256": "e7c1109b2417f5b1327902234608da2b7ccc9dff7055b3ee604179d5af369acf"
+  },
+  "specs/HTTP-SBI/TS29537_Npcf_MBSPolicyAuthorization.yaml": {
+    "ts": "29.537",
+    "version": "18.4.0",
+    "sha256": "8dd0a64c4c791cd612faac9c5a48887f033fc66f31d6b96071fc298b4b9e04b1"
+  },
+  "specs/HTTP-SBI/TS29537_Npcf_MBSPolicyControl.yaml": {
+    "ts": "29.537",
+    "version": "18.5.0",
+    "sha256": "95080d59e8b31969b4f9557518f2e1162aa8ff45edb594639e0636f3a6bcb0a2"
+  },
+  "specs/HTTP-SBI/TS29543_Npcf_PDTQPolicyControl.yaml": {
+    "ts": "29.543",
+    "version": "18.1.0",
+    "sha256": "24be887c3f91622e86c1e6f56fdeb2a210331ea2aa30f0b01d10f5d171a522a4"
+  },
+  "specs/HTTP-SBI/TS29525_Npcf_UEPolicyControl.yaml": {
+    "ts": "29.525",
+    "version": "18.9.0",
+    "sha256": "d376141f811c578fa73b933fe613252edeff6586b6d82a010f09e88a7451a76d"
+  },
+  "specs/HTTP-SBI/TS29559_Npkmf_Discovery.yaml": {
+    "ts": "29.559",
+    "version": "17.5.0",
+    "sha256": "3f473271bf7c6c9cd67181cd7d482c11f6ace17348fb512492e521903d4fe472"
+  },
+  "specs/HTTP-SBI/TS29559_Npkmf_PKMFKeyRequest.yaml": {
+    "ts": "29.559",
+    "version": "17.2.0",
+    "sha256": "68def576c42bb21f0bf9ea7483d33410c387968290f8917bba7f4ce38f059b95"
+  },
+  "specs/HTTP-SBI/TS29559_Npkmf_UserId.yaml": {
+    "ts": "29.559",
+    "version": "17.3.0",
+    "sha256": "a39cdd5ab76708a2a96069e2284fd5165e0d538a0a61dfa28cfd9cd5abee3a6f"
+  },
+  "specs/HTTP-SBI/TS29577_Nrouter_SMService.yaml": {
+    "ts": "29.577",
+    "version": "18.4.0",
+    "sha256": "524beb8260b39a558b10a9cfe0f591add6d7203bc0dcb91f571c2d2f123a136a"
+  },
+  "specs/HTTP-SBI/TS29570_Nscp_EventExposure.yaml": {
+    "ts": "29.570",
+    "version": "19.2.0",
+    "sha256": "9cc9aa0604a20fa225a2df5f6e847310c1769199e1d62a913b4897ee0ce5ca9d"
+  },
+  "specs/HTTP-SBI/TS29586_Nslpkmf_Discovery.yaml": {
+    "ts": "29.586",
+    "version": "18.1.0",
+    "sha256": "34e7934977b085744febb55bb8c9168343f03ec0853d562a5b73fde04cae4166"
+  },
+  "specs/HTTP-SBI/TS29586_Nslpkmf_SLPKMFKeyRequest.yaml": {
+    "ts": "29.586",
+    "version": "18.1.0",
+    "sha256": "18c8fafa99d35feb1e8aca0e3899862b37870ce8daa3927f2d5ae75cd7ad9c4f"
+  },
+  "specs/HTTP-SBI/TS29508_Nsmf_EventExposure.yaml": {
+    "ts": "29.508",
+    "version": "18.9.0",
+    "sha256": "97f739b75024f1d45b211220a82c39e48f5e7d5e32ed19d22b6c0477dfbae4cd"
+  },
+  "specs/HTTP-SBI/TS29542_Nsmf_NIDD.yaml": {
+    "ts": "29.542",
+    "version": "18.4.0",
+    "sha256": "921ce24c5c5e3fe114aafc6f75b6f54de3fca4b473e6b09a0c734c08a7b081ea"
+  },
+  "specs/HTTP-SBI/TS29540_Nsmsf_SMService.yaml": {
+    "ts": "29.540",
+    "version": "18.4.0",
+    "sha256": "5d6c7fb3b141b95daa15095f78d8546b3fc645ce7af9df2eadbe7257b361d4b2"
+  },
+  "specs/HTTP-SBI/TS29550_Nsoraf_SOR.yaml": {
+    "ts": "29.550",
+    "version": "18.4.0",
+    "sha256": "ad5c79bb44697ba43b0ff704ae9a95ea37e529d6f6b7b51219226f72cbed24eb"
+  },
+  "specs/HTTP-SBI/TS29544_Nspaf_SecuredPacket.yaml": {
+    "ts": "29.544",
+    "version": "18.3.0",
+    "sha256": "36621ebcc74d782b3281ec14c4548a4d90d73b8d81d82651bd63b7c8dc77c51e"
+  },
+  "specs/HTTP-SBI/TS29565_Ntsctsf_ASTI.yaml": {
+    "ts": "29.565",
+    "version": "18.6.0",
+    "sha256": "53534a805ec98636654334361a4ab8ef6a6910a17a4001606e5d37e31422917d"
+  },
+  "specs/HTTP-SBI/TS29565_Ntsctsf_QoSandTSCAssistance.yaml": {
+    "ts": "29.565",
+    "version": "18.12.0",
+    "sha256": "f231d7e248e9829f6178e063b13b599583365fbb0f5681e224ae0483b9f9d4fe"
+  },
+  "specs/HTTP-SBI/TS29565_Ntsctsf_TimeSynchronization.yaml": {
+    "ts": "29.565",
+    "version": "18.8.0",
+    "sha256": "8d77f04fe126c6e9e660f3bdde3eb18bb427ce95deec5d9c16aea6e5310eea33"
+  },
+  "specs/HTTP-SBI/TS29675_Nucmf_Provisioning.yaml": {
+    "ts": "29.675",
+    "version": "18.4.0",
+    "sha256": "e8588e9c340ed9032671fe1625c741ab6a242f6b164d0222aee836b772008b01"
+  },
+  "specs/HTTP-SBI/TS29673_Nucmf_UERCM.yaml": {
+    "ts": "29.673",
+    "version": "18.4.0",
+    "sha256": "4fcba75d42d588b95865351080080e6e40ffb812c05e8705ab902ca80dcf7cfe"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_EE.yaml": {
+    "ts": "29.503",
+    "version": "18.12.0",
+    "sha256": "a9ddbdd817df08bf94b58678b3a5f6c00fea0d21ab848c8b89546e513cca48b9"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_MT.yaml": {
+    "ts": "29.503",
+    "version": "18.6.0",
+    "sha256": "49a460660060cc18f9e1b605d429429ae9fed4e9f50cb75582e3b4454caef870"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_NIDDAU.yaml": {
+    "ts": "29.503",
+    "version": "18.6.0",
+    "sha256": "224e28ea82718326f5382679e5f339cc3c17adacb155409e60d011e0ce6ce7cc"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_PP.yaml": {
+    "ts": "29.503",
+    "version": "18.12.0",
+    "sha256": "b1833730c85bd1124504d721f8fbbc18666e0072540460a7f8f7d595d1f93bfb"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_RSDS.yaml": {
+    "ts": "29.503",
+    "version": "18.6.0",
+    "sha256": "bb1741131130500ef487de74f980cff5baca25de45f48f15979b2a3807ed1cf6"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_SSAU.yaml": {
+    "ts": "29.503",
+    "version": "18.11.0",
+    "sha256": "4bb3e5c3cc3bb786472315154ae9c4124f6ceb54bd791411cf9b0c57b53408fe"
+  },
+  "specs/HTTP-SBI/TS29503_Nudm_UEID.yaml": {
+    "ts": "29.503",
+    "version": "17.10.0",
+    "sha256": "66a52ab4e6c396f73e5c59cdd7dbb7515d98ba07cb178db9815cfa7a4656e861"
+  },
+  "specs/HTTP-SBI/TS29504_Nudr_DR.yaml": {
+    "ts": "29.504",
+    "version": "18.12.0",
+    "sha256": "8d157804404e358b1feed91adf3c9e11f52e025d06172386803243601fbeeee3"
+  },
+  "specs/HTTP-SBI/TS29504_Nudr_GroupIDmap.yaml": {
+    "ts": "29.504",
+    "version": "18.12.0",
+    "sha256": "538c700427740a2e7ae47b69476848337a8ca3a1e734fbf332d3ca308f5d7eb0"
+  },
+  "specs/HTTP-SBI/TS29598_Nudsf_DataRepository.yaml": {
+    "ts": "29.598",
+    "version": "18.7.0",
+    "sha256": "0a85d756fdc6f8b2f634d6e16acfa0aa4816555386ae879773af5f53bcb90846"
+  },
+  "specs/HTTP-SBI/TS29598_Nudsf_Timer.yaml": {
+    "ts": "29.598",
+    "version": "18.6.0",
+    "sha256": "76812ff43849bd56a46d339e29edf25849da9cd0264bda46a1e7ac9d92c906ac"
+  },
+  "specs/HTTP-SBI/TS29564_Nupf_EventExposure.yaml": {
+    "ts": "29.564",
+    "version": "18.6.0",
+    "sha256": "89b5e7e51e81d87b02cd9f3ce37d9a8d2980cf39805205c883324388d3f396e5"
+  },
+  "specs/HTTP-SBI/TS29564_Nupf_GetUEPrivateIPaddrAndIdentifiers.yaml": {
+    "ts": "29.564",
+    "version": "18.5.0",
+    "sha256": "9eba5df67cad3ca3abdea815e37120db64e876f66410a4eafc5cfd5864b9af66"
+  },
+  "specs/HTTP-SBI/TS29522_PDTQPolicyNegotiation.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "83ca8963526006f8c9b9c076db6d84e032b4b14fad1bf7f23852fe1c6b569a1e"
+  },
+  "specs/HTTP-SBI/TS29583_PIN_ASRegistration.yaml": {
+    "ts": "29.583",
+    "version": "18.1.0",
+    "sha256": "30ab5746da548b8b6bf5b620094fe2b477f7914bcaa7f9832bc524f063057069"
+  },
+  "specs/HTTP-SBI/TS29583_PIN_ASServiceContinuity.yaml": {
+    "ts": "29.583",
+    "version": "18.1.0",
+    "sha256": "d3e93519c8f025f4fffbcd735822ded94092eb62dc9b990734cedb26e8a9b19f"
+  },
+  "specs/HTTP-SBI/TS29583_PIN_ASServiceSwitch.yaml": {
+    "ts": "29.583",
+    "version": "18.1.0",
+    "sha256": "150cd6d731d298cda74121f64d3a5b9aad22032815e7da95db18fdf2a64ba9da"
+  },
+  "specs/HTTP-SBI/TS28550_PerfMeasJobCtrlMnS.yaml": {
+    "ts": "28.550",
+    "version": "18.1.0",
+    "sha256": "c7ef7cdbbfa734588c025ae01998f2c2d0d83b41883e383b6edb64d4d3c26e1c"
+  },
+  "specs/HTTP-SBI/TS28532_PerfMnS.yaml": {
+    "ts": "28.532",
+    "version": "18.1.0",
+    "sha256": "85e3bcbb028d1fa6752af60295b81c741ecf6841ebfab43381bc60b5304d740c"
+  },
+  "specs/HTTP-SBI/TS29122_PfdManagement.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "e7c8d65e40ab829557eaec6c97d82fba1c3d570baa86a81912bf078f73264523"
+  },
+  "specs/HTTP-SBI/TS28532_ProvMnS.yaml": {
+    "ts": "28.532",
+    "version": "18.6.0",
+    "sha256": "20f872f9346da130a0149418190db4f4184f794451926d2c3df60f8c2c4d6ee9"
+  },
+  "specs/HTTP-SBI/TS29522_RSLPPIParametersProvisioning.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "c6f8dafa312c4eaacba9913cde5ed470b51f43d81da0932a010f9ef589457c1e"
+  },
+  "specs/HTTP-SBI/TS29122_RacsParameterProvisioning.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "876a7971ff70d1c468061cfa58d8695ace27762b49402820d84fb49994e0ccf6"
+  },
+  "specs/HTTP-SBI/TS29122_ReportingNetworkStatus.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "f7d89477a26f59570c9baf575ca369ed3239cc5d9d72796c778396d78440761f"
+  },
+  "specs/HTTP-SBI/TS29122_ResourceManagementOfBdt.yaml": {
+    "ts": "29.122",
+    "version": "18.6.0",
+    "sha256": "2a25b2b371e2a43606b8702bbcb3d3152da56eff705f2d50059111ad18372032"
+  },
+  "specs/HTTP-SBI/TS29548_SDD_BDT.yaml": {
+    "ts": "29.548",
+    "version": "19.5.0",
+    "sha256": "4a3bde645cca4b93d965ae51824b120231561ab0c0ddccf1088e6f265b0298a5"
+  },
+  "specs/HTTP-SBI/TS29548_SDD_DDContext.yaml": {
+    "ts": "29.548",
+    "version": "18.1.0",
+    "sha256": "b321e769df5c863bf5c60d761051eadc510046230d7fd4ed012739b11f1dfab1"
+  },
+  "specs/HTTP-SBI/TS29548_SDD_DataStorage.yaml": {
+    "ts": "29.548",
+    "version": "18.1.0",
+    "sha256": "4aeae723ba6b5a538e786d2afb51629c56574709d541ca8d5f813e24f41fefc1"
+  },
+  "specs/HTTP-SBI/TS29548_SDD_PolicyConfiguration.yaml": {
+    "ts": "29.548",
+    "version": "18.1.0",
+    "sha256": "a1ff1a3b633ad874d0ba473820397b2dbb18be67f86e21b6a94d86a4f023dcec"
+  },
+  "specs/HTTP-SBI/TS29548_SDD_Transmission.yaml": {
+    "ts": "29.548",
+    "version": "18.1.0",
+    "sha256": "e6519d292ce0ad6128e717c59b51cf5233f1bd88bbf71e27e78faca8ec63c4cc"
+  },
+  "specs/HTTP-SBI/TS29548_SDD_TransmissionQualityMeasurement.yaml": {
+    "ts": "29.548",
+    "version": "18.1.0",
+    "sha256": "4646e0f5bd3f69f0163557fa99364abd5b8007bb2c38ee9de336b78499705281"
+  },
+  "specs/HTTP-SBI/TS29549_SS_AADRF_DataManagement.yaml": {
+    "ts": "29.549",
+    "version": "18.7.0",
+    "sha256": "022b716e601603c4be60ae0a475e9f2b703d6d4c17dec2b892c8a3f198fc24eb"
+  },
+  "specs/HTTP-SBI/TS29549_SS_ADAE_EdgeLoadAnalytics.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "4465d0644b8cc65971d817e9a243494630dff9cc4066d565a980170f3f75a9c1"
+  },
+  "specs/HTTP-SBI/TS29549_SS_ADAE_LocationAccuracyAnalytics.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "952bdabf8447704dc61d45eef5f1929d3fb195b5757cb1e19d90a79cab3b99e9"
+  },
+  "specs/HTTP-SBI/TS29549_SS_ADAE_ServiceApiAnalytics.yaml": {
+    "ts": "29.549",
+    "version": "18.7.0",
+    "sha256": "c6861086f3416d25de4e08417f6807376bd4a6b8c533fd9ef249893861cc3109"
+  },
+  "specs/HTTP-SBI/TS29549_SS_ADAE_SlicePerformanceAnalytics.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "a50939c04854b9fd532d26a979f3e05eef7b74ee6944bf34af670681cce13684"
+  },
+  "specs/HTTP-SBI/TS29549_SS_ADAE_SliceUsagePatternAnalytics.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "46d9d90ab66cc70aab17e2daea7e16de724dddfe33ca6d82c1b1b9ca1e6e4cca"
+  },
+  "specs/HTTP-SBI/TS29549_SS_ADAE_Ue2UePerformanceAnalytics.yaml": {
+    "ts": "29.549",
+    "version": "18.7.0",
+    "sha256": "68426eee5960c0fbf2d168ae420c5a77cdc7fd3140ecb4381a9dd272daa7c799"
+  },
+  "specs/HTTP-SBI/TS29549_SS_ADAE_VALPerformanceAnalytics.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "6f70c8ee4e928d921d2398a5300cb9ea9e7795f07e00b1a34f4404c4f965644e"
+  },
+  "specs/HTTP-SBI/TS29549_SS_Events.yaml": {
+    "ts": "29.549",
+    "version": "18.8.0",
+    "sha256": "c0316a1968ef5712cf35395b1057d7d6cec5da35ab78c8ecf501a9d3c9ca17ab"
+  },
+  "specs/HTTP-SBI/TS29549_SS_GroupManagement.yaml": {
+    "ts": "29.549",
+    "version": "18.8.0",
+    "sha256": "1e4ddb368b8cf1a400af607af722f91fe925f282c9ced7305e338cd1ca496a48"
+  },
+  "specs/HTTP-SBI/TS29549_SS_IdmParameterProvisioning.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "d157c54b81b11f641f1bd54467a5f16c0540e128da6647340f4f66a471e3280d"
+  },
+  "specs/HTTP-SBI/TS29549_SS_KMParametersProvisioning.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "73435a7fbc7e4cc3edb80b59352fb1445c67dd4bd4794c61971a3a09fad5e83f"
+  },
+  "specs/HTTP-SBI/TS29549_SS_KeyInfoRetrieval.yaml": {
+    "ts": "29.549",
+    "version": "17.6.0",
+    "sha256": "0b883e644499b694a2ba40eedf370127df3124a014d4e70eea6bff0903bbe965"
+  },
+  "specs/HTTP-SBI/TS29549_SS_LocationAreaInfoRetrieval.yaml": {
+    "ts": "29.549",
+    "version": "18.8.0",
+    "sha256": "47c2d29d247f712f122124fceb9686b15434183b628300d955e8520649f2c3ae"
+  },
+  "specs/HTTP-SBI/TS29549_SS_LocationReporting.yaml": {
+    "ts": "29.549",
+    "version": "18.8.0",
+    "sha256": "0d38bb82d0d80e4470df34e1e111c71053b5c803855caad6dfb53312e4dc02af"
+  },
+  "specs/HTTP-SBI/TS29549_SS_NetworkResourceAdaptation.yaml": {
+    "ts": "29.549",
+    "version": "18.9.0",
+    "sha256": "19decf9cef26df120e4619e5db3fd82ca71c422295d69302facc6ed02f3dd336"
+  },
+  "specs/HTTP-SBI/TS29549_SS_NetworkResourceMonitoring.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "3c33a126aefba4a409ec96102e206c588aa0b3678b8d9c6f74853896ffebc252"
+  },
+  "specs/HTTP-SBI/TS29549_SS_NetworkSliceAdaptation.yaml": {
+    "ts": "29.549",
+    "version": "17.6.0",
+    "sha256": "009f721ec66383ccdc27d6e51965c755f861a787f96a93015df97ed1b821a437"
+  },
+  "specs/HTTP-SBI/TS29549_SS_UserProfileRetrieval.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "3ddbc7162be9b57d65bf0a4b1970e9d9540060c9bb9af146bff095a9756e2948"
+  },
+  "specs/HTTP-SBI/TS29549_SS_VALServiceAreaConfiguration.yaml": {
+    "ts": "29.549",
+    "version": "18.10.0",
+    "sha256": "05d70d5e60306adeedeb2dd82a0b99f7bc267711c6b441f31301c4aee07e5860"
+  },
+  "specs/HTTP-SBI/TS29549_SS_VALServiceData.yaml": {
+    "ts": "29.549",
+    "version": "18.6.0",
+    "sha256": "2999dedb9148898002cb7b708c20130c008966eae7f2a21813b66fd213febad2"
+  },
+  "specs/HTTP-SBI/TS29573_SeppTelescopicFqdnMapping.yaml": {
+    "ts": "29.573",
+    "version": "18.7.0",
+    "sha256": "24cbf1de0d10f62174fc0d180cd4f31485d7a089b59b554318d204e9b18bc7b9"
+  },
+  "specs/HTTP-SBI/TS29522_ServiceParameter.yaml": {
+    "ts": "29.522",
+    "version": "18.7.0",
+    "sha256": "7d95adcdd1961e37f8cded4ece3d69b157f6fb92181953d19e96ea38829e1f34"
+  },
+  "specs/HTTP-SBI/TS29522_SliceParamProvision.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "a49ee709586623d7a9f039f0bb16d38072091ba673f7aaf8d30a68de6eefcdb1"
+  },
+  "specs/HTTP-SBI/TS29522_TimeSyncExposure.yaml": {
+    "ts": "29.522",
+    "version": "18.8.0",
+    "sha256": "5ea19135931e1a95c822aefbdc96b92609446b5389308e961af4ab1a12a264a9"
+  },
+  "specs/HTTP-SBI/TS29522_TrafficInfluence.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "a53fbc55f3e518a64880c85e2c506f075b428ff4e7fa0f39d6305f6e81f11403"
+  },
+  "specs/HTTP-SBI/TS29257_UAE_C2OperationModeManagement.yaml": {
+    "ts": "29.257",
+    "version": "18.4.0",
+    "sha256": "ef916aef60f15cf8eb00a4f2fe07b5ebce9d70a5197e521433408c30739305c4"
+  },
+  "specs/HTTP-SBI/TS29257_UAE_ChangeUSSManagement.yaml": {
+    "ts": "29.257",
+    "version": "18.4.0",
+    "sha256": "dc042402457eb8f6d87bc2e37d7b8397514f1be29125970dd21becef5bf27bd6"
+  },
+  "specs/HTTP-SBI/TS29257_UAE_DAASupport.yaml": {
+    "ts": "29.257",
+    "version": "18.5.0",
+    "sha256": "eab51bc3f0f50418f4d48dc620e5f97652e9b4f5e250d0d4a9b55b694da3062a"
+  },
+  "specs/HTTP-SBI/TS29257_UAE_RealtimeUAVStatus.yaml": {
+    "ts": "29.257",
+    "version": "18.5.0",
+    "sha256": "1f2b938f342197773ba2cae2e531eda8154a24d02c8ca13eaa6ff84954b67373"
+  },
+  "specs/HTTP-SBI/TS29257_UAE_UAVDynamicInfo.yaml": {
+    "ts": "29.257",
+    "version": "18.5.0",
+    "sha256": "3da7b1894a59dda83e430c10a8390e9fd005a3874c2457d0b61bc8bb2d3878a6"
+  },
+  "specs/HTTP-SBI/TS29522_UEAddress.yaml": {
+    "ts": "29.522",
+    "version": "18.6.0",
+    "sha256": "de66fa6494e2ea875079ff8494b163c2a1dd9caa0abc5c26fa5da5b4f0452bea"
+  },
+  "specs/HTTP-SBI/TS29522_UEId.yaml": {
+    "ts": "29.522",
+    "version": "18.7.0",
+    "sha256": "249556305f09430c0233f78257663216cc647c3e2952c1193e0eb894728f1ce3"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_ApplicationRequirement.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "6f030a849f75055a2a18b06c214b82289ecbe07e166cd2b5029e2159a1acc49e"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_DynamicGroup.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "49c5a8e2edfdbd1ff1818022b3a1564b3a8f3e6cd7c2d930e8f95193e265c1b4"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_FileDistribution.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "e80546e4f00822ab4324fb2d5f1e49598e41a3b060a53cc0b4e89dedd776569f"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_HDMapDynamicInfo.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "c43b6094c6350187e8a29764047e786f065dd9c150a387ff194bff27d42be6e3"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_MessageDelivery.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "08a00f4e898641ec42ac8fa0a313c9458a3911092b7c8eb2363bbfc91b536845"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_PC5ProvisioningRequirement.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "b5cfa1c9176f50d9b4de31e8242fc113933de9b0a56decaa9dc984b74faeaf0d"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_ServiceAndQoSControlInfo.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "f80908fb4af305583cf13d34d7d610bafdf6e136d785443f7783874165ea66a3"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_ServiceContinuity.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "1fc08b48696c729d1fb57adb8c153d9bce78ae854555b096cebd8e203befc0bf"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_SessionOrientedService.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "f8d1a2d868d0c905428114997b66227663ae400e088350aee4e0068cb39f77c1"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_V2PApplicationRequirement.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "e64d25696759dfbe93da46b3c34161f16467aeea8e1207178dead260f18eb052"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_V2VConfigRequirement.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "2825d119cd0daeeec20ef01d8f9b9ab4d85af956fb4e40dfaec2ab28de6f8a61"
+  },
+  "specs/HTTP-SBI/TS29486_VAE_VRUZoneManagement.yaml": {
+    "ts": "29.486",
+    "version": "18.3.0",
+    "sha256": "73ac7f4caddb06e99390e93d5a8e3aaf2cab6758496043cdb08ffb0e0cb9f535"
+  }
+}

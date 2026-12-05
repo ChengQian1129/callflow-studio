@@ -1,0 +1,17 @@
+.description-layer{position:absolute;inset:0;z-index:15;pointer-events:none}
+.pc-notes{position:absolute;inset:0;pointer-events:none;z-index:15}
+.description-layer .relation-note-entry{display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:#f8fafc;color:#64748b}
+.description-layer .relation-note-entry:is(:hover,:focus-visible,[aria-expanded=true]){background:#eaf1fb;color:#1d4ed8}
+.description-layer .relation-rail-compact>span{background:#94a3b8}
+.description-layer .relation-rail-decoration{pointer-events:none}
+/* Established study reader proportions, scoped to the native description
+   host. It reserves space below the canvas and coexists with message details. */
+.callflow-description-reader{flex:0 0 auto;max-height:min(250px,36dvh);display:flex;flex-direction:column;background:#fff;border-top:1px solid #cbd5e1;padding:12px 20px 16px;box-sizing:border-box;z-index:20}
+.description-reader-header{display:flex;gap:20px;align-items:flex-start;flex-shrink:0}
+.description-reader-header>div{flex:1;min-width:0}
+.description-reader-header h2{margin:0;color:#334155;font-size:13px;line-height:20px;font-weight:600}
+.description-reader-text{font-size:13px;line-height:21px;overflow:auto;overflow-wrap:anywhere;min-height:0;scrollbar-width:thin;margin-top:7px}
+.callflow-description-reader .flow-description{max-width:110ch}
+.callflow-description-reader[data-contextual-note]{max-height:min(220px,34dvh)}
+.callflow-description-reader[data-contextual-note] .flow-note-links{display:flex;flex-wrap:wrap;gap:6px 20px;line-height:18px}
+.callflow-description-reader[data-contextual-note] .flow-note-links>li{margin:0}

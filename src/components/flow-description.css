@@ -1,0 +1,53 @@
+.flow-description {min-width:0;color:#334155;font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+.flow-description p {white-space:pre-wrap;margin:0}
+.flow-description .flow-description-reference {margin-bottom:16px;color:#64748b;font-size:12px}
+.flow-description-prose-first .flow-description-text {max-width:84ch}
+.flow-description-prose-first .flow-description-reference {margin:8px 0 0;color:#475569}
+.flow-note-reading .flow-description-text {font-size:14px;line-height:1.65}
+.flow-note-reading h3 {font-size:16px;line-height:1.35;font-weight:600;color:#0f172a}
+.flow-note-reading .flow-description-reference {margin-top:12px}
+.flow-note-reading .flow-note-links {padding-top:8px}
+.flow-note-reading .flow-note-links button {min-height:28px;text-align:left;overflow-wrap:anywhere}
+.flow-description-original {min-width:0;border-top:1px solid #e2e8f0;color:#334155;overflow-wrap:anywhere}
+.flow-description-original summary {min-height:36px;padding:4px 0;font-size:13px;font-weight:500;color:#475569}
+.flow-description-original summary:hover {color:#1e40af}
+.flow-description .flow-description-original {margin-top:16px}
+.flow-description-original .flow-description-original-reference {margin:2px 0 10px;color:#475569;font-size:12px;line-height:1.5}
+.flow-description-original .flow-description-original-text {margin:0;padding:0 0 0 12px;border-left:2px solid #e2e8f0;white-space:pre-wrap;font-size:13px;line-height:1.65}
+.callflow-preview .callflow-note-return {display:inline-flex;align-items:center;gap:6px;color:#1d4ed8;font-size:12px;font-weight:600;padding:6px 0}
+.callflow-note-return:hover {text-decoration:underline;text-underline-offset:3px}
+.description-editor {color:#334155}
+.description-editor-field {display:block}
+.description-editor-label {display:block;color:#475569;font-size:11px;font-weight:650;letter-spacing:.01em;line-height:1.25}
+.description-editor-body {margin-top:7px;background:#fbfdff;border-color:#cbd5e1;line-height:1.7}
+.description-editor-body:focus {background:#fff}
+.description-editor-hint {display:block;margin-top:8px;color:#64748b;font-size:12px;line-height:1.5}
+.description-editor-section {border-top:1px solid #e2e8f0}
+.description-editor-section:last-child {border-bottom:1px solid #e2e8f0}
+.description-disclosure-summary {min-height:44px;align-items:center;padding:12px 4px;color:#475569;font-size:12px;transition:background-color 140ms ease}
+.description-disclosure-summary:hover {background:#f8fafc}
+.description-editor-section-label {color:#64748b;font-size:11px;font-weight:650;letter-spacing:.01em}
+.description-editor-section-value {color:#334155;font-size:12px}
+.description-editor-section-body {padding-inline:2px}
+.description-editor-status {margin-top:2px;color:#64748b;line-height:1.45}
+.description-editor-status.is-warning {color:#a16207}
+.flow-note-status {margin-top:4px;color:#64748b;line-height:1.5}
+.flow-note-status.is-warning {color:#92400e}
+.description-disclosure[open] > summary .description-disclosure-chevron {transform:rotate(180deg)}
+.description-boundaries {grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.description-navigation {min-height:36px}
+.description-navigation select {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.description-navigation-count {color:#64748b;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Association follows existing diagram ink, without enclosing message rows. */
+[data-preview-step-id] .preview-message-name {transition:color 160ms ease-out}
+[data-preview-step-id][data-description-related="true"] .preview-message-name,
+[data-preview-step-id][data-description-related="true"] .preview-message-caption > div {
+  color:#1d4ed8;
+  font-weight:600;
+}
+[data-sequence-step-id][data-description-related="true"] h3 {color:#1d4ed8}
+[data-preview-step-id] svg :is(line,path) {transition:stroke 160ms ease-out,fill 160ms ease-out}
+@media (prefers-reduced-motion:reduce) {
+  [data-preview-step-id], [data-sequence-step-id], [data-preview-step-id] svg :is(line,path), [data-description-related] {transition:none!important}
+}

@@ -1,0 +1,1526 @@
+"""Private capture assets and source-preserving Build projection.
+
+Decoder output and original bytes remain separate from the user's authored
+sequence. The importer projects observations and their capture-local roles.
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, suppress
+from decimal import Decimal, InvalidOperation
+import gzip
+import hashlib
+from io import BufferedWriter
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+import xml.etree.ElementTree as ET
+
+from lab_capture import field, fields, message_label, RRC_MESSAGE_NAMES, LTE_RRC_MESSAGE_NAMES
+from scripts.pdml_carrier import physical_carrier, gtpu_payload_layers
+from utils.capture_analysis_profiles import analysis_decoder_arguments, observed_participants, profile_program, snapshot_analysis_profile
+from utils.capture_arp_sessions import ArpSessions
+from utils.capture_bluetooth_sessions import BluetoothSessions
+from utils.capture_camel_sessions import CamelSessions
+from utils.capture_filesystem import capture_root, decoder_path
+from utils.capture_ftp_presentation import present_ftp_match
+from utils.capture_ftp_sessions import (
+    build_ftp_sessions, build_ftp_transport_sessions, correlate_ftp_sessions, ftp_data_connection_keys,
+    record_ftp_observation, tcp_transport_events,
+)
+from utils.capture_tcp_diagnostics import (
+    SYN_ACK_FIELDS, SYN_FIELDS, project_tcp_diagnostic, project_tcp_parameters, tcp_context,
+)
+from utils.capture_fxt import fxt_field_ids, parse_fxt
+from utils.capture_fxt_rules import FxtEvaluationError, PacketFields
+from utils.capture_fxt_sessions import TemplateSessions
+from utils.capture_import_index import (
+    INDEX_FILENAME, matching_ids, matching_sip_session, message_page, open_browse_index, review_rows, selected_rows, write_browse_index,
+    session_page,
+)
+from utils.capture_import_nr import (
+    NR_RADIO_ENCAPSULATION, NR_RADIO_OPTIONS, NR_RADIO_PROFILE, bearer_observation, is_bearer_pdu,
+    nr_radio_envelope, nr_radio_observation,
+)
+from utils.capture_import_pfcp import collect_pfcp, pfcp_role_witnesses
+from utils.capture_import_rls import rls_observation
+from utils.capture_import_sip import collect_sip, label_sip_participants, link_sip_transactions
+from utils.capture_import_sessions import build_sip_sessions
+from utils.capture_job_locks import job_lock, try_lock
+from utils.capture_map_roles import load_map_role_review, reviewed_map_roles
+from utils.capture_participants import ngap_roles, parse_node_config, resolve_participants
+from utils.capture_rotation import (
+    MAX_CAPTURE_PACKETS, MAX_ROTATION_PARTS, capture_name, mergecap_path,
+    rotation_frame_sources, stage_rotation,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+PROTOCOLS = {
+    'ngap': 'NGAP', 's1ap': 'S1AP', 'xnap': 'XNAP', 'x2ap': 'X2AP',
+    'f1ap': 'F1AP', 'nr-rrc': 'RRC', 'lte-rrc': 'RRC',
+    'nas-5gs': 'NAS-5GS', 'nas-eps': 'NAS-EPS', 'pfcp': 'PFCP',
+    'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
+    'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
+}
+ACTIVE = {'queued', 'decoding'}
+AWAITING_UPLOAD = 'awaiting_upload'
+IDENTITY = re.compile(r'^[0-9a-f]{32}$')
+UPLOAD_FILE = re.compile(r'^upload-[0-9a-f]{32}$')
+ROTATION_DIRECTORY = re.compile(r'^rotation-[0-9a-f]{32}$')
+DECODE_DIRECTORY = re.compile(r'^decoded-[0-9a-f]{32}$')
+MESSAGE_ID = re.compile(r'^f[0-9]+p[0-9]+$|^h[0-9]+$')
+SESSION_ID = re.compile(r'(?:(?:arp)?f[0-9]+p[0-9]+|h[0-9]+|fxt[0-9]+|camel[0-9]+|bluetooth[0-9]+|ftp(?:control|tcp)?f[0-9]+p[0-9]+)')
+RLS_PROFILE = 'ueransim-rls'
+RLS_DISSECTOR = Path(__file__).resolve().parents[1] / 'ueransim_rls.lua'
+RAW_NGAP_PROFILE = 'ngap-dlt152'
+RAW_NGAP_PREFERENCE = 'uat:user_dlts:"User 5 (DLT=152)","ngap","0","","0",""'
+# Wireshark reports WTAP_ENCAP_USER5 as 50 in the decoded frame metadata.
+USER5_ENCAPSULATION = '50'
+DECODER_PROFILES = {
+    RLS_PROFILE: ('ueransim_rls', ['-X', f'lua_script:{RLS_DISSECTOR}']),
+    RAW_NGAP_PROFILE: ('ngap', ['-o', RAW_NGAP_PREFERENCE]),
+    NR_RADIO_PROFILE: ('nr-rrc', NR_RADIO_OPTIONS),
+    'nas-eps-dlt148': ('nas-eps', ('-o', 'uat:user_dlts:"User 1 (DLT=148)","nas-eps","0","","0",""')),
+    'lte-radio-dlt149': ('mac-lte', (
+        '-o', 'uat:user_dlts:"User 2 (DLT=149)","udp","0","","0",""',
+        '--enable-heuristic', 'mac_lte_udp', '--enable-heuristic', 'rlc_lte_udp',
+        '--enable-heuristic', 'pdcp_lte_udp')),
+    's1ap-dlt150': ('s1ap', ('-o', 'uat:user_dlts:"User 3 (DLT=150)","s1ap","0","","0",""')),
+}
+BASE_PREFERENCES = ('tcp.desegment_tcp_streams:TRUE', 'sctp.reassembly:TRUE')
+SCTP_ASSOCIATION_PREFERENCE = 'sctp.association_index:TRUE'
+
+
+class CaptureImportError(ValueError):
+    pass
+
+
+class CaptureQueueFull(CaptureImportError):
+    pass
+
+
+class CaptureSourceUnavailable(CaptureImportError):
+    def __init__(self):
+        super().__init__('The original capture could not be verified. Select the file again.')
+
+
+def capture_format(header: bytes) -> str:
+    if header[:4] in (b'\xd4\xc3\xb2\xa1', b'\xa1\xb2\xc3\xd4',
+                      b'\x4d\x3c\xb2\xa1', b'\xa1\xb2\x3c\x4d'):
+        return 'pcap'
+    if header[:4] == b'\x0a\x0d\x0d\x0a':
+        return 'pcapng'
+    raise CaptureImportError('Select a classic PCAP or PCAPNG file.')
+
+
+def ie_tree(element, identity, node_ids=None):
+    """Keep the complete decoded subtree; reject resource excess, never omit it."""
+    root = {}
+    stack = [(element, root, identity, 0)]
+    count = 0
+    while stack:
+        source, node, node_id, depth = stack.pop()
+        if node_ids is not None:
+            node_ids[source] = node_id
+        count += 1
+        if depth > 200 or count > 250_000:
+            raise CaptureImportError('A decoded message exceeds the supported field-tree size; no truncated draft was created.')
+        name = source.get('name') or source.tag
+        node.update(id=node_id, label=source.get('showname') or source.get('show') or name,
+                    description=f"Decoded field: {name}; decoder position={source.get('pos', '?')}; "
+                                f"size={source.get('size', '?')}" +
+                                ('; raw hex=' + source.get('value') if source.get('value') else ''))
+        children = list(source)
+        if children:
+            nodes = [{} for _ in children]
+            node.update(type='container', isExpanded=depth < 2, children=nodes)
+            stack.extend((child, nodes[i], f'{node_id}.{i}', depth + 1)
+                         for i, child in reversed(list(enumerate(children))))
+        else:
+            node.update(type='leaf', valueType='text', value=source.get('show') or source.get('value') or '',
+                        isReadOnly=True)
+    return root
+
+
+def _label(proto):
+    name = proto.get('name', '')
+    if name == 'gsm_map':
+        components = fields(proto, 'gsm_map.old.Component')
+        operations = fields(proto, 'gsm_old.localValue')
+        if len(components) == len(operations) == 1:
+            component, operation = components[0].get('show'), operations[0].get('show')
+            label = {('1', '44'): 'MAP MT-ForwardSM request',
+                     ('2', '44'): 'MAP MT-ForwardSM completed',
+                     ('1', '64'): 'MAP AlertSC request'}.get((component, operation))
+            if label:
+                return label
+        return 'MAP component'
+    if name in ('nas-5gs', 'nas-eps'):
+        if field(proto, name + '.security_header_type') in ('2', '4', '0x2', '0x4', '0x02', '0x04'):
+            return 'Security-protected NAS (payload undecoded)'
+        return message_label(proto, [name + suffix for suffix in (
+            '.mm.message_type', '.sm.message_type', '.nas_msg_emm_type', '.nas_msg_esm_type')],
+            'Security-protected NAS (payload undecoded)')
+    if name in ('nr-rrc', 'lte-rrc'):
+        labels = RRC_MESSAGE_NAMES if name == 'nr-rrc' else LTE_RRC_MESSAGE_NAMES
+        return next((label for key, label in labels.items() if fields(proto, name + '.' + key + '_element')),
+                    proto.get('showname') or name.upper())
+    selectors = {'pfcp': ['pfcp.msg_type'], 'gtpv2': ['gtpv2.message_type'],
+                 'gtp': ['gtp.message'], 'diameter': ['diameter.cmd.code'],
+                 'sip': ['sip.Method', 'sip.Status-Line'],
+                 'http': ['http.request.method', 'http.response.code']}
+    if name in selectors:
+        label = message_label(proto, selectors[name], proto.get('showname') or name.upper())
+        if name == 'diameter':
+            label += ' Request' if field(proto, 'diameter.flags.request') in ('1', 'True') else ' Answer'
+        return label
+    ignored = {'S1AP_PDU', 'NGAP_PDU', 'X2AP_PDU', 'XnAP_PDU', 'XNAP_PDU', 'F1AP_PDU',
+               'initiatingMessage', 'successfulOutcome', 'unsuccessfulOutcome', 'value',
+               'protocolIEs', 'ProtocolIE_Field', 'privateIEs', 'criticality'}
+    ignored_normalized = {item.replace('_', '').lower() for item in ignored} | {
+        'initiatingmessagevalue', 'successfuloutcomevalue', 'unsuccessfuloutcomevalue'}
+    return next((node.get('name')[len(name) + 1:-8] for node in proto.iter('field')
+                 if node.get('name', '').startswith(name + '.') and node.get('name', '').endswith('_element')
+                 and node.get('name')[len(name) + 1:-8].replace('_', '').lower() not in ignored_normalized),
+                proto.get('showname') or name.upper())
+
+
+def _json_chunks(encoder, value):
+    if value.keys() != {'fields'}:
+        yield from encoder.iterencode(value)
+        return
+    # Encode one frame at a time and keep the message's cumulative byte limit.
+    yield '{"fields":['
+    for index, tree in enumerate(value['fields']):
+        if index:
+            yield ','
+        yield encoder.encode(tree)
+    yield ']}'
+
+
+def _json_write(path, value, max_bytes=None, *, unpublished=False):
+    temp = path if unpublished else path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    size = 0
+    complete = False
+    try:
+        with temp.open('wb') as raw, ExitStack() as encoders:
+            stream = raw
+            if path.suffix == '.gz':
+                compressed = gzip.GzipFile(filename='', mode='wb', compresslevel=1, fileobj=raw, mtime=0)
+                stream = encoders.enter_context(BufferedWriter(compressed))
+            encoder = json.JSONEncoder(ensure_ascii=False, separators=(',', ':'))
+            for part in _json_chunks(encoder, value):
+                chunk = part.encode('utf-8')
+                size += len(chunk)
+                if max_bytes is not None and size > max_bytes:
+                    raise CaptureImportError('Decoded details exceed the supported import size; no truncated draft was created.')
+                stream.write(chunk)
+        if unpublished:
+            complete = True
+            return size
+        for attempt in range(7):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError as error:
+                # Windows readers can briefly hold the old job record open.
+                if path.name != 'job.json' or getattr(error, 'winerror', None) not in (5, 32) or attempt == 6:
+                    raise
+                time.sleep(.01 * (attempt + 1))
+        return size
+    finally:
+        if not complete:
+            temp.unlink(missing_ok=True)
+
+
+def _link_http2_exchanges(groups):
+    for (scope, connection, stream, source, target), reply in groups.items():
+        response = reply['meta']
+        if (not connection or source == target or response['http']['kind'] != 'response'
+                or response['transport'] != 'TCP'
+                or not all(response[field] for field in ('src', 'src_port', 'dst', 'dst_port'))):
+            continue
+        request = groups.get((scope, connection, stream, target, source))
+        if not request or request['meta']['http']['kind'] != 'request':
+            continue
+        # Bind the final response to its decoded request header, not to a
+        # transport segment that only contributed to the reassembled message.
+        if len(request['request_frames']) != 1 or len(reply['final_headers']) != 1:
+            continue
+        request_frame, = request['request_frames']
+        response_frame, response_status, references = next(iter(reply['final_headers']))
+        if (request_frame >= response_frame or references != (str(request_frame),)
+                or response_status != response['http'].get('status')):
+            continue
+        sent = request['meta']
+        sent['relayEvidence'] = {'responseId': response['id']}
+        response['relayEvidence'] = {'requestId': sent['id']}
+
+
+def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
+                max_details=512 * 1024 * 1024, compress_details=False, timing_mark=None,
+                unpublished_details=False,
+                node_config=None, fxt=None, analysis_profile=None, capture_sha256=None):
+    """Project observed PDUs, preserving packet/occurrence identity and full fields.
+
+    HTTP/2 HEADERS/DATA are grouped by connection, stream and directed peer;
+    transport control frames are not invented as application messages.
+    """
+    messages, http_groups, sip_groups, unknown = [], {}, {}, {}
+    ngap_witnesses, pfcp_exchanges = {}, {}
+    map_review = load_map_role_review(capture_sha256)
+    map_witnesses = {}
+    template_fields = frozenset(fxt['fields']) if fxt else frozenset()
+    program = profile_program(analysis_profile) if analysis_profile else None
+    template_sessions = TemplateSessions(program) if program and program.sessions else None
+    camel_sessions = CamelSessions() if (analysis_profile or {}).get('sessionModel') == 'camel-tcap' else None
+    bluetooth_sessions = BluetoothSessions() if (analysis_profile or {}).get('sessionModel') == 'bluetooth-hci' else None
+    arp_sessions = ArpSessions() if (analysis_profile or {}).get('sessionModel') == 'arp-resolution' else None
+    ftp_model = (analysis_profile or {}).get('sessionModel')
+    ftp_presentation = (analysis_profile or {}).get('presentation') == 'ftp-command-and-reply-v1'
+    tls_alert_presentation = (analysis_profile or {}).get('presentation') == 'tls-alert-v1'
+    telnet_terminal_presentation = (analysis_profile or {}).get('presentation') == 'telnet-terminal-v1'
+    tcp_diagnostic_model = (analysis_profile or {}).get('tcpDiagnostics')
+    tcp_diagnostics = tcp_diagnostic_model in ('tcp-analysis-v1', 'tcp-analysis-v2')
+    tcp_detail = tcp_diagnostic_model == 'tcp-analysis-v2'
+    ftp_transport = ftp_model == 'ftp-with-transport'
+    ftp_control = ftp_transport or ftp_model == 'ftp-control-and-transfer'
+    ftp_sessions = ftp_control or ftp_model == 'ftp-transfer'
+    ftp_control_port = str(analysis_profile.get('ftpControlPort', 21)) if ftp_control else None
+    packet_count, represented, first_time, detail_bytes = 0, set(), None, 0
+    undecoded_dlt152, undecoded_dlt149 = 0, 0
+    radio_epochs = {}
+    detail_dir = directory / 'messages'
+    detail_dir.mkdir(exist_ok=True)
+    detail_suffix = '.json.gz' if compress_details else '.json'
+    parser = ET.iterparse(path, events=('start', 'end'))
+    _, root = next(parser)
+
+    def save_message(meta, decoded, shared_detail=None):
+        nonlocal detail_bytes
+        target = detail_dir / (meta['id'] + detail_suffix)
+        linked = False
+        if shared_detail is not None:
+            try:
+                os.link(shared_detail, target)
+                linked = True
+            except OSError:
+                # Some capture volumes do not support hard links.
+                pass
+        if not linked:
+            detail_bytes += _json_write(target, {'fields': decoded},
+                                       max_bytes=min(64 * 1024 * 1024, max_details - detail_bytes),
+                                       unpublished=unpublished_details)
+        messages.append(meta)
+        represented.update(meta['frames'])
+        return target
+
+    def project_tcp_transport(data_keys):
+        groups = {}
+        for packet, tcp, carrier, key, control, lifecycle, findings in tcp_transport_events(
+                path, ftp_control_port, data_keys, cancelled, diagnostics=tcp_diagnostics, context=tcp_detail):
+            frame = int(field(packet, 'frame.number', '0'))
+            index = list(packet.iter('proto')).index(tcp)
+            node_ids = {}
+            detail = ie_tree(packet, f'frame-{frame}', node_ids)
+            identity = f'f{frame}p{index}'
+            timestamp = field(packet, 'frame.time_epoch', '0')
+            location = {'frame': frame, 'timeEpoch': timestamp, 'interfaceId': key[1],
+                        'interfaceName': field(packet, 'frame.interface_name'),
+                        'encapsulationType': field(packet, 'frame.encap_type')}
+            if key[0]:
+                location['sectionNumber'] = key[0]
+            matches = [project_tcp_diagnostic(frame, node_ids, finding) for finding in findings]
+            if lifecycle:
+                action, flag_field = lifecycle
+                flags = tcp.find('field[@name="tcp.flags"]')
+                exact_flag = flags.find(f'field[@name="{flag_field}"]')
+                witness = exact_flag if exact_flag is not None and exact_flag.get('value') == '1' else flags
+                match = {'rule': 0, 'frame': frame, 'title': 'TCP ' + action, 'fieldId': node_ids[witness],
+                         'hidden': False, 'bookmark': True, 'style': '', 'parameters': [], 'remarks': []}
+                if tcp_detail and action in ('SYN', 'SYN, ACK'):
+                    selectors = SYN_FIELDS if action == 'SYN' else SYN_ACK_FIELDS
+                    match['parameters'] = project_tcp_parameters(node_ids, tcp_context(packet, tcp, selectors))
+                matches.insert(0, match)
+            title = matches[0]['title']
+            meta = {'id': identity, 'protocol': 'TCP', 'messageName': title, 'order': [frame, index],
+                    'readingFieldIds': [node_ids[tcp]], 'frames': [frame], 'timestamp': timestamp,
+                    'sourceKey': '|'.join((carrier['src'], 'TCP', carrier['src_port'])),
+                    'targetKey': '|'.join((carrier['dst'], 'TCP', carrier['dst_port'])),
+                    'decoderOccurrence': {'id': identity}, 'packetLocations': [location], 'warnings': [],
+                    'templateOnly': True, 'templateMatches': matches, **carrier}
+            save_message(meta, [detail])
+            if lifecycle:
+                groups.setdefault(key, (control, []))[1].append((meta, match, action))
+        if cancelled():
+            raise CaptureImportError('Import cancelled.')
+        return groups
+
+    def record_template(meta, matches, scope, packet, timestamp, node_ids, frame):
+        for match in matches:
+            projection = match.project(node_ids, frame)
+            if ftp_presentation:
+                present_ftp_match(match, projection, node_ids)
+            if arp_sessions and match.opcode.get('name') == 'arp.opcode':
+                projection['bookmark'] = match.opcode.get('show') in ('1', '2')
+            if tls_alert_presentation and match.opcode.get('name') == 'tls.alert_message.desc':
+                projection['category'] = 'TLS alert'
+                projection['bookmark'] = True
+            if telnet_terminal_presentation:
+                if match.opcode.get('name') == 'tn5250.operation_code':
+                    projection['category'] = 'TN5250 operation'
+                    projection['bookmark'] = True
+                else:
+                    command = match.opcode.get('show')
+                    projection['category'] = {
+                        '250': 'Telnet subnegotiation',
+                        '251': 'Telnet option negotiation', '252': 'Telnet option negotiation',
+                        '253': 'Telnet option negotiation', '254': 'Telnet option negotiation',
+                    }.get(command, 'Telnet command')
+            meta.setdefault('templateMatches', []).append(projection)
+            if ftp_sessions:
+                record_ftp_observation(packet, match, projection, meta)
+            if template_sessions:
+                template_sessions.record(match, packet, meta, projection, scope, timestamp)
+
+    if timing_mark:
+        timing_mark('pdmlParseStarted')
+    for event, packet in parser:
+        if event != 'end' or packet.tag != 'packet':
+            continue
+        if cancelled():
+            raise CaptureImportError('Import cancelled.')
+        packet_count += 1
+        if packet_count > MAX_CAPTURE_PACKETS:
+            raise CaptureImportError('Capture exceeds the supported packet count.')
+        frame = int(field(packet, 'frame.number', '0'))
+        epoch = field(packet, 'frame.time_epoch', '0')
+        try:
+            timestamp = Decimal(epoch)
+        except InvalidOperation as exc:
+            raise CaptureImportError('Invalid decoded packet timestamp.') from exc
+        first_time = timestamp if first_time is None else min(first_time, timestamp)
+        carrier, physical_transport = physical_carrier(packet)
+        protos = list(packet.iter('proto'))
+        rls_envelopes = packet.findall('proto[@name="ueransim_rls"]')
+        simulated_radio = bool(rls_envelopes)
+        parents = {child: parent for parent in packet.iter() for child in parent}
+        occurrences = {node: f'f{frame}p{i}' for i, node in enumerate(protos)}
+        tunneled = {node for gtp in list(packet) if gtp.get('name') == 'gtp'
+                    for _, layer in gtpu_payload_layers(packet, gtp) for node in layer.iter('proto')}
+        packet_frames = {frame}
+        for node in packet.iter('field'):
+            if node.get('name') in ('tcp.segment', 'sctp.fragment', 'ip.fragment', 'ipv6.fragment'):
+                try:
+                    number = int(node.get('show', ''))
+                    if number > 0:
+                        packet_frames.add(number)
+                except ValueError:
+                    pass
+        locators = {'frame': frame, 'timeEpoch': epoch,
+                    'interfaceId': field(packet, 'frame.interface_id'),
+                    'interfaceName': field(packet, 'frame.interface_name'),
+                    'encapsulationType': field(packet, 'frame.encap_type')}
+        section = field(packet, 'frame.section_number')
+        if section:
+            locators['sectionNumber'] = section
+        template_packet = PacketFields(packet, parents, ftp_data_fields='ftp-data.command' in program.rules) if program else None
+        try:
+            template_matches = program.match(template_packet) if program else {}
+        except FxtEvaluationError as exc:
+            raise CaptureImportError(str(exc)) from None
+        template_scope = template_sessions.observe_frame(locators, timestamp) if template_sessions else None
+        if locators['encapsulationType'] == USER5_ENCAPSULATION and fields(packet, 'user_dlt.not_handled'):
+            undecoded_dlt152 += 1
+        recorded_radio = nr_radio_envelope(packet, locators)
+        if locators['encapsulationType'] == NR_RADIO_ENCAPSULATION and not recorded_radio:
+            undecoded_dlt149 += 1
+        if recorded_radio:
+            carrier = {'src': '', 'dst': '', 'src_port': '', 'dst_port': '', 'transport': 'NR radio', 'tcp_stream': ''}
+            physical_transport = None
+        packet_fields, node_ids, projected_http = None, {}, set()
+        shared_analysis_detail = None
+        packet_start = len(messages)
+        for index, proto in enumerate(protos):
+            name = proto.get('name', '')
+            ancestor = parents.get(proto)
+            nested_nas = False
+            sbi_payload = False
+            radio_marker = name in ('nr-rrc', 'lte-rrc') and proto.get('hide') == 'yes' and not len(proto)
+            access_payload = False
+            rls_subtree = simulated_radio and name == 'nr-rrc' and radio_marker
+            carrier_id = None
+            while ancestor is not None:
+                ancestor_name = ancestor.get('name')
+                if name in ('nas-5gs', 'nas-eps') and ancestor_name in ('nas-5gs', 'nas-eps'):
+                    nested_nas = True
+                if simulated_radio and name == 'nr-rrc' and ancestor.tag == 'proto' and ancestor_name == name:
+                    rls_subtree = True
+                if name in ('ngap', 'nas-5gs', 'nas-eps') and ancestor in projected_http:
+                    sbi_payload = True
+                if radio_marker and ancestor.tag == 'proto' and ancestor_name in ('ngap', 's1ap'):
+                    access_payload = True
+                if carrier_id is None and ancestor.tag == 'proto' and ancestor_name in ('ngap', 's1ap', 'nr-rrc', 'lte-rrc'):
+                    carrier_id = occurrences.get(ancestor)
+                ancestor = parents.get(ancestor)
+            excluded = proto in tunneled or nested_nas or rls_subtree or sbi_payload or access_payload or (recorded_radio and radio_marker)
+            if excluded and proto not in template_matches:
+                continue
+            bearer = recorded_radio and is_bearer_pdu(proto)
+            fxt_only = excluded or name not in PROTOCOLS and not bearer
+            if fxt_only:
+                unknown[name] = unknown.get(name, 0) + 1
+                if proto not in template_matches:
+                    continue
+            if packet_fields is None:
+                packet_fields = ie_tree(packet, f'frame-{frame}', node_ids)
+            identity = occurrences[proto]
+            occurrence = {'id': identity}
+            # These coordinates belong to the decoder's buffer. Do not assert
+            # that every reassembled/ASN.1 offset is an original frame offset.
+            if carrier_id:
+                occurrence['carrierId'] = carrier_id
+            source_key = '|'.join((carrier['src'], carrier['transport'], carrier['src_port']))
+            target_key = '|'.join((carrier['dst'], carrier['transport'], carrier['dst_port']))
+            if not carrier['src'] or not carrier['dst']:
+                source_key, target_key = f'frame-{frame}-sender', f'frame-{frame}-receiver'
+            meta = {'id': identity, 'protocol': ('RLC' if name == 'rlc-nr' else 'PDCP') if bearer else PROTOCOLS.get(name, name.upper()[:32]),
+                    'messageName': _label(proto),
+                    'order': [frame, index], 'readingFieldIds': [node_ids[proto]],
+                    'frames': sorted(packet_frames), 'timestamp': epoch, 'sourceKey': source_key,
+                    'targetKey': target_key, 'decoderOccurrence': occurrence,
+                    'packetLocations': [locators], 'warnings': [], **carrier}
+            if fxt_only:
+                meta['templateOnly'] = True
+                participants = observed_participants(analysis_profile, template_packet, name)
+                if participants:
+                    namespace, sides = participants
+                    meta['analysisParticipants'] = (namespace, tuple(
+                        (identity, label, witness.get('name'), node_ids[witness])
+                        for identity, label, witness in sides))
+                record_template(meta, template_matches[proto], template_scope, template_packet, timestamp, node_ids, frame)
+                meta['messageName'] = template_matches[proto][0].title
+                shared_analysis_detail = save_message(meta, [packet_fields], shared_analysis_detail)
+                continue
+            # A complete frame envelope also preserves sibling NAS, application
+            # payloads and transport fields without dropping unknown decodes.
+            if name == 'http2':
+                streams = [node for node in proto if node.get('name') == 'http2.stream']
+                # Wireshark emits a decoded MIME tree beside its DATA field.
+                # A single stream in this occurrence gives the body an exact owner.
+                multipart = [node for node in proto if node.tag == 'proto'
+                             and node.get('name') == 'mime_multipart'] if len(streams) == 1 else []
+                json_body = None
+                if len(streams) == 1:
+                    bodies = proto.findall('proto[@name="json"]')
+                    payloads = fields(streams[0], 'http2.data.data')
+                    if len(bodies) == len(payloads) == 1:
+                        body, data = bodies[0], payloads[0]
+                        size = body.get('size', '')
+                        if (body.get('pos') and body.get('pos') == data.get('pos')
+                                and size == data.get('size') and size.isdecimal() and int(size) > 0):
+                            json_body = body
+                for stream in streams:
+                    sid = field(stream, 'http2.streamid')
+                    kind = field(stream, 'http2.type')
+                    if not sid or sid == '0' or kind not in ('0', '1', '9'):
+                        continue
+                    projected_http.add(proto)
+                    connection = carrier['tcp_stream']
+                    scope = (section or '0', locators['interfaceId'] or '0')
+                    key = (scope, connection, sid, source_key, target_key)
+                    group = http_groups.setdefault(key, {'meta': {**meta, 'id': 'h' + str(len(http_groups) + 1),
+                        'http': {'kind': 'unknown'}, 'frames': [], 'packetLocations': [], 'readingFieldIds': []},
+                        'fields': [], 'seen': set(), 'ended': False, 'request_frames': set(), 'final_headers': set()})
+                    message = group['meta']
+                    reading_roots = [stream, *(multipart if kind == '0' else ())]
+                    if kind == '0' and json_body is not None:
+                        reading_roots.append(json_body)
+                    message['readingFieldIds'].extend(node_ids[node] for node in reading_roots)
+                    if template_fields:
+                        selected = fxt_field_ids(reading_roots, template_fields, node_ids)
+                        if selected:
+                            message.setdefault('templateFieldIds', []).extend(selected)
+                    if proto in template_matches:
+                        matches = [match for match in template_matches[proto] if match.scope is stream]
+                        record_template(message, matches, template_scope, template_packet, timestamp, node_ids, frame)
+                    method = field(stream, 'http2.headers.method')
+                    status = field(stream, 'http2.headers.status')
+                    if method:
+                        group['request_frames'].add(frame)
+                    if re.fullmatch(r'[2-5][0-9]{2}', status):
+                        references = tuple(sorted({node.get('show', '') for node in fields(stream, 'http2.request_in')}))
+                        group['final_headers'].add((frame, status, references))
+                    for attr, value in (('method', method), ('path', field(stream, 'http2.headers.path')), ('status', status)):
+                        if value:
+                            message['http'][attr] = value
+                    http = message['http']
+                    http['kind'] = 'response' if http.get('status') else 'request' if http.get('method') else 'unknown'
+                    message['messageName'] = ('HTTP ' + http['status'] if http.get('status')
+                        else (http.get('method', 'HTTP/2') + ' ' + http.get('path', '')).strip())
+                    message['frames'] = sorted(set(message['frames']) | packet_frames)
+                    if frame not in group['seen']:
+                        group['fields'].append(packet_fields)
+                        message['packetLocations'].append(locators)
+                        group['seen'].add(frame)
+                    group['ended'] |= field(stream, 'http2.flags.end_stream').lower() in ('1', 'true')
+                continue
+            if name == 'http':
+                method, status = field(proto, 'http.request.method'), field(proto, 'http.response.code')
+                if not method and not status:
+                    continue
+                projected_http.add(proto)
+                meta['http'] = {'kind': 'request' if method else 'response',
+                                **({'method': method, 'path': field(proto, 'http.request.uri')} if method else {'status': status})}
+                meta['messageName'] = (method + ' ' + field(proto, 'http.request.uri')).strip() if method else 'HTTP ' + status
+            if template_fields:
+                selected = fxt_field_ids([proto], template_fields, node_ids)
+                if selected:
+                    meta['templateFieldIds'] = selected
+            if proto in template_matches:
+                record_template(meta, template_matches[proto], template_scope, template_packet, timestamp, node_ids, frame)
+            if name == 'sip':
+                collect_sip(proto, meta, sip_groups, (section, locators['interfaceId']))
+                if evidence := meta.get('_sipSession'):
+                    evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
+            if name == 'pfcp':
+                collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']))
+            if name == 'gsm_map' and frame in map_review:
+                roles = reviewed_map_roles(packet, proto, meta, map_review)
+                if roles:
+                    map_witnesses[identity] = roles
+            if name == 'ngap':
+                meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
+                if physical_transport is not None and physical_transport.get('name') == 'sctp':
+                    roles = ngap_roles(proto)
+                    if roles:
+                        ngap_witnesses[identity] = roles
+            if recorded_radio and name == 'nr-rrc':
+                radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
+                if radio:
+                    meta['nrRadio'] = radio
+            if bearer:
+                radio, evidence = bearer_observation(proto, parents, locators, recorded_radio, radio_epochs)
+                meta['nrRadio'] = radio or {'unresolved': 'No scoped NR bearer context'}
+                meta['radioBearer'] = evidence
+                meta['messageName'] = ('STATUS' if 'ackSn' in evidence or 'firstMissingCount' in evidence else
+                                       'Data' if 'sn' in evidence else 'Bearer PDU')
+            if len(rls_envelopes) == 1 and name == 'nr-rrc' and not carrier_id:
+                radio = rls_observation(proto, rls_envelopes[0], physical_transport, carrier)
+                if radio:
+                    meta['rlsRadio'] = radio
+            save_message(meta, [packet_fields])
+        if camel_sessions and template_packet.all.get('tcap') and node_ids:
+            observations = [(message, match) for message in messages[packet_start:]
+                            if message['protocol'] in ('CAMEL', 'TCAP')
+                            for match in message.get('templateMatches', ())]
+            camel_sessions.record(template_packet, observations, locators, node_ids)
+        if bluetooth_sessions:
+            observations = [(message, match) for message in messages[packet_start:]
+                            if message['protocol'] in ('BTHCI_CMD', 'BTHCI_EVT', 'BTHCI_ACL', 'BTL2CAP')
+                            for match in message.get('templateMatches', ())]
+            bluetooth_sessions.record(template_packet, observations, locators, node_ids, timestamp)
+        if arp_sessions and template_packet.all.get('arp'):
+            observations = [(message, match) for message in messages[packet_start:] if message['protocol'] == 'ARP'
+                            for match in message.get('templateMatches', ())]
+            arp_sessions.record(template_packet, observations, locators)
+        root.clear()
+    if timing_mark:
+        timing_mark('pdmlParseFinished')
+        timing_mark('transactionLinkStarted')
+    link_sip_transactions(sip_groups)
+    _link_http2_exchanges(http_groups)
+    if timing_mark:
+        timing_mark('transactionLinkFinished')
+        timing_mark('groupFinalizationStarted')
+    for group in http_groups.values():
+        meta = group['meta']
+        if not group['ended']:
+            meta['warnings'].append('HTTP/2 END_STREAM was not observed; message may be incomplete.')
+        kind = meta['http']['kind']
+        if kind == 'unknown':
+            meta['warnings'].append('HTTP/2 request/response headers were not decoded.')
+        elif kind == 'request' and 'relayEvidence' not in meta:
+            meta['warnings'].append('No final response could be matched in this capture.')
+        save_message(meta, group['fields'])
+    if timing_mark:
+        timing_mark('groupFinalizationFinished')
+        timing_mark('messageOrderingStarted')
+    ftp_correlation = correlate_ftp_sessions(messages, control_port=ftp_control_port) if ftp_sessions else None
+    data_keys = ftp_data_connection_keys(ftp_correlation[1]) if ftp_transport else set()
+    tcp_sessions = project_tcp_transport(data_keys) if ftp_transport or tcp_diagnostics else {}
+    # Multi-interface clocks may disagree. Preserve file/decoder occurrence
+    # order instead of silently sorting the captured flow by timestamps.
+    messages.sort(key=lambda message: tuple(message['order']))
+    if timing_mark:
+        timing_mark('messageOrderingFinished')
+        timing_mark('endpointBindingStarted')
+    endpoints = resolve_participants(messages, ngap_witnesses, node_config,
+                                     pfcp_witnesses=pfcp_role_witnesses(pfcp_exchanges),
+                                     map_witnesses=map_witnesses if len(map_witnesses) == len(map_review) else None)
+    # A NAS observation can inherit the UE context of its exact decoder carrier.
+    # Adjacent packets, other PDUs in the same frame and radio copies have no such binding.
+    ngap_contexts = {message['id']: message['ngap'] for message in messages
+                     if message['protocol'] == 'NGAP' and message.get('ngap')}
+    for message in messages:
+        if message['protocol'] == 'NAS-5GS':
+            carrier = message['decoderOccurrence'].get('carrierId')
+            if carrier in ngap_contexts:
+                message['ngap'] = ngap_contexts[carrier]
+    label_sip_participants(messages)
+    sessions = build_sip_sessions(messages, (node_config or {}).get('sipErrorOrigins', ()))
+    fxt_sessions = template_sessions.results() if template_sessions else []
+    if camel_sessions:
+        fxt_sessions.extend(camel_sessions.results())
+    if bluetooth_sessions:
+        fxt_sessions.extend(bluetooth_sessions.results())
+    if arp_sessions:
+        fxt_sessions.extend(arp_sessions.results())
+    if ftp_sessions:
+        fxt_sessions.extend(build_ftp_sessions(ftp_correlation, ftp_control_port))
+    fxt_sessions.extend(build_ftp_transport_sessions(tcp_sessions))
+    sessions.extend(fxt_sessions)
+    for message in messages:
+        message['relativeTime'] = float(Decimal(message['timestamp']) - (first_time or Decimal(0)))
+    if timing_mark:
+        timing_mark('endpointBindingFinished')
+    summary = {'packetCount': packet_count, 'messageCount': len(messages),
+               'representedPacketCount': len(represented),
+               'unrepresentedPacketCount': max(0, packet_count - len(represented)),
+               'protocols': sorted({message['protocol'] for message in messages}),
+               'otherDecodedProtocols': sorted(unknown), 'endpoints': endpoints}
+    if program:
+        summary['templateMatchCount'] = sum(len(message.get('templateMatches', ())) for message in messages)
+        summary['templateSessionCount'] = len(fxt_sessions)
+        summary['templateSessionTypes'] = len(program.sessions) + int(camel_sessions is not None) + int(ftp_sessions) + int(ftp_control)
+        if ftp_transport:
+            summary['templateSessionTypes'] += 2
+        if bluetooth_sessions:
+            summary['templateSessionTypes'] += bluetooth_sessions.type_count
+        if arp_sessions:
+            summary['templateSessionTypes'] += arp_sessions.type_count
+    if undecoded_dlt152:
+        summary['undecodedDlt152Packets'] = undecoded_dlt152
+    if undecoded_dlt149:
+        summary['undecodedDlt149Packets'] = undecoded_dlt149
+    if timing_mark:
+        timing_mark('indexJsonStarted')
+    _json_write(directory / 'index.json', {'messages': messages, 'summary': summary, 'sessions': sessions},
+                max_bytes=max_details - detail_bytes)
+    if timing_mark:
+        timing_mark('indexJsonFinished')
+        timing_mark('browseIndexStarted')
+    write_browse_index(directory, messages, sessions)
+    if timing_mark:
+        timing_mark('browseIndexFinished')
+    return summary
+
+
+def _ngap_observation(proto, transport, location):
+    result = {}
+    for key, name in (('ranUeId', 'ngap.RAN_UE_NGAP_ID'), ('amfUeId', 'ngap.AMF_UE_NGAP_ID')):
+        observed = {item.get('show', '') for item in fields(proto, name)}
+        if len(observed) == 1:
+            value, = observed
+            if value.isascii() and value.isdecimal():
+                result[key] = value
+    if transport is not None and transport.get('name') == 'sctp':
+        index = field(transport, 'sctp.assoc_index')
+        # Wireshark exposes the unsigned value 65535 for disabled or missing indexes.
+        if index.isascii() and index.isdecimal() and int(index) < 65535:
+            section = location.get('sectionNumber', '')
+            interface = location['interfaceId']
+            result['association'] = {'index': index, 'section': section, 'interfaceId': interface,
+                                     'scope': f'{section}/{interface}/{index}'}
+    return result
+
+
+class CaptureImportStore:
+    def __init__(self, root, executable=None, *, timeout=120, max_output=512 * 1024 * 1024):
+        self.root = capture_root(root)
+        self.executable = executable or os.environ.get('CALLFLOW_TSHARK_PATH') or shutil.which('tshark')
+        self.timeout = timeout
+        self.max_output = max_output
+        self.lock = threading.RLock()
+        self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix='capture-import')
+        self.running = {}
+        self.version = None
+        self.available_profiles = None
+        self.decoder_preferences = None
+
+    def _decoder_environment(self):
+        profile = self.root / 'decoder-profile'
+        profile.mkdir(parents=True, exist_ok=True)
+        environment = {**os.environ, 'WIRESHARK_CONFIG_DIR': decoder_path(profile)}
+        if time_zone := environment.get('CALLFLOW_TSHARK_TIME_ZONE'):
+            environment['TZ'] = time_zone
+        return environment
+
+    def _verified_profiles(self):
+        if self.available_profiles is None:
+            profiles = []
+            for profile, (protocol, options) in DECODER_PROFILES.items():
+                if profile == RLS_PROFILE and not RLS_DISSECTOR.is_file():
+                    continue
+                try:
+                    result = subprocess.run([str(self.executable), '-G', 'protocols', *options], capture_output=True,
+                                            encoding='utf-8', errors='replace', timeout=10,
+                                            creationflags=_creationflags(), env=self._decoder_environment())
+                    if result.returncode == 0 and any(
+                            row.split('\t')[2:3] == [protocol] for row in result.stdout.splitlines()):
+                        profiles.append(profile)
+                except (OSError, subprocess.SubprocessError):
+                    continue
+            self.available_profiles = profiles
+        return self.available_profiles
+
+    def preflight(self):
+        if not self.executable:
+            return {'available': False, 'reason': 'TShark is not configured on the application server.'}
+        if self.version is None:
+            try:
+                # A cold Windows TShark start can exceed ten seconds while its
+                # bundled libraries initialize. Keep preflight bounded, but do
+                # not reject a valid decoder during normal startup.
+                result = subprocess.run([str(self.executable), '--version'], capture_output=True,
+                                        text=True, timeout=30, creationflags=_creationflags())
+                if result.returncode or 'TShark' not in result.stdout:
+                    raise CaptureImportError('TShark preflight failed.')
+                self.version = result.stdout.splitlines()[0]
+            except (OSError, subprocess.SubprocessError, CaptureImportError):
+                return {'available': False, 'reason': 'The configured TShark executable could not be verified.'}
+        with self.lock:
+            if self.decoder_preferences is None:
+                self.decoder_preferences = list(BASE_PREFERENCES)
+                try:
+                    result = subprocess.run([str(self.executable), '-G', 'currentprefs'], capture_output=True,
+                                            encoding='utf-8', errors='replace', timeout=10,
+                                            creationflags=_creationflags(), env=self._decoder_environment())
+                    if result.returncode == 0 and re.search(r'^#?sctp\.association_index:', result.stdout, re.MULTILINE):
+                        self.decoder_preferences.append(SCTP_ASSOCIATION_PREFERENCE)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            return {'available': True, 'version': self.version,
+                    'profiles': self._verified_profiles()}
+
+    def directory(self, owner, identity):
+        if not IDENTITY.fullmatch(str(identity)):
+            raise FileNotFoundError
+        return self.root / str(int(owner)) / identity
+
+    def read(self, owner, identity):
+        directory = self.directory(owner, identity)
+        try:
+            return json.loads((directory / 'job.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            raise FileNotFoundError from exc
+
+    def public_job(self, owner, identity):
+        data = self.read(owner, identity)
+        directory = self.directory(owner, identity)
+        if self._upload_can_resume(directory, data) or (
+                data['state'] in ACTIVE and not self._running_here(owner, identity)):
+            with job_lock(directory):
+                data = self.read(owner, identity)
+                self._resume_upload(directory, data)
+                if data['state'] in ACTIVE:
+                    try:
+                        self._schedule(owner, directory, data, recovering=True)
+                    except CaptureQueueFull:
+                        pass
+                    except CaptureSourceUnavailable as error:
+                        self._request_source(directory, data, error)
+                    except CaptureImportError as error:
+                        data.update(state='failed', error=str(error))
+                        _json_write(directory / 'job.json', data)
+        return self._public(data)
+
+    @staticmethod
+    def _public(data):
+        result = {key: value for key, value in data.items()
+                  if key not in ('runtime', 'attempt', 'resultDirectory', 'stagedUpload', 'nodeConfig', 'fxt',
+                                 'analysisProfile', 'rotationDirectory', 'expectedParts')}
+        config = data.get('nodeConfig')
+        if config:
+            result['nodeConfig'] = {key: config[key] for key in ('filename', 'kind', 'sha256')}
+        if template := data.get('fxt'):
+            result['fxt'] = {key: template[key] for key in ('filename', 'sha256')}
+        if profile := data.get('analysisProfile'):
+            result['analysisProfile'] = {key: profile[key] for key in ('id', 'label', 'sha256')}
+            if 'ftpControlPort' in profile:
+                result['analysisProfile']['ftpControlPort'] = profile['ftpControlPort']
+        return result
+
+    @staticmethod
+    def _upload_can_resume(directory, data):
+        return data['state'] == AWAITING_UPLOAD and (
+            data.get('stagedUpload') or (
+                not data.get('sha256') and not data.get('error') and (directory / 'original').is_file()))
+
+    @staticmethod
+    def _request_source(directory, data, error):
+        data.pop('stagedUpload', None)
+        if 'size' in data:
+            data.setdefault('expectedSize', data['size'])
+        data.update(state=AWAITING_UPLOAD, error=str(error))
+        _json_write(directory / 'job.json', data)
+
+    @staticmethod
+    def _queue_source(directory, data):
+        data.pop('stagedUpload', None)
+        data.pop('error', None)
+        data['state'] = 'queued'
+        _json_write(directory / 'job.json', data)
+
+    def _resume_upload(self, directory, data):
+        if not self._upload_can_resume(directory, data):
+            return
+        original = directory / 'original'
+        staged_name = data.get('stagedUpload')
+        try:
+            if staged_name:
+                if not UPLOAD_FILE.fullmatch(staged_name):
+                    raise CaptureSourceUnavailable()
+                staged = directory / staged_name
+                source = staged if staged.is_file() else original
+                self._verified_source(source, data)
+                if source == staged:
+                    os.replace(staged, original)
+            else:
+                # Older intents may have installed a validated original before recording its hash.
+                size = original.stat().st_size
+                with original.open('rb') as source:
+                    fmt = capture_format(source.read(24))
+                if size != data.get('expectedSize') or size < (24 if fmt == 'pcap' else 28):
+                    raise CaptureSourceUnavailable()
+                data.update(format=fmt, size=size, sha256=_sha256(original))
+        except CaptureSourceUnavailable as error:
+            self._request_source(directory, data, error)
+            if staged_name and UPLOAD_FILE.fullmatch(staged_name):
+                with suppress(OSError):
+                    (directory / staged_name).unlink(missing_ok=True)
+            return
+        except (OSError, CaptureImportError):
+            if staged_name:
+                raise
+            self._request_source(directory, data, CaptureSourceUnavailable())
+            return
+        self._queue_source(directory, data)
+
+    def _decoder_settings(self, decoder_profile):
+        capabilities = self.preflight()
+        if not capabilities['available']:
+            raise CaptureImportError(capabilities['reason'])
+        if decoder_profile != 'default' and decoder_profile not in capabilities['profiles']:
+            raise CaptureImportError('The selected capture decoder profile is unavailable.')
+        settings = {'decoder': capabilities['version'], 'decoderProfile': decoder_profile,
+                    'decoderPreferences': self.decoder_preferences}
+        if decoder_profile in DECODER_PROFILES:
+            settings['decoderProfileSha256'] = _profile_digest(decoder_profile)
+        return settings
+
+    def reserve(self, owner, identity, filename, size, max_bytes, decoder_profile='default', node_config=None, *,
+                fxt=None, analysis_profile=None, parts=None, ftp_control_port=None):
+        if not isinstance(identity, str) or not IDENTITY.fullmatch(identity):
+            raise CaptureImportError('Invalid capture import ID.')
+        if not isinstance(filename, str) or type(size) is not int or not 0 < size <= max_bytes:
+            raise CaptureImportError('A capture file within the upload limit is required.')
+        if parts is not None:
+            if not mergecap_path(self.executable):
+                raise CaptureImportError('Joining capture parts requires mergecap on the application server.')
+            if (not isinstance(parts, list) or not 2 <= len(parts) <= MAX_ROTATION_PARTS
+                    or any(not isinstance(part, dict) or set(part) != {'filename', 'size'}
+                           or not isinstance(part['filename'], str) or type(part['size']) is not int
+                           or not 24 <= part['size'] <= max_bytes for part in parts)
+                    or sum(part['size'] for part in parts) != size):
+                raise CaptureImportError('Send the names and sizes of the ordered capture parts.')
+            parts = [{'filename': capture_name(part['filename']), 'size': part['size']} for part in parts]
+        settings = self._decoder_settings(decoder_profile)
+        try:
+            config = parse_node_config(node_config)
+            template = parse_fxt(fxt)
+            profile = snapshot_analysis_profile(analysis_profile, ftp_control_port=ftp_control_port)
+        except ValueError as error:
+            raise CaptureImportError(str(error)) from None
+        directory = self.directory(owner, identity)
+        directory.mkdir(parents=True, exist_ok=True)
+        name = capture_name(filename)
+        with job_lock(directory):
+            try:
+                data = self.read(owner, identity)
+            except FileNotFoundError:
+                data = {'id': identity, 'state': AWAITING_UPLOAD, 'filename': name,
+                        'expectedSize': size, 'retained': False, **settings}
+                if parts is not None:
+                    data['expectedParts'] = parts
+                if config:
+                    data['nodeConfig'] = config
+                if template:
+                    data['fxt'] = template
+                if profile:
+                    data['analysisProfile'] = profile
+                _json_write(directory / 'job.json', data)
+            if data['filename'] != name or data.get('expectedSize') != size:
+                raise CaptureImportError('This import belongs to a different file.')
+            if data.get('expectedParts') != parts:
+                raise CaptureImportError('This import belongs to a different set of capture parts.')
+            if config and data.get('nodeConfig') != config:
+                raise CaptureImportError('This import uses a different node mapping. Cancel it to start with another mapping.')
+            if template and data.get('fxt') != template:
+                raise CaptureImportError('This import uses a different FXT template. Cancel it to start with another template.')
+            if profile:
+                saved_profile = data.get('analysisProfile') or {}
+                if any(saved_profile.get(key) != profile.get(key) for key in ('id', 'ftpControlPort')):
+                    raise CaptureImportError('This import uses a different analysis profile or FTP control port.')
+        return self.public_job(owner, identity)
+
+    def create(self, owner, stream, filename, max_bytes, decoder_profile='default', *, import_id=None):
+        if import_id is None:
+            identity = uuid.uuid4().hex
+            initial = self._decoder_settings(decoder_profile)
+            directory = self.directory(owner, identity)
+            directory.mkdir(parents=True)
+            data = {'id': identity, 'state': AWAITING_UPLOAD,
+                    'filename': Path(filename.replace('\\', '/')).name[:180] or 'capture.pcap',
+                    'retained': False, **initial}
+        else:
+            identity = import_id
+            directory = self.directory(owner, identity)
+            data = self.read(owner, identity)
+            if data['state'] == 'cancelled':
+                return self._public(data)
+            if data.get('expectedParts'):
+                raise CaptureImportError('Upload all capture parts together in their recorded order.')
+        temporary = directory / ('upload-' + uuid.uuid4().hex)
+        digest, size = hashlib.sha256(), 0
+        checkpointed = False
+        try:
+            with temporary.open('wb') as target:
+                while chunk := stream.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise CaptureImportError('Capture exceeds the configured upload limit.')
+                    digest.update(chunk)
+                    target.write(chunk)
+            if data.get('expectedSize', size) != size:
+                raise CaptureImportError('The upload is incomplete. Select the original file again.')
+            with temporary.open('rb') as source:
+                fmt = capture_format(source.read(24))
+            if size < (24 if fmt == 'pcap' else 28):
+                raise CaptureImportError('The capture header is incomplete.')
+            digest = digest.hexdigest()
+            with job_lock(directory):
+                if import_id is not None:
+                    data = self.read(owner, identity)
+                    if data['state'] == 'cancelled':
+                        return self._public(data)
+                    self._resume_upload(directory, data)
+                if data.get('sha256') and data['sha256'] != digest:
+                    raise CaptureImportError('This import belongs to a different file.')
+                expected_capture = (data.get('nodeConfig') or {}).get('pcapSha256')
+                if expected_capture and expected_capture != digest:
+                    raise CaptureImportError('This topology belongs to a different PCAP. Select the matching capture.')
+                if data['state'] == AWAITING_UPLOAD:
+                    # Record the validated bytes before moving them to either side of a restart.
+                    data.update(format=fmt, size=size, sha256=digest, stagedUpload=temporary.name)
+                    _json_write(directory / 'job.json', data)
+                    checkpointed = True
+                    os.replace(temporary, directory / 'original')
+                    self._queue_source(directory, data)
+                    try:
+                        self._schedule(owner, directory, data)
+                    except CaptureQueueFull:
+                        pass
+        finally:
+            if not checkpointed:
+                temporary.unlink(missing_ok=True)
+        return self.public_job(owner, identity)
+
+    def create_rotation(self, owner, identity, uploaded, max_bytes):
+        directory = self.directory(owner, identity)
+        data = self.read(owner, identity)
+        if data['state'] == 'cancelled':
+            return self._public(data)
+        expected = data.get('expectedParts')
+        if expected is None or len(uploaded) != len(expected):
+            raise CaptureImportError('Upload all capture parts together in their recorded order.')
+        merger = mergecap_path(self.executable)
+        if merger is None:
+            raise CaptureImportError('Joining capture parts requires mergecap on the application server.')
+        original_parts = directory / ('rotation-' + uuid.uuid4().hex)
+        joined = directory / ('upload-' + uuid.uuid4().hex)
+        original_parts.mkdir()
+        checkpointed = False
+        try:
+            try:
+                records = stage_rotation(uploaded, expected, original_parts, joined, merger,
+                                         max_bytes, self.timeout, capture_format)
+            except ValueError as error:
+                raise CaptureImportError(str(error)) from None
+            digest = _sha256(joined)
+            with job_lock(directory):
+                data = self.read(owner, identity)
+                if data['state'] == 'cancelled':
+                    return self._public(data)
+                self._resume_upload(directory, data)
+                if data.get('rotationParts') and data['rotationParts'] != records:
+                    raise CaptureImportError('This import belongs to a different set of capture parts.')
+                if data.get('sha256') and data['sha256'] != digest:
+                    raise CaptureImportError('The joined capture changed. Start a new import.')
+                expected_capture = (data.get('nodeConfig') or {}).get('pcapSha256')
+                if expected_capture and expected_capture != digest:
+                    raise CaptureImportError('This topology belongs to a different PCAP.')
+                if data['state'] == AWAITING_UPLOAD:
+                    data.update(format='pcapng', size=joined.stat().st_size, sha256=digest, stagedUpload=joined.name,
+                                rotationDirectory=original_parts.name, rotationParts=records)
+                    _json_write(directory / 'job.json', data)
+                    checkpointed = True
+                    os.replace(joined, directory / 'original')
+                    self._queue_source(directory, data)
+                    with suppress(CaptureQueueFull):
+                        self._schedule(owner, directory, data)
+        finally:
+            if not checkpointed:
+                joined.unlink(missing_ok=True)
+                shutil.rmtree(original_parts)
+        return self.public_job(owner, identity)
+
+    def original_part(self, owner, identity, ordinal):
+        data = self.read(owner, identity)
+        parts = data.get('rotationParts', ())
+        folder = data.get('rotationDirectory', '')
+        if data['state'] != 'ready' or not 1 <= ordinal <= len(parts) or not ROTATION_DIRECTORY.fullmatch(folder):
+            raise FileNotFoundError
+        path = self.directory(owner, identity) / folder / f'{ordinal}.capture'
+        self._verified_source(path, parts[ordinal - 1])
+        return path, parts[ordinal - 1]['filename']
+
+    def _running_here(self, owner, identity):
+        with self.lock:
+            future = self.running.get((owner, identity))
+            return future is not None and not future.done()
+
+    @staticmethod
+    def _verified_source(source, data):
+        try:
+            valid = source.stat().st_size == data.get('size') and _sha256(source) == data.get('sha256')
+        except OSError:
+            valid = False
+        if not valid:
+            raise CaptureSourceUnavailable()
+
+    def _schedule(self, owner, directory, data, *, recovering=False):
+        lease = try_lock(directory / 'decode.lock')
+        if lease is None:
+            return
+        try:
+            if recovering:
+                self._verified_source(directory / 'original', data)
+                settings = self._decoder_settings(data.get('decoderProfile', 'default'))
+                if (data.get('decoder') != settings['decoder']
+                        or data.get('decoderProfileSha256') != settings.get('decoderProfileSha256')
+                        or not set(data.get('decoderPreferences', BASE_PREFERENCES)) <= set(settings['decoderPreferences'])):
+                    raise CaptureImportError('The recorded decoder configuration is unavailable. Retry decoding with the current profile.')
+            with self.lock:
+                if sum(not future.done() for future in self.running.values()) >= 8:
+                    raise CaptureQueueFull('The capture import queue is full. Try again after another import finishes.')
+                attempt = uuid.uuid4().hex
+                data.update(state='queued', attempt=attempt)
+                data.pop('error', None)
+                _json_write(directory / 'job.json', data)
+                identity = data['id']
+                future = self.workers.submit(self._run, owner, identity, attempt)
+                key = (owner, identity)
+                self.running[key] = future
+
+                def release(completed):
+                    lease.close()
+                    with self.lock:
+                        if self.running.get(key) is completed:
+                            self.running.pop(key)
+
+                future.add_done_callback(release)
+        except Exception:
+            lease.close()
+            raise
+
+    def retry(self, owner, identity, decoder_profile):
+        if not isinstance(decoder_profile, str):
+            raise CaptureImportError('Invalid capture decoder profile.')
+        directory = self.directory(owner, identity)
+        with job_lock(directory):
+            data = self.read(owner, identity)
+            if data['state'] == 'failed' and not data.get('retained'):
+                try:
+                    self._verified_source(directory / 'original', data)
+                except CaptureSourceUnavailable as error:
+                    self._request_source(directory, data, error)
+                else:
+                    data.pop('decoderProfileSha256', None)
+                    data.update(self._decoder_settings(decoder_profile))
+                    self._schedule(owner, directory, data)
+        return self.public_job(owner, identity)
+
+    def _cancelled(self, owner, identity, attempt):
+        job = self.read(owner, identity)
+        return job['state'] == 'cancelled' or job.get('attempt') != attempt
+
+    @staticmethod
+    def _prune_attempts(directory, result):
+        # The caller holds the decode lease. Only worker-created, unreferenced directories qualify.
+        if directory.resolve() != directory:
+            return
+        for path in directory.glob('decoded-*'):
+            if path.name != result and DECODE_DIRECTORY.fullmatch(path.name):
+                with suppress(OSError):
+                    if path.resolve() == path and path.is_dir():
+                        shutil.rmtree(path)
+
+    def _run(self, owner, identity, attempt):
+        directory = self.directory(owner, identity)
+        result_directory = directory / ('decoded-' + attempt)
+        decoded = result_directory / 'decoded.pdml'
+        process = None
+        timing_enabled = os.environ.get('CAPTURE_IMPORT_TIMING') == '1'
+        timing_started = time.perf_counter()
+        timing = {'version': 1, 'attempt': attempt, 'events': {}}
+
+        def timing_mark(name):
+            if timing_enabled:
+                timing['events'][name] = round((time.perf_counter() - timing_started) * 1000, 3)
+
+        next_cancel_check = 0.0
+
+        def projection_cancelled():
+            nonlocal next_cancel_check
+            now = time.monotonic()
+            if now < next_cancel_check:
+                return False
+            # Projection can visit several packets per millisecond. Poll the
+            # on-disk job at the same frequency as the decoder process loop.
+            next_cancel_check = now + 0.1
+            return self._cancelled(owner, identity, attempt)
+
+        try:
+            timing_mark('workerStarted')
+            with job_lock(directory):
+                data = self.read(owner, identity)
+                if data['state'] == 'cancelled' or data.get('attempt') != attempt:
+                    return
+                data['state'] = 'decoding'
+                _json_write(directory / 'job.json', data)
+            timing_mark('decodingStateWritten')
+            self._prune_attempts(directory, data.get('resultDirectory'))
+            result_directory.mkdir()
+            # Only this isolated child reads this saved file. No capture interface,
+            # uploaded scripts, arbitrary profile names or user CLI flags are accepted.
+            arguments = [str(self.executable), '-n', '-2', '-r', decoder_path(directory / 'original'), '-T', 'pdml']
+            for preference in data.get('decoderPreferences', BASE_PREFERENCES):
+                if preference not in (*BASE_PREFERENCES, SCTP_ASSOCIATION_PREFERENCE):
+                    raise CaptureImportError('The recorded capture decoder configuration is unavailable.')
+                arguments.extend(['-o', preference])
+            profile = data.get('decoderProfile')
+            if profile in DECODER_PROFILES:
+                if _profile_digest(profile) != data.get('decoderProfileSha256'):
+                    raise CaptureImportError('The capture decoder profile changed. Select the file again to retry.')
+                arguments.extend(DECODER_PROFILES[profile][1])
+            arguments.extend(analysis_decoder_arguments(data.get('analysisProfile')))
+            with decoded.open('wb') as output, (result_directory / 'decode.stderr').open('wb') as error:
+                timing_mark('decoderStarted')
+                process = subprocess.Popen(arguments, stdout=output, stderr=error, stdin=subprocess.DEVNULL,
+                                           creationflags=_creationflags(), env=self._decoder_environment())
+                deadline = time.monotonic() + self.timeout
+                while process.poll() is None:
+                    if self._cancelled(owner, identity, attempt):
+                        raise CaptureImportError('Import cancelled.')
+                    if time.monotonic() > deadline:
+                        raise CaptureImportError('Decoding timed out. Try a smaller capture.')
+                    # The child writes through the inherited handle. On Windows,
+                    # querying its seek position can race with the next write.
+                    if decoded.stat().st_size > self.max_output:
+                        raise CaptureImportError('Decoded output exceeds the configured import limit.')
+                    time.sleep(0.1)
+                if process.returncode:
+                    raise CaptureImportError('TShark could not decode this capture. Check file integrity and the server decoder version.')
+            timing_mark('decoderFinished')
+            if decoded.stat().st_size > self.max_output:
+                raise CaptureImportError('Decoded output exceeds the configured import limit.')
+            if profile in DECODER_PROFILES and _profile_digest(profile) != data.get('decoderProfileSha256'):
+                raise CaptureImportError('The capture decoder profile changed. Select the file again to retry.')
+            timing_mark('projectionStarted')
+            try:
+                summary = decode_pdml(decoded, result_directory, projection_cancelled,
+                                      max_details=self.max_output, compress_details=True, timing_mark=timing_mark,
+                                      unpublished_details=True,  # This attempt is hidden until the job is ready.
+                                      node_config=data.get('nodeConfig'), fxt=data.get('fxt'),
+                                      analysis_profile=data.get('analysisProfile'), capture_sha256=data.get('sha256'))
+            except ET.ParseError as error:
+                logger.warning('Invalid capture decoder XML at line %d, column %d', *error.position)
+                raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None
+            timing_mark('projectionFinished')
+            if data.get('rotationParts') and summary['packetCount'] != sum(
+                    part['frameCount'] for part in data['rotationParts']):
+                raise CaptureImportError('The decoded frame count differs from the original parts.')
+            if not summary['messageCount']:
+                if summary.get('undecodedDlt152Packets') and profile != RAW_NGAP_PROFILE:
+                    raise CaptureImportError('DLT 152 is undecoded under this profile. Choose Bare NGAP for an NGAP capture.')
+                if summary.get('undecodedDlt149Packets') and profile != NR_RADIO_PROFILE:
+                    raise CaptureImportError('No NR radio decode on DLT 149. Select NR radio for NR MAC, RLC or PDCP captures.')
+                raise CaptureImportError('No supported signaling messages were decoded. The current draft was not changed.')
+            decoded_digest = hashlib.sha256()
+            timing_mark('compressionStarted')
+            with decoded.open('rb') as source, gzip.open(decoded.with_suffix('.pdml.gz'), 'wb', compresslevel=1) as archive:
+                while chunk := source.read(1024 * 1024):
+                    if self._cancelled(owner, identity, attempt):
+                        raise CaptureImportError('Import cancelled.')
+                    decoded_digest.update(chunk)
+                    archive.write(chunk)
+            decoded.unlink()
+            timing_mark('compressionFinished')
+            with job_lock(directory):
+                data = self.read(owner, identity)
+                if data['state'] != 'cancelled' and data.get('attempt') == attempt:
+                    if timing_enabled:
+                        timing_mark('readyPublicationStarted')
+                        with suppress(OSError):
+                            _json_write(result_directory / 'timing.json', timing)
+                    data.update(state='ready', summary=summary, decodedSha256=decoded_digest.hexdigest(),
+                                resultDirectory=result_directory.name)
+                    _json_write(directory / 'job.json', data)
+        except Exception as exc:
+            if not isinstance(exc, CaptureImportError):
+                logger.exception('Unexpected capture import failure')
+            with job_lock(directory):
+                data = self.read(owner, identity)
+                if data['state'] != 'cancelled' and data.get('attempt') == attempt:
+                    data.update(state='failed', error=str(exc) if isinstance(exc, CaptureImportError)
+                                else 'The decoded capture could not be imported. No draft was created.')
+                    _json_write(directory / 'job.json', data)
+        finally:
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+            with suppress(OSError):
+                self._prune_attempts(directory, self.read(owner, identity).get('resultDirectory'))
+
+    def cancel(self, owner, identity):
+        directory = self.directory(owner, identity)
+        with job_lock(directory):
+            data = self.read(owner, identity)
+            if not data.get('retained'):
+                data['state'] = 'cancelled'
+                _json_write(directory / 'job.json', data)
+        return self._public(data)
+
+    def result_directory(self, owner, identity):
+        data = self.read(owner, identity)
+        if data['state'] != 'ready':
+            raise CaptureImportError('The capture is not ready for review.')
+        directory = self.directory(owner, identity)
+        result = data.get('resultDirectory')
+        if result:
+            if not DECODE_DIRECTORY.fullmatch(result):
+                raise CaptureImportError('The decoded capture is unavailable.')
+            directory = directory / result
+        return directory
+
+    def index(self, owner, identity):
+        return json.loads((self.result_directory(owner, identity) / 'index.json').read_text(encoding='utf-8'))
+
+    def _browse(self, owner, identity):
+        directory = self.result_directory(owner, identity)
+        path = directory / INDEX_FILENAME
+        if not path.is_file():
+            with self.lock:
+                if not path.is_file():
+                    index = self.index(owner, identity)
+                    write_browse_index(directory, index['messages'], index.get('sessions', []))
+        return open_browse_index(path)
+
+    def list_messages(self, owner, identity, page, query, protocol, context, **scope):
+        with self._browse(owner, identity) as database:
+            return message_page(database, page, query, protocol, context, **scope)
+
+    def list_sessions(self, owner, identity, page, query, outcome, focus, kind='sip', template_filter=False):
+        with self._browse(owner, identity) as database:
+            return session_page(database, page, query, outcome, focus, kind, template_filter)
+
+    def matching_sip_session(self, owner, identity, message_ids, first_message_id):
+        with self._browse(owner, identity) as database:
+            return matching_sip_session(database, message_ids, first_message_id)
+
+    def observations(self, owner, identity, message_ids, *, include_positions=False):
+        with self._browse(owner, identity) as database:
+            rows = selected_rows(database, message_ids)
+        observations = []
+        for position, content in rows:
+            message = json.loads(content)
+            if include_positions:
+                message['capturePosition'] = position
+            observations.append(message)
+        return {message['id']: message for message in observations}
+
+    def detail_file(self, owner, identity, message_id):
+        if not MESSAGE_ID.fullmatch(message_id):
+            raise FileNotFoundError
+        path = self.result_directory(owner, identity) / 'messages' / (message_id + '.json')
+        if path.is_file():
+            return path
+        path = path.with_suffix('.json.gz')
+        if not path.is_file():
+            raise FileNotFoundError
+        return path
+
+    def list_message_ids(self, owner, identity, query, protocol, context):
+        with self._browse(owner, identity) as database:
+            return matching_ids(database, query, protocol, context)
+
+    def project(self, owner, identity, selected, *, review=False, focus_message=None):
+        with job_lock(self.directory(owner, identity)):
+            job = self.read(owner, identity)
+            with self._browse(owner, identity) as database:
+                exchange_ids = []
+                if review and focus_message is not None:
+                    if not isinstance(focus_message, str) or not MESSAGE_ID.fullmatch(focus_message):
+                        raise CaptureImportError('Select a decoded message to preview.')
+                    rows, exchange_ids = review_rows(database, focus_message)
+                    if not rows:
+                        raise CaptureImportError('This message is unavailable in Preview.')
+                else:
+                    if (not isinstance(selected, list) or not selected
+                            or any(not isinstance(item, str) or not MESSAGE_ID.fullmatch(item) for item in selected)):
+                        raise CaptureImportError('Select at least one decoded message.')
+                    rows = selected_rows(database, selected)
+                    if len(rows) != len(selected) or len(set(selected)) != len(selected):
+                        raise CaptureImportError('The message selection is invalid. Review the capture again.')
+            namespace = identity if review else uuid.uuid4().hex
+            base = f'/api/capture-imports/{identity}'
+            revision = decode_revision(job, self.result_directory(owner, identity)) if job.get('decodedSha256') else None
+            steps = []
+            for _, content in rows:
+                message = json.loads(content)
+                steps.append({'id': f'import-{namespace}-{message["id"]}', 'type': 'message',
+                    'stepNumber': len(steps) + 1, 'protocol': message['protocol'],
+                    'messageName': message['messageName'], 'source': message['source'], 'target': message['target'],
+                    'direction': message.get('direction', 'unknown'), 'mandatoryIEs': [], 'optionalIEs': [],
+                    'isEnabled': True, 'ieLoadState': 'ready',
+                    'capture': {'captureId': 'upload-' + identity, 'assetId': identity,
+                        **({'decodeRevision': revision} if revision else {}),
+                        'messageIds': [message['id']], 'frames': message['frames'],
+                        'decoderOccurrence': message['decoderOccurrence'], 'relativeTime': message['relativeTime'],
+                        'fields': [], 'detailUrl': base + '/messages/' + message['id'],
+                        'readingFieldIds': message['readingFieldIds'],
+                        'sourcePcapUrl': base + '/original', 'pcapSha256': job['sha256'],
+                        'transport': message['transport'], 'srcIp': message['src'], 'dstIp': message['dst'],
+                        'srcPort': message['src_port'], 'dstPort': message['dst_port'],
+                        'mappingStatus': 'unresolved', 'warnings': message['warnings'],
+                        'packetLocations': message['packetLocations'], 'fileFormat': job['format'],
+                        **({'rotationSources': rotation_frame_sources(job, message['frames'])} if job.get('rotationParts') else {}),
+                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'templateFieldIds', 'templateMatches', 'radioBearer')
+                           if key in message}}})
+            if not review and not job['retained']:
+                job['retained'] = True
+                _json_write(self.directory(owner, identity) / 'job.json', job)
+            result = {'name': Path(job['filename']).stem, 'steps': steps, 'assetId': identity}
+            if exchange_ids:
+                result['exchangeIds'] = exchange_ids
+            return result
+
+
+def validate_case_assets(store, owner, content, is_public):
+    """Validate the stored references, not a client-supplied ownership flag."""
+    if isinstance(content, str):
+        try:
+            content = json.loads(content)
+        except ValueError:
+            return
+    if not isinstance(content, dict):
+        return
+    # Resolve each owner-scoped source once per validation, not once per step.
+    # Keep this local: subsequent saves must recheck current asset state/bindings.
+    assets = {}
+    for step in content.get('sequence', []):
+        if not isinstance(step, dict):
+            continue
+        if is_public:
+            annotation = step.get('annotation')
+            suggestion = annotation.get('captureSuggestion') if isinstance(annotation, dict) else None
+            if step.get('skippedCaptureDescriptions') or (isinstance(suggestion, dict) and suggestion.get('caseReference')):
+                raise CaptureImportError('Uploaded captures are private. Save this Case privately; sharing requires a separate reviewed asset release.')
+        if not isinstance(step.get('capture'), dict):
+            continue
+        capture = step['capture']
+        asset = capture.get('assetId')
+        looks_imported = str(capture.get('captureId', '')).startswith('upload-') or any(
+            '/api/capture-imports/' in str(capture.get(key, '')) for key in ('detailUrl', 'sourcePcapUrl'))
+        if not asset and not looks_imported:
+            continue
+        if is_public:
+            raise CaptureImportError('Uploaded captures are private. Save this Case privately; sharing requires a separate reviewed asset release.')
+        try:
+            if asset not in assets:
+                job = store.read(owner, asset)
+                directory = store.result_directory(owner, asset)
+                assets[asset] = (job, {m['id']: m for m in store.index(owner, asset)['messages']},
+                                 decode_revision(job, directory))
+            job, messages, revision = assets[asset]
+        except (FileNotFoundError, TypeError):
+            raise CaptureImportError('A capture asset is unavailable to this account.') from None
+        mids = capture.get('messageIds')
+        if not isinstance(mids, list) or len(mids) != 1 or not isinstance(mids[0], str) or mids[0] not in messages:
+            raise CaptureImportError('An imported message reference is invalid.')
+        if not capture_binding_matches(job, asset, messages[mids[0]], capture, revision):
+            raise CaptureImportError('An imported capture binding changed. Import its source again.')
+
+
+def capture_binding_matches(job, asset, message, capture, revision=None):
+    base = f'/api/capture-imports/{asset}'
+    expected = {'captureId': 'upload-' + asset, 'pcapSha256': job['sha256'],
+                'detailUrl': base + '/messages/' + message['id'], 'sourcePcapUrl': base + '/original',
+                'frames': message['frames'], 'decoderOccurrence': message['decoderOccurrence'],
+                'relayEvidence': message.get('relayEvidence'),
+                'nodeParticipants': message.get('nodeParticipants'), 'sipParticipants': message.get('sipParticipants'),
+                'radioBearer': message.get('radioBearer'),
+                'templateFieldIds': message.get('templateFieldIds'),
+                'templateMatches': message.get('templateMatches'),
+                'rotationSources': rotation_frame_sources(job, message['frames']),
+                **({'readingFieldIds': message['readingFieldIds']} if 'readingFieldIds' in message else {})}
+    return (job.get('retained') and all(capture.get(key) == value for key, value in expected.items())
+            and (revision is None or 'decodeRevision' not in capture or capture['decodeRevision'] == revision))
+
+
+def decode_revision(job, directory):
+    decoded_sha = job.get('decodedSha256') or _sha256(directory / 'index.json')
+    inputs = [decoded_sha, job.get('resultDirectory'), (job.get('nodeConfig') or {}).get('sha256')]
+    if template := job.get('fxt'):
+        inputs.append(template['sha256'])
+    if profile := job.get('analysisProfile'):
+        inputs.append(profile['sha256'])
+    return hashlib.sha256(json.dumps(inputs, separators=(',', ':')).encode()).hexdigest()
+
+
+def _creationflags():
+    return subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+
+
+def _profile_digest(profile):
+    if profile == RLS_PROFILE:
+        return _sha256(RLS_DISSECTOR)
+    if profile == RAW_NGAP_PROFILE:
+        return hashlib.sha256(RAW_NGAP_PREFERENCE.encode('utf-8')).hexdigest()
+    return hashlib.sha256('\0'.join(DECODER_PROFILES[profile][1]).encode('utf-8')).hexdigest()
+
+
+def _sha256(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()

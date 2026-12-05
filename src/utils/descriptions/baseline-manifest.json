@@ -1,0 +1,361 @@
+{
+  "version": 2,
+  "baseline": "outputs/real-flow-descriptions-20261111/mixed-description-study.tsx",
+  "sourceBackup": "outputs/description-baseline-restoration-20261115/before",
+  "hashing": "SHA256 of raw file bytes; earlier normalized-text hashes retained separately.",
+  "artifacts": [
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/mixed-description-plan.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/mixed-description-plan.ts",
+      "originalRawBytesSha256": "949553a2b0db788aae9551822f0dd36b8196d19d23aff65eda06f88e4d82a61e",
+      "maintained": "src/utils/descriptions/mixed-description-plan.ts",
+      "maintainedRawBytesSha256": "8296bc59d4c30b5111150f328474f42db4028d5d4578f23a5eb93ea1e67ea5a4",
+      "earlierNormalizedTextSha256": "949553a2b0db788aae9551822f0dd36b8196d19d23aff65eda06f88e4d82a61e"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-binding.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-binding.ts",
+      "originalRawBytesSha256": "70de49b5434944a67a100e7c0d699fa8b5d2e4e8fbc37f66a1b2564935154e8d",
+      "maintained": "src/utils/descriptions/description-binding.ts",
+      "maintainedRawBytesSha256": "233c6c4516770f6e3a47ee2c5a22cca3a4b623385a6d21dd36c400e76eb5c2a2",
+      "earlierNormalizedTextSha256": "70de49b5434944a67a100e7c0d699fa8b5d2e4e8fbc37f66a1b2564935154e8d"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-relations-plan.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-relations-plan.ts",
+      "originalRawBytesSha256": "25eaf74af930ad23757e08def303fa2817fdd4e14f3a05a6ba624a61bb95591e",
+      "maintained": "src/utils/descriptions/description-relations-plan.ts",
+      "maintainedRawBytesSha256": "4bf06c802f4d3bccd44f2d27656abf3cab6887053566ab228adf561fbf54acf7",
+      "earlierNormalizedTextSha256": "25eaf74af930ad23757e08def303fa2817fdd4e14f3a05a6ba624a61bb95591e"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/composition-layout.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/composition-layout.ts",
+      "originalRawBytesSha256": "f9b5c47b2697e9322778bf6a4496c2327b26a1f1936bf729fc37f152f0e52d68",
+      "maintained": "src/utils/descriptions/composition-layout.ts",
+      "maintainedRawBytesSha256": "d6ad0aa54ef196e73a369e80ce66e41cd0e37b97d625ad0f7c8beb0eb7d5cbc1",
+      "earlierNormalizedTextSha256": "f9b5c47b2697e9322778bf6a4496c2327b26a1f1936bf729fc37f152f0e52d68"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-procedure-reference.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-procedure-reference.ts",
+      "originalRawBytesSha256": "4f3896883ab82a763b83d07aa4289a820d257ad8d32938ed7c1ce18226deb259",
+      "maintained": "src/utils/descriptions/description-procedure-reference.ts",
+      "maintainedRawBytesSha256": "cc11d129cefee400e33dfa154e8cedc4e0266f98490183ab478875349abe8fc9",
+      "earlierNormalizedTextSha256": "4f3896883ab82a763b83d07aa4289a820d257ad8d32938ed7c1ce18226deb259"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-node-reading-plan.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-node-reading-plan.ts",
+      "originalRawBytesSha256": "4437d2834fcdb5c99cce3cbcd15693f3bc01f0968bd61cb845ce7743660acf67",
+      "maintained": "src/utils/descriptions/description-node-reading-plan.ts",
+      "maintainedRawBytesSha256": "7307e6ce9c400dc7d95407e1cddb837845e047e178e9d8305fa74bb7d5ce53ed",
+      "earlierNormalizedTextSha256": "4437d2834fcdb5c99cce3cbcd15693f3bc01f0968bd61cb845ce7743660acf67"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-gap-mark.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-gap-mark.ts",
+      "originalRawBytesSha256": "b7ae53cdb5112f17ad47d4853ab9c427fd938507c25ba36a0cd6b8ba9a733e1b",
+      "maintained": "src/utils/descriptions/description-gap-mark.ts",
+      "maintainedRawBytesSha256": "eccdaf58202b33e4a51037f9754999cae54f6b271dbdb9173a2dea0d666e3321",
+      "earlierNormalizedTextSha256": "b7ae53cdb5112f17ad47d4853ab9c427fd938507c25ba36a0cd6b8ba9a733e1b"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-callout-layout.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-callout-layout.ts",
+      "originalRawBytesSha256": "e519c97d9d65c82e9c1153049472f92d1bf5c20c73f7fb9e8371a4403233fe98",
+      "maintained": "src/utils/descriptions/description-callout-layout.ts",
+      "maintainedRawBytesSha256": "84508565ae99859f20d375f734af7f21d5a740fe636728c43f9afb33bf78bd82",
+      "earlierNormalizedTextSha256": "acf1c2b29f4135f1ecfb0d9c3ada88b76da48ab032071da47f3ae376ceb8a45c"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-callout-routing.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-callout-routing.ts",
+      "originalRawBytesSha256": "44b22e1e27ee51c686ebf0e9ff26b1ff2875d3f24c41cc8a72df93ba2cfe8716",
+      "maintained": "src/utils/descriptions/description-callout-routing.ts",
+      "maintainedRawBytesSha256": "007e3f5c33726f29b997e9eb31a486f5b3533200e028b33eac62078d095b9718",
+      "earlierNormalizedTextSha256": "44b22e1e27ee51c686ebf0e9ff26b1ff2875d3f24c41cc8a72df93ba2cfe8716"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-margin.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-margin.ts",
+      "originalRawBytesSha256": "2aa61703076148b4abd26967e13f91ef277a66a5b648732f1d0b4ccbba60358f",
+      "maintained": "src/utils/descriptions/description-margin.ts",
+      "maintainedRawBytesSha256": "f8fb29f6fe22ce09943256441ba93dba81891c166cfb7a6607ebe8187f1bc906",
+      "earlierNormalizedTextSha256": "2aa61703076148b4abd26967e13f91ef277a66a5b648732f1d0b4ccbba60358f"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-frame-edge.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-frame-edge.ts",
+      "originalRawBytesSha256": "c59c3da8182713d0aed42a9118e0a3ebc7817a2493e023ef9ad054d2e846ba73",
+      "maintained": "src/utils/descriptions/description-frame-edge.ts",
+      "maintainedRawBytesSha256": "7443c4cd538f4789eebdbc09fefa7ac47af4eb74164b3e4758e87efae7441ece",
+      "earlierNormalizedTextSha256": "c59c3da8182713d0aed42a9118e0a3ebc7817a2493e023ef9ad054d2e846ba73"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-callout-quality.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-callout-quality.ts",
+      "originalRawBytesSha256": "0b9e9563911e5aa969598deddd987be5016719c56d9c6cb8319231c4cfa82361",
+      "maintained": "src/utils/descriptions/description-callout-quality.ts",
+      "maintainedRawBytesSha256": "84f5cc0ca0eba3bf8ac5a9b210e0e29ae604909f7d3ed1af25694df432a7c153",
+      "earlierNormalizedTextSha256": "0b9e9563911e5aa969598deddd987be5016719c56d9c6cb8319231c4cfa82361"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-entry-order.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-entry-order.ts",
+      "originalRawBytesSha256": "dba796c6abe67bdb3f7863e5085c7a8f4025b86434285acdcd951640a4061b46",
+      "maintained": "src/utils/descriptions/description-entry-order.ts",
+      "maintainedRawBytesSha256": "2e4ce83c789301488fad906f4340421069339b5d08f7158378256e101ead9877",
+      "earlierNormalizedTextSha256": "dba796c6abe67bdb3f7863e5085c7a8f4025b86434285acdcd951640a4061b46"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/real-flow-descriptions-20261111/description-viewport.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-viewport.ts",
+      "originalRawBytesSha256": "6dabf3e00ba343ceb856db77cd9618b88110b4d72bab57bef1f9502008d5d758",
+      "maintained": "src/utils/descriptions/description-viewport.ts",
+      "maintainedRawBytesSha256": "ef3b78e97a96cb451b95dc2ef367751a6e73b0ea488b6eb908832d7ea9783034",
+      "earlierNormalizedTextSha256": "6dabf3e00ba343ceb856db77cd9618b88110b4d72bab57bef1f9502008d5d758"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/visio-style-copy-20261110/page31-plan.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/visio-style-copy-20261110/page31-plan.ts",
+      "originalRawBytesSha256": "0998d16b289dd3dd86f11e603ba701f64d892c8b6673510df47ddee2200d3f96",
+      "maintained": "src/utils/descriptions/page31-plan.ts",
+      "maintainedRawBytesSha256": "71559a3c640d5bcf575fb5248b595b788a3257de0dc68d56a9b7781ccb0f23c0",
+      "earlierNormalizedTextSha256": "556e79829ab1c6833f9b2cd1c1bc98c070765797beb5cf5ca5b9fd5533a775e8"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/visio-style-copy-20261110/page31-layout.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/visio-style-copy-20261110/page31-layout.ts",
+      "originalRawBytesSha256": "cc7baa52ad8228a33a1d01e3309c5ec9dcd54060b9e3753c83e149656e606975",
+      "maintained": "src/utils/descriptions/page31-layout.ts",
+      "maintainedRawBytesSha256": "0938faad4e30c3d71ae2d91a0a3c68fde4ca8eb96ddb8f02afb6ddedbb9c71ea",
+      "earlierNormalizedTextSha256": "8991b9e45b55fcf30a05f05dc68eb592fd7967604fa230cd2803da215cd1729e"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/visio-style-copy-20261110/page31-note-text.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/visio-style-copy-20261110/page31-note-text.ts",
+      "originalRawBytesSha256": "2a605e6f030440d320675d91cc4c3dfeb947624ab5db4213df980512d7c4feb4",
+      "maintained": "src/utils/descriptions/page31-note-text.ts",
+      "maintainedRawBytesSha256": "b848f09e72307e7b2dce7fc9bd36c64d625d2a2129fc4469c179d1d8f8d624f7",
+      "earlierNormalizedTextSha256": "2a605e6f030440d320675d91cc4c3dfeb947624ab5db4213df980512d7c4feb4"
+    },
+    {
+      "kind": "algorithm",
+      "study": "outputs/visio-style-copy-20261110/node-note-candidates.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/visio-style-copy-20261110/node-note-candidates.ts",
+      "originalRawBytesSha256": "f5d1fca48d5f52f3a941a95dea1000132aef2ddff10380161399f2897237d5b0",
+      "maintained": "src/utils/descriptions/node-note-candidates.ts",
+      "maintainedRawBytesSha256": "dabe4720f4a6d07ac0b636a16ec38a44185fa52755515dfdd5a1efd24f83f0c4",
+      "earlierNormalizedTextSha256": "f5d1fca48d5f52f3a941a95dea1000132aef2ddff10380161399f2897237d5b0"
+    },
+    {
+      "kind": "renderer",
+      "study": "outputs/real-flow-descriptions-20261111/description-range-layer.tsx",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-range-layer.tsx",
+      "originalRawBytesSha256": "c1e6c6dcaa950b5015f51ebc775787df191bb1fd7c3622e21531a185d013b52d",
+      "maintained": "src/components/descriptions/DescriptionRangeLayer.tsx",
+      "maintainedRawBytesSha256": "52b9603fd2e0bed50296958ee5b296bf3b0d928f31371ec7000407e9cc9f50f3"
+    },
+    {
+      "kind": "renderer",
+      "study": "outputs/real-flow-descriptions-20261111/description-callouts.tsx",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-callouts.tsx",
+      "originalRawBytesSha256": "b2d2f3f7cfe5b05e57e0aa6e1c0af7579793e543840faa262039b23ea66cfe15",
+      "maintained": "src/components/descriptions/DescriptionCallouts.tsx",
+      "maintainedRawBytesSha256": "b23151c56ba789ef15faf551aa8e744e9c44fc65be57d5e190bebe4ad28bad74"
+    },
+    {
+      "kind": "renderer",
+      "study": "outputs/real-flow-descriptions-20261111/description-gap-entries.tsx",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-gap-entries.tsx",
+      "originalRawBytesSha256": "5f609e15345c4eb91321691bc5fc91168265a61755513cb12beb15172bc40415",
+      "maintained": "src/components/descriptions/DescriptionGapEntries.tsx",
+      "maintainedRawBytesSha256": "40ffde4cc95bca5e4c8c0c901dea29382979bce8bfce4a5c6733ce415c2879db"
+    },
+    {
+      "kind": "renderer",
+      "study": "outputs/real-flow-descriptions-20261111/description-procedure-references.tsx",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-procedure-references.tsx",
+      "originalRawBytesSha256": "9dfc50261d789e1f73586d8bffe24fd530906be64bc72149d9320fc6fa03fab3",
+      "maintained": "src/components/descriptions/DescriptionProcedureReferences.tsx",
+      "maintainedRawBytesSha256": "05b2fbff3c329b39119aee666714216486db577d8f63e7b1faf1e36de44b4d59"
+    },
+    {
+      "kind": "renderer",
+      "study": "outputs/real-flow-descriptions-20261111/description-association.tsx",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-association.tsx",
+      "originalRawBytesSha256": "44459d5ceabf320390db6ecfe7344769fbacaa88e724acffdedc3c131bde2950",
+      "maintained": "src/components/descriptions/DescriptionAssociation.tsx",
+      "maintainedRawBytesSha256": "5f616bd8569329fdd56fe63fcb522c3818610613bba6b64987d652e26cf23309"
+    },
+    {
+      "kind": "style",
+      "study": "outputs/real-flow-descriptions-20261111/description-relations-study.css",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-relations-study.css",
+      "originalRawBytesSha256": "d78f112ee0e7ad3c8d611f6f96472a63e2be843cd0068de2577af8278033e8ac",
+      "maintained": "src/components/descriptions/baseline.css",
+      "maintainedRawBytesSha256": "30632689cd3fd582d77f49f5a24439adcef6d41cbb9e31cea4bd4abb94d81246"
+    },
+    {
+      "kind": "style",
+      "study": "outputs/real-flow-descriptions-20261111/mixed-node-reading.css",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/mixed-node-reading.css",
+      "originalRawBytesSha256": "43d479138ccb1a3a4e1be356c030a72c995849397c96002cd50313c1de72ec0b",
+      "maintained": "src/components/descriptions/baseline.css",
+      "maintainedRawBytesSha256": "30632689cd3fd582d77f49f5a24439adcef6d41cbb9e31cea4bd4abb94d81246"
+    },
+    {
+      "kind": "style",
+      "study": "outputs/real-flow-descriptions-20261111/mixed-gap-reading.css",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/mixed-gap-reading.css",
+      "originalRawBytesSha256": "6ccaf2e594cffc48d365b9af15a01b864791f982687424a5c497573c343b0038",
+      "maintained": "src/components/descriptions/baseline.css",
+      "maintainedRawBytesSha256": "30632689cd3fd582d77f49f5a24439adcef6d41cbb9e31cea4bd4abb94d81246"
+    },
+    {
+      "kind": "style",
+      "study": "outputs/real-flow-descriptions-20261111/description-procedure-references.css",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-procedure-references.css",
+      "originalRawBytesSha256": "29e1b7ee57f2e508ecac129cb3f978ecf50b45056ff1b585d3e2122549406b3f",
+      "maintained": "src/components/descriptions/baseline.css",
+      "maintainedRawBytesSha256": "30632689cd3fd582d77f49f5a24439adcef6d41cbb9e31cea4bd4abb94d81246"
+    },
+    {
+      "kind": "style",
+      "study": "outputs/real-flow-descriptions-20261111/mixed-procedure-reference.css",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/mixed-procedure-reference.css",
+      "originalRawBytesSha256": "9a4313b1b99e8ce2be1b530774db8192c8f6ba80d0a2023b3f0088cbe6b7a4b3",
+      "maintained": "src/components/descriptions/baseline.css",
+      "maintainedRawBytesSha256": "30632689cd3fd582d77f49f5a24439adcef6d41cbb9e31cea4bd4abb94d81246"
+    },
+    {
+      "kind": "style",
+      "study": "outputs/real-flow-descriptions-20261111/mixed-description-focus.css",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/mixed-description-focus.css",
+      "originalRawBytesSha256": "1ad7f051a05d653f5eb77a78c5fae635e615a8f7ba5893ca3ff427c7303d77c7",
+      "maintained": "src/components/descriptions/baseline.css",
+      "maintainedRawBytesSha256": "30632689cd3fd582d77f49f5a24439adcef6d41cbb9e31cea4bd4abb94d81246"
+    },
+    {
+      "kind": "measurement",
+      "study": "outputs/real-flow-descriptions-20261111/description-callout-scene.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/real-flow-descriptions-20261111/description-callout-scene.ts",
+      "originalRawBytesSha256": "253167c3cb199593cfd32ef535aa5c0dfaab247164b6a37019427fcb272b66c0",
+      "maintained": "src/utils/descriptions/measured-scene.ts",
+      "maintainedRawBytesSha256": "50f6f8f42d9ef4a2695d6cae3d4a2d622a3d629f43e8b3249dd3388ade684274"
+    },
+    {
+      "kind": "measurement",
+      "study": "outputs/visio-style-copy-20261110/geometry.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/visio-style-copy-20261110/geometry.ts",
+      "originalRawBytesSha256": "f0efe52d4907c61f3d7f609735956d8edab2c9be7b9f5911632eab250ec6e79f",
+      "maintained": "src/utils/descriptions/measured-scene.ts",
+      "maintainedRawBytesSha256": "50f6f8f42d9ef4a2695d6cae3d4a2d622a3d629f43e8b3249dd3388ade684274"
+    },
+    {
+      "kind": "measurement",
+      "study": "outputs/visio-style-copy-20261110/page31-scene.ts",
+      "originalBackup": "outputs/description-baseline-restoration-20261115/before/outputs/visio-style-copy-20261110/page31-scene.ts",
+      "originalRawBytesSha256": "4aabed2e70649f7838ce6011783287fc0135c21b969dd256d9f06c35b05f014b",
+      "maintained": "src/utils/descriptions/measured-scene.ts",
+      "maintainedRawBytesSha256": "50f6f8f42d9ef4a2695d6cae3d4a2d622a3d629f43e8b3249dd3388ade684274"
+    }
+  ],
+  "sharedAndAdapters": [
+    {
+      "path": "src/utils/descriptionRangePalette.ts",
+      "rawBytesSha256": "26c2bc7cfa2234514b3c3929200fd2a235d24ad55cf643f25f382045524ba63c"
+    },
+    {
+      "path": "src/utils/descriptionRangeGeometry.ts",
+      "rawBytesSha256": "cb1a39c8c296e4acd96866b706263fa767ae76ff1bea72d23b1b20403cba578a"
+    },
+    {
+      "path": "src/utils/descriptionEntryTopics.ts",
+      "rawBytesSha256": "c90f2c6c43c9ae8617e1441922515eb69c8306a24b34875e5eb7a486f9ef2d88"
+    },
+    {
+      "path": "src/utils/descriptions/scene.ts",
+      "rawBytesSha256": "010dfab42d48e0f86f617cac868ac6c3308344cdc26a89340bd082b665aaaf99"
+    },
+    {
+      "path": "src/utils/descriptions/native-scene.ts",
+      "rawBytesSha256": "b3c55e28c0e8436338cd216d2928e974d7e957a1f906f4a2611f3473fa5568f0"
+    },
+    {
+      "path": "src/utils/descriptionPresentation.ts",
+      "rawBytesSha256": "ee196bc050522cfc8420b50d31ba7fb1e84fb685a846159f96bc31bb1a158c30"
+    },
+    {
+      "path": "src/components/DescriptionLayer.tsx",
+      "rawBytesSha256": "33678ce0c2450820f5449cdaed62e3197aaffa8dcc8eba2a77e53894ab3a74d5"
+    },
+    {
+      "path": "src/components/PreviewMode.tsx",
+      "rawBytesSha256": "8a1044d674497eeb233110b868c50c6a099b5382194594b2a30448115859a2fa"
+    },
+    {
+      "path": "src/components/description-layer.css",
+      "rawBytesSha256": "1653cee1afc7efea1de68263b280607e6d2ee38151ee358e74c081548c39e88e"
+    },
+    {
+      "path": "src/components/FlowDescription.tsx",
+      "rawBytesSha256": "3a14470ce35c72cb626d73461b67a9ca785cd57ac516199626b5ca9910d97345"
+    },
+    {
+      "path": "src/utils/flowContent.ts",
+      "rawBytesSha256": "492eaac7f4b94be16899386ec2e30e7a8eb24ccb61b4ebd7dfe0aef920a6c0f2"
+    },
+    {
+      "path": "src/types/ie.ts",
+      "rawBytesSha256": "f2c0909766156c809f7d9a86c62abf43f9c0a0d7e774441559ecd6d878cb02d5"
+    }
+  ],
+  "adaptations": [
+    "Import paths and native type bridge replace study-only dependencies; no fixture is bundled by src.",
+    "Study entry points re-export maintained algorithms/renderers; historical page31 defaults stay in its wrapper.",
+    "Reader IDs and optional callbacks map shared renderers to canonical authored identities and shared-topic choices.",
+    "Native range paper uses the existing behind-lifeline portal and transparent original message backplates.",
+    "Final range extent precedes title fitting, avoiding premature omission by the interim frame.",
+    "Canonical authored ranges reuse the original member-midpoint extent independently of title capacity; historical source artwork keeps its original content/header extent.",
+    "Valid caption-constrained ranges retain the original named interactive rail and paper; hidden captions reserve no title or leader.",
+    "Authored captions may use measured top-boundary horizontal pockets before the old downward fallback; clear original positions and historical artwork modes retain priority.",
+    "After existing interior placements fail, authored narrow scopes may use a clear adjacent right-flank caption with a thin boundary connection; label/leader reservations and horizontal scrolling stay aligned.",
+    "Canonical between entries can retain an optional participant and the original node-callout fallback.",
+    "Native measurement merges real mounted DOM ink/hits with full unmounted layout; frame scheduling and shared subpixel normalization avoid synchronous Build feedback.",
+    "Per-instance bounded composition memory, stable exact source bindings, disjoint parts and projection feedback remain transient.",
+    "The established independent reader coexists with native message details on desktop; the existing narrow return behavior is retained."
+  ],
+  "knownDifferences": [
+    "Canonical exact ranges now use member-midpoint extents: the historical synthetic purple extent matches, while canonical blue starts 24px below the historical source-artwork extent; source artwork mode itself is unchanged. See the scope-stability follow-up, not complete pixel-parity acceptance.",
+    "Ordinary Build derives 12 active lanes from the source messages; the study explicitly declares 20. Native signaling is not expanded to mimic its title pockets.",
+    "Dense native views can hide a range caption while retaining its named rail, or omit point entries under the existing clearances; full prose remains in the index and actual omissions retain placement status.",
+    "Region/state family was unfinished historically and has not been claimed restored.",
+    "Memory-only GUI harnesses do not establish actual server save/reopen, publication or signaling reproduction."
+  ],
+  "receipt": "outputs/description-baseline-restoration-20261115/REVIEW.md",
+  "followupReceipts": [
+    "outputs/description-capacity-root-20261115/REVIEW.md",
+    "outputs/description-scope-stability-20261115/REVIEW.md",
+    "outputs/description-range-title-20261115/REVIEW.md",
+    "outputs/preview-marker-isolation-20261115/REVIEW.md"
+  ]
+}
