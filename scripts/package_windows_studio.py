@@ -136,7 +136,27 @@ def hash_file(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def copy_studio_application(frontend, out, distribution, reviews=(), *, catalog=ROOT / 'messages.jsonl'):
+PROCEDURE_CATALOGS = {
+    '5gc_procedures.json': None,
+    'lt_topologies_complete.json': 'services',
+    'sut_topologies.json': 'topologies',
+}
+
+
+def procedure_catalogs(directory):
+    files = []
+    for name, key in PROCEDURE_CATALOGS.items():
+        path = directory / name
+        content = json.loads(path.read_bytes())
+        entries = content.get(key) if key and isinstance(content, dict) else content
+        if not isinstance(entries, list) or not entries or not all(isinstance(row, dict) for row in entries):
+            raise ValueError(f'{path} must contain a nonempty list of catalog entries')
+        files.append(path)
+    return files
+
+
+def copy_studio_application(frontend, out, distribution, reviews=(), *,
+                            catalog=ROOT / 'messages.jsonl', procedure_data=()):
     modules = source_modules()
     backend = modules[ROOT / 'utils/capture_description_focus.py']
     if 'CAPTURE_DESCRIPTION_VERIFIED_ONLY' not in backend or 'harness.restore_notes' not in backend:
@@ -149,6 +169,8 @@ def copy_studio_application(frontend, out, distribution, reviews=(), *, catalog=
     copy(ROOT / 'ueransim_rls.lua', out / 'app' / 'ueransim_rls.lua')
     if catalog is not None:
         copy(catalog, out / 'app' / 'messages.jsonl')
+    for source in procedure_data:
+        copy(source, out / 'app' / 'specs' / 'procedures' / source.name)
     for review in reviews:
         copy(review, out / 'app' / review.relative_to(ROOT))
     for row in distribution['publicFiles']:
@@ -205,6 +227,8 @@ def main():
     catalog = parser.add_mutually_exclusive_group()
     catalog.add_argument('--message-catalog', type=Path, help='Use an explicitly selected message library')
     catalog.add_argument('--omit-message-catalog', action='store_true', help='Build without a bundled message library')
+    parser.add_argument('--procedure-data', type=Path,
+                        help='Directory with the selected Procedure registry and both Topology catalogs')
     parser.add_argument('--project-license', type=Path, help='Copy the project license separately from runtime licenses')
     parser.add_argument('--makensis', type=lambda value: Path(value).resolve(),
                         help='Build the graphical installer with this NSIS compiler')
@@ -235,6 +259,12 @@ def main():
     message_catalog = None if args.omit_message_catalog else args.message_catalog or ROOT / 'messages.jsonl'
     if message_catalog is not None and not message_catalog.is_file():
         parser.error('Specify the message library with --message-catalog or pass --omit-message-catalog')
+    procedure_data = []
+    if args.procedure_data:
+        try:
+            procedure_data = procedure_catalogs(args.procedure_data)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     if not (args.packages / 'pcapng' / '__init__.py').is_file():
         parser.error('Install the pinned python-pcapng wheel into the packages directory')
     distribution = audit(args.frontend)
@@ -258,7 +288,8 @@ def main():
     decoder_version = subprocess.check_output([str(args.decoder / 'tshark.exe'), '--version'],
                                               text=True, encoding='utf-8', errors='replace').splitlines()[0]
     studio = out / 'studio' if args.electron_zip else out
-    copy_studio_application(args.frontend, studio, distribution, reviews, catalog=message_catalog)
+    copy_studio_application(args.frontend, studio, distribution, reviews,
+                            catalog=message_catalog, procedure_data=procedure_data)
 
     runtime = studio / 'python'
     for name in ('python.exe', 'python3.dll', 'python312.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt'):

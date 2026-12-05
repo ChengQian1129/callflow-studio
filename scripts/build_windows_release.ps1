@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory)][string]$ElectronZip,
     [Parameter(Mandatory)][string]$Makensis,
     [Parameter(Mandatory)][string]$Version,
+    [string]$ProcedureData,
+    [string]$MessageCatalog,
     [switch]$PortableZip
 )
 
@@ -24,6 +26,8 @@ $pythonRoot = (Resolve-Path -LiteralPath $PythonHome).ProviderPath
 $decoderRoot = (Resolve-Path -LiteralPath $Decoder).ProviderPath
 $electronArchive = (Resolve-Path -LiteralPath $ElectronZip).ProviderPath
 $compiler = (Resolve-Path -LiteralPath $Makensis).ProviderPath
+if ($ProcedureData) { $procedurePath = (Resolve-Path -LiteralPath $ProcedureData).ProviderPath }
+if ($MessageCatalog) { $messagePath = (Resolve-Path -LiteralPath $MessageCatalog).ProviderPath }
 $python = Join-Path $pythonRoot 'python.exe'
 foreach ($file in $python, $electronArchive, $compiler, (Join-Path $decoderRoot 'tshark.exe')) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file is missing at $file." }
@@ -51,9 +55,12 @@ try {
     $packageArguments = @(
         '-B', 'scripts/package_windows_studio.py', '--frontend', $frontend, '--python-home', $pythonRoot,
         '--packages', $packages, '--install-report', $installReport, '--decoder', $decoderRoot,
-        '--electron-zip', $electronArchive, '--project-license', 'LICENSE', '--omit-message-catalog',
+        '--electron-zip', $electronArchive, '--project-license', 'LICENSE',
         '--out', $payload, '--makensis', $compiler, '--installer-version', $Version
     )
+    if ($procedurePath) { $packageArguments += @('--procedure-data', $procedurePath) }
+    if ($messagePath) { $packageArguments += @('--message-catalog', $messagePath) }
+    else { $packageArguments += '--omit-message-catalog' }
     if (!$PortableZip) { $packageArguments += '--installer-only' }
     Invoke-BuildStep $python $packageArguments
 } finally {

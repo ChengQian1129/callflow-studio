@@ -13,6 +13,11 @@ and produces the Windows setup executable and SHA-256 sidecar. Add
 & .\scripts\build_windows_release.ps1 -BuildDirectory 'C:/CallflowStudioBuild' -PythonHome $pythonHome -Decoder $decoder -ElectronZip $electronZip -Makensis $makensis -Version 0.1.0
 ```
 
+Use `-ProcedureData` with a directory containing the approved
+`5gc_procedures.json`, `lt_topologies_complete.json`, and `sut_topologies.json`.
+Use `-MessageCatalog` for a distributable message library in JSONL format.
+The installer manifest records the packaged files and their SHA-256 hashes.
+
 ### Build individual stages
 
 1. Install the frontend dependencies and build the frontend.
