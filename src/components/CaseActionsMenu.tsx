@@ -183,7 +183,7 @@ export default forwardRef<CaseActionsMenuHandle, CaseActionsMenuProps>(function 
 
           {onImportCapture && <button type="button" role="menuitem" tabIndex={-1} disabled={!isAuthenticated}
             title={commonDisabledReason || 'Create an editable draft from a PCAP or PCAPNG file'}
-            className="workspace-menu-item">
+            className="workspace-menu-item" onClick={() => openCaptureImport()}>
             <Upload className={menuIconClass(!isAuthenticated)} />Import PCAP
           </button>}
 
