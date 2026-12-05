@@ -13,4 +13,10 @@ The desktop application is intended to retain the browser workflow and improve r
 
 ## Project status
 
-This repository is being prepared for the first open-source release. Source, build instructions, and downloadable packages are pending. The initial release will include licensing information and a reproducible build from the published source.
+This repository is being prepared for its first public source release. Source, build instructions, and downloadable packages are pending. The initial release will include a reproducible build from the published source.
+
+## License
+
+Project-owned software published under the [PolyForm Noncommercial License 1.0.0](LICENSE) is available for the purposes listed in that license. Commercial use, including internal business use by for-profit organizations, requires separate written permission. Contact the project owner to request commercial licensing.
+
+Third-party components and materials are covered by their own terms.
