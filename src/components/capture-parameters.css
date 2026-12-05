@@ -16,16 +16,20 @@
 }
 
 /* Same hierarchy and quiet surfaces as the original Preview payload card. */
-.capture-parameters-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; min-height: 32px; }
-.capture-parameters-heading h3 { display: flex; align-items: center; gap: 8px; color: #475569; font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.capture-parameters-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; min-height: 32px; }
+.capture-parameters-heading h3 { display: flex; flex: 1 0 auto; max-width: 100%; align-items: center; gap: 8px; color: #334155; font-size: 12px; font-weight: 600; letter-spacing: 0; }
 .capture-parameters-heading h3 svg { width: 14px; height: 14px; }
-.capture-parameters-heading .capture-decode-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: 0 0 auto; min-height: 28px; padding: 4px 6px; border-radius: 4px; color: #64748b; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.capture-parameters-heading .capture-decode-toggle { min-height: 28px; font-size: 11px; }
 .capture-decode-toggle svg { width: 13px; height: 13px; }
-.capture-parameters-heading .capture-decode-toggle:hover { background: #f1f5f9; color: #334155; }
-.capture-decode-toggle:focus-visible { outline: 2px solid #93b4df; outline-offset: 2px; }
+.capture-decode-toggle[aria-pressed="true"] { border-color: #bfdbfe; color: #1e40af; background: #eff6ff; }
 .capture-source-details { margin-top: 24px; border-top: 1px solid #f1f5f9; color: #64748b; font-size: 11px; }
 .capture-source-details > summary { padding: 12px 0; cursor: pointer; }
 .capture-source-content { padding-bottom: 8px; }
+.capture-recorded-source { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-top: 12px; padding-block: 8px; border-top: 1px solid #e2e8f0; color: #475569; font-size: 12px; }
+.capture-recorded-source-meta, .capture-recorded-source-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.capture-recorded-source-meta { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.capture-recorded-source-links:empty, .capture-recorded-source-meta:empty { display: none; }
+.capture-recorded-source-links a { border-radius: 3px; text-underline-offset: 3px; }
 .capture-ie-card > .ie-detail-view { border-top: 0; font-size: 12px; line-height: 1.625; }
 .capture-ie-card .ie-search-tools { display: flex; flex-wrap: nowrap; gap: 8px; }
 .capture-ie-card .ie-search-input { flex: 1 1 0; min-width: 60px; }

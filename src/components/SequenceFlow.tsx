@@ -1,3 +1,4 @@
+import { useActionMenu } from '../hooks/useActionMenu';
 import { memo, useState, useEffect, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { retainedVirtualizerOptions } from '../utils/retainedVirtualizer';
@@ -32,6 +33,51 @@ interface SequenceFlowProps {
     descriptionStepIds?: string[];
 }
 
+function StepActions({
+  selected, canMoveUp, canMoveDown, onMove, onDetach, onDuplicate, onDelete,
+}: {
+  selected: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMove: (offset: -1 | 1) => void;
+  onDetach?: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const { present, close, triggerProps, menuProps } = useActionMenu();
+  const select = (action: () => void) => {
+    close();
+    action();
+  };
+  return <div className={clsx('relative flex items-center transition-opacity',
+    selected || present ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100')}
+    onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+    <button {...triggerProps} type="button" data-step-actions aria-label="Step actions" title="Step actions"
+      className="rounded-md p-1 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-blue-600 aria-expanded:bg-blue-50 aria-expanded:text-blue-700">
+      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+    </button>
+    {present && <div {...menuProps} aria-label="Step actions" className="workspace-menu absolute right-0 top-full mt-1 w-48">
+      <button type="button" role="menuitem" tabIndex={-1} disabled={!canMoveUp}
+        className="workspace-menu-item" onClick={() => select(() => onMove(-1))}>
+        <ArrowUp size={16} aria-hidden="true" />Move Up
+      </button>
+      <button type="button" role="menuitem" tabIndex={-1} disabled={!canMoveDown}
+        className="workspace-menu-item" onClick={() => select(() => onMove(1))}>
+        <ArrowDown size={16} aria-hidden="true" />Move Down
+      </button>
+      {onDetach && <button type="button" role="menuitem" tabIndex={-1}
+        className="workspace-menu-item" onClick={() => select(onDetach)}>Detach from procedure</button>}
+      <div role="separator" className="workspace-menu-divider" />
+      <button type="button" role="menuitem" tabIndex={-1} className="workspace-menu-item" onClick={() => select(onDuplicate)}>
+        <Copy size={16} aria-hidden="true" />Duplicate
+      </button>
+      <button type="button" role="menuitem" tabIndex={-1} className="workspace-menu-item" data-destructive onClick={() => select(onDelete)}>
+        <Trash2 size={16} aria-hidden="true" />Delete Step
+      </button>
+    </div>}
+  </div>;
+}
+
 const SequenceFlow = memo(function SequenceFlow({
     steps,
     selectedStepId,
@@ -54,9 +100,7 @@ const SequenceFlow = memo(function SequenceFlow({
 }: SequenceFlowProps) {
 
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-    const [activeMenuStepId, setActiveMenuStepId] = useState<string | null>(null);
     const [activeMenuProcedureId, setActiveMenuProcedureId] = useState<string | null>(null);
-    const menuRef = useRef<HTMLDivElement>(null);
     const procedureMenuRef = useRef<HTMLDivElement>(null);
     const [collapsedByProcedure, setCollapsedByProcedure] = useState<Record<string, boolean>>({});
     const [renamingProcedureId, setRenamingProcedureId] = useState<string | null>(null);
@@ -129,11 +173,7 @@ const SequenceFlow = memo(function SequenceFlow({
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             const target = event.target as Node;
-            const clickedInStepMenu = Boolean(menuRef.current && menuRef.current.contains(target));
             const clickedInProcedureMenu = Boolean(procedureMenuRef.current && procedureMenuRef.current.contains(target));
-            if (!clickedInStepMenu) {
-                setActiveMenuStepId(null);
-            }
             if (!clickedInProcedureMenu) {
                 setActiveMenuProcedureId(null);
             }
@@ -338,8 +378,9 @@ const SequenceFlow = memo(function SequenceFlow({
                     return (
                         <div key={step.id} data-build-step-id={step.id}
                             data-index={virtualRow?.index}
+                            className="has-[[data-step-actions]+[role=menu]]:z-40"
                             ref={virtualRow ? virtualizer.measureElement : undefined}
-                            style={virtualRow ? { position: 'absolute', top: virtualRow.start - virtualizer.options.scrollMargin, left: 0, width: '100%', zIndex: activeMenuStepId === step.id || (isFirstInProcedure && activeMenuProcedureId === procedureInstanceId) ? 40 : undefined } : undefined}>
+                            style={virtualRow ? { position: 'absolute', top: virtualRow.start - virtualizer.options.scrollMargin, left: 0, width: '100%', zIndex: isFirstInProcedure && activeMenuProcedureId === procedureInstanceId ? 40 : undefined } : undefined}>
                             {isFirstInProcedure && procedureInstanceId && (
                                 <div
                                     className="relative pl-14 pt-3 pb-1"
@@ -643,90 +684,15 @@ const SequenceFlow = memo(function SequenceFlow({
                                     </div>
                                 </div>
 
-                                {/* Right Side Actions/Status */}
-                                <div className={clsx(
-                                    "relative flex items-center transition-opacity",
-                                    selectedStepId === step.id || activeMenuStepId === step.id ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                                )}>
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setActiveMenuStepId(activeMenuStepId === step.id ? null : step.id);
-                                        }}
-                                        className={clsx(
-                                            "p-1 rounded-md transition-colors",
-                                            activeMenuStepId === step.id ? "bg-blue-50 text-blue-600" : "hover:bg-slate-100 text-slate-400 hover:text-slate-600"
-                                        )}
-                                        aria-label="Step actions"
-                                    >
-                                        <MoreHorizontal className="w-4 h-4" />
-                                    </button>
-
-                                    {/* Dropdown Menu */}
-                                    {activeMenuStepId === step.id && (
-                                        <div 
-                                            ref={menuRef}
-                                            className="absolute right-0 top-8 w-48 bg-white rounded-lg shadow-xl border border-gray-200 py-1 z-50"
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
-                                            <button
-                                                onClick={() => {
-                                                    if (index > 0) onReorder(index, index - 1);
-                                                    setActiveMenuStepId(null);
-                                                }}
-                                                disabled={index === 0}
-                                                className="w-full px-4 py-2 text-left text-sm hover:bg-gray-50 flex items-center gap-2 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                                            >
-                                                <ArrowUp className="w-4 h-4" />
-                                                Move Up
-                                            </button>
-                                            <button
-                                                onClick={() => {
-                                                    if (index < steps.length - 1) onReorder(index, index + 1);
-                                                    setActiveMenuStepId(null);
-                                                }}
-                                                disabled={index === steps.length - 1}
-                                                className="w-full px-4 py-2 text-left text-sm hover:bg-gray-50 flex items-center gap-2 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                                            >
-                                                <ArrowDown className="w-4 h-4" />
-                                                Move Down
-                                            </button>
-                                            {step.procedureInstanceId && (
-                                                <button
-                                                    onClick={() => {
-                                                        onDetachProcedure(step.id);
-                                                        setActiveMenuStepId(null);
-                                                    }}
-                                                    className="w-full px-4 py-2 text-left text-sm hover:bg-gray-50 flex items-center gap-2 text-gray-700"
-                                                >
-                                                    Detach from procedure
-                                                </button>
-                                            )}
-                                            <div className="h-px bg-gray-100 my-1" />
-                                            <button
-                                                onClick={() => {
-                                                    onDuplicate(step.id);
-                                                    setActiveMenuStepId(null);
-                                                }}
-                                                className="w-full px-4 py-2 text-left text-sm hover:bg-gray-50 flex items-center gap-2 text-gray-700"
-                                            >
-                                                <Copy className="w-4 h-4" />
-                                                Duplicate
-                                            </button>
-                                            <div className="h-px bg-gray-100 my-1" />
-                                            <button
-                                                onClick={() => {
-                                                    onDelete(step.id);
-                                                    setActiveMenuStepId(null);
-                                                }}
-                                                className="w-full px-4 py-2 text-left text-sm hover:bg-red-50 flex items-center gap-2 text-red-600"
-                                            >
-                                                <Trash2 className="w-4 h-4" />
-                                                Delete Step
-                                            </button>
-                                        </div>
-                                    )}
-                                </div>
+                                <StepActions
+                                    selected={selectedStepId === step.id}
+                                    canMoveUp={index > 0}
+                                    canMoveDown={index < steps.length - 1}
+                                    onMove={offset => onReorder(index, index + offset)}
+                                    onDetach={step.procedureInstanceId ? () => onDetachProcedure(step.id) : undefined}
+                                    onDuplicate={() => onDuplicate(step.id)}
+                                    onDelete={() => onDelete(step.id)}
+                                />
                             </div>
                         </div>
                     </div>}

@@ -1,3 +1,4 @@
+import { useActionMenu } from '../hooks/useActionMenu';
 import { lazy, Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Copy, MoreHorizontal, Search, Trash2, X } from 'lucide-react';
 import type { TestStep, GenericStep, IENode } from '../types/ie';
@@ -348,38 +349,26 @@ export function DescriptionNavigation({ notes, selectedId, onSelect, label, acti
 export function DescriptionActions({ stepId, canMoveUp, canMoveDown, onMove, onDuplicate, onDelete }: {
   stepId: string; canMoveUp: boolean; canMoveDown: boolean; onMove?: (id: string, direction: -1 | 1) => void; onDuplicate?: (id: string) => void; onDelete?: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const menuId = useId();
-  useEffect(() => { setOpen(false); }, [stepId]);
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => menu.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus());
-    const dismiss = (event: PointerEvent) => { if (!container.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', dismiss);
-    return () => { cancelAnimationFrame(frame); document.removeEventListener('pointerdown', dismiss); };
-  }, [open]);
+  const { present, close, triggerProps, menuProps } = useActionMenu();
+  useEffect(() => { close(false); }, [stepId, close]);
   const actions = [
     ...(onMove ? [{ label: 'Move up', Icon: ArrowUp, disabled: !canMoveUp, run: () => onMove(stepId, -1) }, { label: 'Move down', Icon: ArrowDown, disabled: !canMoveDown, run: () => onMove(stepId, 1) }] : []),
     ...(onDuplicate ? [{ label: 'Duplicate', Icon: Copy, disabled: false, run: () => onDuplicate(stepId) }] : []),
     ...(onDelete ? [{ label: 'Delete note', Icon: Trash2, disabled: false, run: () => onDelete(stepId) }] : []),
   ];
   if (!actions.length) return null;
-  return <div ref={container} className="relative shrink-0" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} onKeyDown={event => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus(); }
-  }}>
-    <button ref={trigger} type="button" aria-label="Note actions" title="Note actions" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(value => !value)} onKeyDown={event => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); }
-    }} className="inline-flex h-8 w-8 items-center justify-center rounded text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></button>
-    {open && <div ref={menu} id={menuId} role="menu" aria-label="Note actions" className="absolute right-0 top-full z-40 mt-1 w-40 rounded-md border border-slate-200 bg-white p-1 shadow-lg" onKeyDown={event => {
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
-      const index = items.indexOf(document.activeElement as HTMLButtonElement);
-      items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length]?.focus();
-    }}>{actions.map(({ label, Icon, disabled, run }) => <button key={label} type="button" role="menuitem" disabled={disabled} onClick={() => { setOpen(false); trigger.current?.focus(); run(); }} className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 disabled:text-slate-300 ${label === 'Delete note' ? 'text-red-700 hover:bg-red-50' : 'text-slate-700 hover:bg-slate-50'}`}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}</button>)}</div>}
+  return <div className="relative shrink-0">
+    <button {...triggerProps} type="button" aria-label="Note actions" title="Note actions"
+      className="inline-flex h-8 w-8 items-center justify-center rounded text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+    </button>
+    {present && <div {...menuProps} aria-label="Note actions" className="workspace-menu absolute right-0 top-full mt-1 w-40">
+      {actions.map(({ label, Icon, disabled, run }) => <button key={label} type="button" role="menuitem" tabIndex={-1}
+        disabled={disabled} onClick={() => { close(); run(); }} className="workspace-menu-item"
+        data-destructive={label === 'Delete note' || undefined}>
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}
+      </button>)}
+    </div>}
   </div>;
 }
 

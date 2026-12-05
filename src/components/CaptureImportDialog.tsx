@@ -1,8 +1,7 @@
+import WorkspaceDialog from './WorkspaceDialog';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, Copy, Download, Loader2, Upload, X } from 'lucide-react';
 import { useAuth } from '../contexts/useAuth';
-import { useFocusTrap } from '../hooks/useFocusTrap';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import type { IENode } from '../types/ie';
 import {
   captureImportJson, CaptureImportConnectionError, CaptureImportRequestError, downloadCaptureAnalysis, forgetPendingCapture, newCaptureImportId,
@@ -81,7 +80,9 @@ async function readCaptureConfig(file: File, label: string) {
   }
 }
 
-export default function CaptureImportDialog({ onClose, onImport, source, savedCaseId }: {
+export default function CaptureImportDialog({ open = true, onExited, onClose, onImport, source, savedCaseId }: {
+  open?: boolean;
+  onExited?: () => void;
   onClose: () => void;
   onImport: (draft: CaptureImportDraft, describe?: boolean) => boolean | Promise<boolean>;
   source?: RetainedCaptureSelection;
@@ -211,12 +212,11 @@ export default function CaptureImportDialog({ onClose, onImport, source, savedCa
     setPage(0);
   };
   const requestClose = () => { if (!busy || !ready) onClose(); };
-  useBodyScrollLock(true);
-  const dialogRef = useFocusTrap<HTMLDivElement>(true, () => {
+  const handleEscape = () => {
     if (busy && ready) return;
     if (review) closePreview();
     else requestClose();
-  });
+  };
 
   const completeTask = (id: string) => {
     forgetPendingCapture(owner, id);
@@ -281,7 +281,8 @@ export default function CaptureImportDialog({ onClose, onImport, source, savedCa
   };
 
   useEffect(() => {
-    if (!token || session.current !== token) { onClose(); return; }
+    if (!token || session.current !== token) { onClose(); onExited?.(); return; }
+    if (!open) return;
     const controller = new AbortController();
     abort.current = controller;
     const signal = controller.signal;
@@ -314,7 +315,7 @@ export default function CaptureImportDialog({ onClose, onImport, source, savedCa
     };
     // Closing or changing accounts invalidates the in-flight requests.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, source, retry]);
+  }, [token, source, retry, open]);
 
   useEffect(() => {
     if (!source && taskId && session.current === token && readPendingCapture(owner)?.id === taskId) {
@@ -589,9 +590,8 @@ export default function CaptureImportDialog({ onClose, onImport, source, savedCa
   </button>;
   if (!token || session.current !== token) return null;
 
-  return <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/30 p-3 sm:p-6">
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="capture-import-title" tabIndex={-1}
-      className={`flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl ${review ? 'h-[92dvh] max-w-[86rem]' : 'max-w-4xl'}`}>
+  return <WorkspaceDialog open={open} onExited={onExited} labelledBy="capture-import-title" onEscape={handleEscape}
+    overlayClassName="z-[90]" className={`flex flex-col overflow-hidden ${review ? 'h-[92dvh] max-w-[86rem]' : 'max-w-4xl'}`}>
       <div className="flex shrink-0 items-center justify-between border-b border-gray-200 px-4 py-3">
         <h2 id="capture-import-title" className="text-sm font-semibold text-gray-900">{source ? 'Add from capture' : 'Import PCAP'}</h2>
         <button type="button" aria-label="Close capture import" title="Close" disabled={busy && ready} onClick={requestClose}
@@ -1006,6 +1006,5 @@ export default function CaptureImportDialog({ onClose, onImport, source, savedCa
             <Upload size={14} />{retryDecode ? 'Retry decoding' : 'Decode capture'}
           </button>}
       </div>
-    </div>
-  </div>;
+    </WorkspaceDialog>;
 }

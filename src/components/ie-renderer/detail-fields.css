@@ -42,8 +42,6 @@
 .ie-reading-view .ie-tree-toolbar { padding: 8px 0; border-color: #e8edf2; }
 .ie-reading-view .ie-search-tools { display: flex; flex-wrap: nowrap; gap: 8px; }
 .ie-reading-view .ie-search-input { flex: 1 1 0; min-width: 60px; }
-.ie-reading-view .ie-search-input input { height: 32px; padding-left: 28px; border-color: #e3e8ee; border-radius: 5px; background: #f8fafb; box-shadow: none; font-size: 12px; }
-.ie-reading-view .ie-search-input input:focus { background: #fff; border-color: #93b4df; }
 .ie-reading-view :is(.ie-search-navigation, .ie-expansion-controls) { gap: 0; border: 1px solid #cbd5e1; border-radius: 6px; }
 .ie-reading-view :is(.ie-search-navigation, .ie-expansion-controls) > button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #475569; }
 .ie-reading-view :is(.ie-search-navigation, .ie-expansion-controls) > button + button { border-left: 1px solid #e2e8f0; }

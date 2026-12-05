@@ -1,8 +1,8 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 
 /** Mount on first visit, then retain local state without rerendering hidden panels. */
-const RetainedMode = memo(function RetainedMode({ active, children, name, direction = 'row', style }: {
-  active: boolean; children: ReactNode; name: string; direction?: 'row' | 'column'; style?: CSSProperties;
+const RetainedMode = memo(function RetainedMode({ active, children, name, id, direction = 'row', style }: {
+  active: boolean; children: ReactNode; name: string; id?: string; direction?: 'row' | 'column'; style?: CSSProperties;
 }) {
   const lastContent = useRef<ReactNode>(null);
   const visited = useRef(false);
@@ -32,7 +32,7 @@ const RetainedMode = memo(function RetainedMode({ active, children, name, direct
     lastContent.current = children;
   }
   if (!visited.current) return null;
-  return <div data-workspace-mode={name} hidden={!active} style={active ? style : undefined}
+  return <div id={id} data-workspace-mode={name} hidden={!active} style={active ? style : undefined}
     onScrollCapture={event => {
       if (!active || restoring.current) return;
       const element = event.target;

@@ -529,12 +529,12 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
     <div>
           {capturedFields.length > 0 && <div className="capture-parameters-heading">
           <h3><FileText aria-hidden="true" />{showDecoder ? 'Full protocol decode' : showTemplateFields ? 'Template fields' : body.length ? 'Message body' : 'Message parameters'}</h3>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="capture-parameters-actions flex flex-wrap items-center gap-x-2 gap-y-1">
             {templateFields.length > 0 && !showDecoder && !revealField && <label className="flex items-center gap-1 text-xs text-slate-600">
               <input type="checkbox" checked={showTemplateFields} onChange={event => setTemplateOnly(event.target.checked)} />
               Template fields only
             </label>}
-            <button type="button" onClick={() => setShowDecoder(!showDecoder)} className="capture-decode-toggle" aria-pressed={showDecoder}>
+            <button type="button" onClick={() => setShowDecoder(!showDecoder)} className="workspace-button capture-decode-toggle" aria-pressed={showDecoder}>
               {showDecoder ? <ArrowLeft aria-hidden="true" /> : <Braces aria-hidden="true" />}
               <span>{showDecoder ? 'Return to message IEs' : 'View full decode'}</span>
             </button>
@@ -628,15 +628,19 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
             Response sender · {capture.sipParticipants.responseSender.label} · {capture.sipParticipants.responseSender.status}
           </div>}
         </div>}
-        {compactRecordedDetails ? <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 py-2 text-xs text-slate-500">
+        {compactRecordedDetails ? <div className="capture-recorded-source">
+          <div className="capture-recorded-source-meta">
           {typeof capture.relativeTime === 'number' && Number.isFinite(capture.relativeTime) && <span>+{Number(capture.relativeTime.toFixed(3))} s</span>}
           {isNativeRadio && nativeRadio && <span>UE log line {nativeRadio.ueLine} · eNB log line {nativeRadio.ranLine}</span>}
           {!!capture.frames.length && <span>{isLog ? 'Lines' : 'Frame'} {capture.frames.join(', ')}</span>}
           {!isSeparateSourceEvidence && !isLog && !isMac && !isLteMac && <span>{capturedRoute}</span>}
+          </div>
+          <div className="capture-recorded-source-links">
           {isRedactedReceipt ? <span>Original PCAP unavailable</span> : !isAppserverReceipt && !isNativeRadio && (!isUserPlane || !!capture.sourcePcapUrl) && <a className="inline-flex items-center gap-1 text-blue-700 hover:underline" target={sharedPcapUrl ? "_blank" : undefined} rel={sharedPcapUrl ? "noopener" : undefined} href={isLteMac ? '/api/lab/runs/' + encodeURIComponent(capture.captureId) + '/lte-mac/source' : isLteRrc ? '/api/lab/runs/' + encodeURIComponent(capture.captureId) + '/lte-rrc/source' : f1Evidence ? '/api/lab/runs/' + encodeURIComponent(capture.captureId) + '/f1/source' : isLog || isMac ? '/api/lab/runs/' + encodeURIComponent(capture.captureId) + (isMac ? '/mac/source' : '/radio/source') : isUserPlane ? capture.sourcePcapUrl : capture.sourcePcapUrl || '/api/lab/captures/' + encodeURIComponent(capture.captureId) + '/source-pcap'}><Download className="h-3.5 w-3.5" />{isLog ? 'Original UE log' : isLteMac ? 'Original LTE MAC trace' : isMac ? 'Original MAC trace' : selectedPcap ? 'Selected PCAP' : rotationSources.length ? 'Joined capture' : 'Original PCAP'}</a>}
           {!isSeparateSourceEvidence && frameMapLink}
           {!isSeparateSourceEvidence && capture.completePcapUrl && <a className="text-blue-700 hover:underline" href={capture.completePcapUrl}>Complete PCAPNG</a>}
           {rotationLinks}
+          </div>
         </div> : <details className="capture-source-details">
           <summary>Capture source and key details</summary>
           <div className="capture-source-content">

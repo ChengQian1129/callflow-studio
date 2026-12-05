@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { retainedVirtualizerOptions } from '../utils/retainedVirtualizer';
 import { scrollBehaviorForMotion } from '../utils/motion';
 import clsx from 'clsx';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import {
   Activity,
   AlertTriangle,
@@ -14,11 +15,9 @@ import {
   GitBranch,
   Loader2,
   Paperclip,
-  Search,
   Sparkles,
   ChevronDown,
   ChevronUp,
-  X,
 } from 'lucide-react';
 import type {
   ApplySequenceOptions,
@@ -1043,24 +1042,8 @@ export default function AIPreviewPanel({
       >
         {viewStyle === 'list' && !emptyState && totalStepsInView > 0 && (
           <div className="sticky top-0 z-10 border-b border-gray-200 bg-white px-4 py-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <input
-                type="search"
-                value={messageSearch}
-                onChange={event => setMessageSearch(event.target.value)}
-                aria-label="Search signaling messages"
-                placeholder="Search message, protocol, endpoint"
-                className="h-9 w-full rounded-md border border-gray-200 bg-white pl-9 pr-9 text-sm text-gray-800 placeholder:text-gray-400 shadow-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
-              />
-              {messageSearch && <button
-                type="button"
-                onClick={() => setMessageSearch('')}
-                aria-label="Clear message search"
-                title="Clear search"
-                className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gray-500 hover:bg-gray-100 hover:text-gray-800"
-              ><X className="h-4 w-4" /></button>}
-            </div>
+            <WorkspaceSearch value={messageSearch} onValueChange={setMessageSearch} clearLabel="Clear message search"
+              aria-label="Search signaling messages" placeholder="Message, protocol or endpoint" />
             <div className="mt-1 text-[11px] text-gray-500" aria-live="polite">
               {filteredSlices.length} of {totalStepsInView} messages
             </div>

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { retainedVirtualizerOptions } from '../utils/retainedVirtualizer';
 import clsx from 'clsx';
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clipboard, Database, Filter, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clipboard, Database, Filter, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { useAuth } from '../contexts/useAuth';
 import { useConfirm } from '../contexts/useConfirm';
 import { loadMessageDetail, loadPendingMessageQueue, prefetchMessageDetails } from '../utils/dataLoader';
@@ -717,11 +718,8 @@ export default function TruthMode({ library, libraryLoading, libraryError, onRel
             {value === 'case' ? 'Current case' : 'All messages'}
           </button>)}
         </div>}
-        <div className="truth-search"><Search aria-hidden="true" size={15} />
-          <input ref={messageSearchRef} type="search" aria-label="Search messages" placeholder="Search messages…" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} />
-          {searchTerm && <button type="button" aria-label="Clear message search" title="Clear message search"
-            onClick={() => { setSearchTerm(''); messageSearchRef.current?.focus(); }}><X size={14} aria-hidden="true" /></button>}
-        </div>
+        <WorkspaceSearch ref={messageSearchRef} aria-label="Search messages" placeholder="Message name or identifier"
+          value={searchTerm} onValueChange={setSearchTerm} clearLabel="Clear message search" />
         <div className="truth-filter-row">
           <select aria-label="Filter by protocol" value={protocolFilter} onChange={event => setProtocolFilter(event.target.value)}>
             <option value="all">All protocols</option>

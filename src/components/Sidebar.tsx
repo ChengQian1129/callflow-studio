@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Search, MessageSquare, Layers3, Trash2, MoreHorizontal, Pencil, BookmarkPlus } from 'lucide-react';
+import { ChevronDown, MessageSquare, Layers3, Trash2, MoreHorizontal, Pencil, BookmarkPlus } from 'lucide-react';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import clsx from 'clsx';
 import { MessageStep } from '../types/ie';
 import { prefetchMessageDetails } from '../utils/dataLoader';
@@ -7,6 +8,9 @@ import type { ProcedureLibraryItem, ProcedureShelfItem } from '../types/procedur
 
 interface SidebarProps {
     library: MessageStep[];
+    libraryLoading?: boolean;
+    libraryError?: string | null;
+    onReloadLibrary?: () => void;
     onAddStep: (step: MessageStep) => void;
     procedures?: ProcedureShelfItem[];
     procedureLibraryOwned?: ProcedureLibraryItem[];
@@ -30,6 +34,9 @@ interface SidebarProps {
 
 const Sidebar = memo(function Sidebar({
     library,
+    libraryLoading,
+    libraryError,
+    onReloadLibrary,
     onAddStep,
     procedures = [],
     procedureLibraryOwned = [],
@@ -198,12 +205,13 @@ const Sidebar = memo(function Sidebar({
 
 
     return (
-        <div className={clsx("flex flex-col bg-gray-50/80 border-r border-gray-200 h-full text-[13px] font-sans", className ?? "w-72")}>
+        <div className={clsx("flex min-h-0 flex-col bg-gray-50/80 border-r border-gray-200 h-full text-[13px] font-sans", className ?? "w-72")}>
             <div className="px-4 py-4 border-b border-gray-100 bg-transparent">
                 <div className="mb-3 grid grid-cols-2 gap-2">
                     <button
                         type="button"
                         onClick={() => setTab('messages')}
+                        aria-pressed={tab === 'messages'}
                         className={clsx(
                             'flex items-center justify-center gap-2 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors',
                             tab === 'messages'
@@ -217,6 +225,7 @@ const Sidebar = memo(function Sidebar({
                     <button
                         type="button"
                         onClick={() => setTab('procedures')}
+                        aria-pressed={tab === 'procedures'}
                         className={clsx(
                             'flex items-center justify-center gap-2 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors',
                             tab === 'procedures'
@@ -228,37 +237,35 @@ const Sidebar = memo(function Sidebar({
                         Procedures
                     </button>
                 </div>
-                <div className="relative group">
-                    <div className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-accent transition-colors">
-                        <Search className="w-3.5 h-3.5" />
-                    </div>
-                    <input 
-                        type="text" 
-                        placeholder={tab === 'procedures' ? 'Search procedures...' : 'Search messages...'} 
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full bg-white border border-gray-200 text-gray-800 pl-8 pr-3 py-1.5 placeholder-gray-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 outline-none h-8 text-xs rounded-md transition-all shadow-sm"
-                    />
-                </div>
+                <WorkspaceSearch aria-label={tab === 'procedures' ? 'Search procedures' : 'Search messages'}
+                    placeholder={tab === 'procedures' ? 'Search procedures…' : 'Message name or protocol'}
+                    value={searchTerm} onValueChange={setSearchTerm} clearLabel="Clear library search" />
             </div>
             <div
                 ref={messagesScrollRef}
-                className="flex-1 overflow-y-auto custom-scrollbar pt-3 px-2 pb-10"
+                className="min-h-0 flex-1 overflow-y-auto custom-scrollbar pt-3 px-2 pb-10"
                 onScroll={(event) => {
                     const el = event.currentTarget;
                     setScrollTop(el.scrollTop);
                 }}
             >
                 {tab === 'messages' ? (
-                    groupedMessages.length === 0 ? (
-                        <div className="text-center text-gray-400 mt-10">No messages found</div>
+                    libraryLoading && !library.length ? (
+                        <p role="status" className="px-2 py-3 text-xs text-slate-600">Loading message library…</p>
+                    ) : libraryError && !library.length ? (
+                        <div role="alert" className="grid justify-items-start gap-2 px-2 py-3 text-xs text-slate-700">
+                            <p>Could not load the message library.</p>
+                            {onReloadLibrary && <button type="button" className="workspace-button" onClick={onReloadLibrary}>Retry</button>}
+                        </div>
+                    ) : groupedMessages.length === 0 ? (
+                        <p role="status" className="px-2 py-3 text-xs text-slate-600">{normalizedSearch ? 'No messages match this search.' : 'No messages available.'}</p>
                     ) : (
                         <div style={{ height: totalHeight, position: 'relative' }}>
                             <div style={{ transform: `translateY(${offsetTop}px)` }}>
                                 {visibleRows.map((row) => {
                                     if (row.kind === 'group') {
                                         return (
-                                            <div key={`group-${row.protoId}`} className="select-none font-medium mb-0.5" style={{ height: ROW_HEIGHT }}>
+                                            <div key={`group-${row.protoId}`} className="select-none font-medium" style={{ height: ROW_HEIGHT }}>
                                                 <button
                                                     type="button"
                                                     className="w-full h-8 flex items-center px-2 cursor-pointer transition-all duration-200 rounded-md text-gray-700 hover:bg-gray-100 hover:text-gray-900 text-left"
@@ -281,33 +288,14 @@ const Sidebar = memo(function Sidebar({
                                     }
 
                                     const msg = row.message;
-                                    const status = msg.docStatus;
-                                    const isStub = status === 'stub' || status === 'stub_invalid';
-                                    const badgeClass = isStub
-                                        ? 'text-orange-600 border-orange-200 bg-orange-50'
-                                        : 'text-green-600 border-green-200 bg-green-50';
                                     const validationErrors = msg.doc?.validation_errors;
-                                    const ieCountMandatory = msg.mandatoryIEs?.length || 0;
-                                    const ieCountOptional = msg.optionalIEs?.length || 0;
-                                    const totalIEs = ieCountMandatory + ieCountOptional;
-                                    const ieState =
-                                        msg.ieLoadState || (totalIEs > 0 ? 'ready' : 'unloaded');
-                                    const ieBadgeClass =
-                                        ieState === 'ready'
-                                            ? 'text-emerald-700 border-emerald-200 bg-emerald-50'
-                                            : ieState === 'loading'
-                                              ? 'text-blue-700 border-blue-200 bg-blue-50'
-                                              : ieState === 'error'
-                                                ? 'text-red-700 border-red-200 bg-red-50'
-                                                : 'text-gray-600 border-gray-200 bg-gray-50';
                                     const primaryRefText =
                                         msg.primary_ref && typeof msg.primary_ref === 'object'
                                             ? String((msg.primary_ref as { ref?: unknown }).ref || '').trim()
                                             : '';
-                                    const tooltipParts: string[] = [];
+                                    const tooltipParts = [msg.messageName];
                                     if (primaryRefText) tooltipParts.push(primaryRefText);
                                     if (Array.isArray(validationErrors) && validationErrors.length) tooltipParts.push(validationErrors.join('; '));
-                                    const tooltip = tooltipParts.length ? tooltipParts.join('\n') : undefined;
                                     return (
                                         <div
                                             key={`msg-${msg.id}`}
@@ -323,7 +311,7 @@ const Sidebar = memo(function Sidebar({
                                                 event.dataTransfer.setData('application/json', JSON.stringify(msg));
                                                 event.dataTransfer.effectAllowed = 'copy';
                                             }}
-                                            title={tooltip}
+                                            title={tooltipParts.join('\n')}
                                             role="button"
                                             tabIndex={0}
                                             onKeyDown={(event) => {
@@ -334,13 +322,9 @@ const Sidebar = memo(function Sidebar({
                                             }}
                                             aria-label={`Add ${msg.messageName}`}
                                         >
-                                            <MessageSquare className="w-3.5 h-3.5 mr-2 text-gray-400 group-hover:text-blue-500" />
-                                            <span className="truncate text-xs">{msg.messageName}</span>
-                                            {status && <span className={`ml-2 text-[10px] px-1.5 rounded border ${badgeClass}`}>{status}</span>}
-                                            <span className={clsx('ml-2 text-[10px] px-1.5 rounded border', ieBadgeClass)}>
-                                                IE {ieState === 'ready' ? `${ieCountMandatory}/${ieCountOptional}` : ieState}
-                                            </span>
-                                            <span className="ml-auto opacity-0 group-hover:opacity-100 text-[10px] text-blue-500 font-medium">
+                                            <MessageSquare className="w-3.5 h-3.5 mr-2 shrink-0 text-gray-400 group-hover:text-blue-500" aria-hidden="true" />
+                                            <span className="min-w-0 flex-1 truncate text-xs">{msg.messageName}</span>
+                                            <span aria-hidden="true" className="ml-2 shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 text-[10px] text-blue-700 font-medium">
                                                 + Add
                                             </span>
                                         </div>

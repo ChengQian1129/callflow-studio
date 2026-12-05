@@ -1,11 +1,10 @@
+import WorkspaceDialog from '../WorkspaceDialog';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../../contexts/useAuth';
 import { Trash2, Upload, Loader2, Sparkles } from 'lucide-react';
 import type { CaseRecord, CasesResponse } from '../../types/case';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useConfirm } from '../../contexts/useConfirm';
-import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface MyCasesModalProps {
   isOpen: boolean;
@@ -19,8 +18,6 @@ export default function MyCasesModal({ isOpen, onClose, onLoad }: MyCasesModalPr
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const { token } = useAuth();
-  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
-  useBodyScrollLock(isOpen);
   const { confirm } = useConfirm();
 
   const fetchCases = useCallback(async () => {
@@ -100,24 +97,10 @@ export default function MyCasesModal({ isOpen, onClose, onLoad }: MyCasesModalPr
     }
   };
 
-  if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 animate-modal-backdrop"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="my-cases-modal-title"
-        tabIndex={-1}
-        className="bg-white rounded-lg shadow-xl p-6 w-[600px] max-h-[80vh] flex flex-col animate-modal-content"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
+    <WorkspaceDialog open={isOpen} labelledBy="my-cases-modal-title" onEscape={onClose} onBackdropPress={onClose}
+      overlayClassName="z-50" className="flex max-w-[600px] flex-col overflow-hidden p-6">
         <div className="flex justify-between items-center mb-4">
             <h2 id="my-cases-modal-title" className="text-xl font-bold text-gray-800">My Cases</h2>
             <button onClick={onClose} className="text-gray-500 hover:text-gray-700" aria-label="Close">&times;</button>
@@ -134,7 +117,7 @@ export default function MyCasesModal({ isOpen, onClose, onLoad }: MyCasesModalPr
             <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto custom-scrollbar">
+          <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
             {ownedCases.length === 0 && publicCases.length === 0 ? (
               <p className="text-center text-gray-500 py-8">No cases found.</p>
             ) : (
@@ -215,7 +198,6 @@ export default function MyCasesModal({ isOpen, onClose, onLoad }: MyCasesModalPr
             )}
           </div>
         )}
-      </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

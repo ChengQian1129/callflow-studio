@@ -1,3 +1,5 @@
+import WorkspaceResizeHandle from './WorkspaceResizeHandle';
+import { useTransitionPresence } from '../hooks/useTransitionPresence';
 import { operationLabel, operationWaitSummary } from '../utils/operationPresentation';
 import './operation-preview.css';
 import { revealDescriptionAxis } from '../utils/descriptions/description-viewport';
@@ -14,7 +16,7 @@ import { messagePresentation, type MessagePresentation } from '../utils/messageP
 import { Fragment, lazy, memo, Suspense, useId, useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback, useImperativeHandle, type ReactNode } from 'react';
 import { TestStep, MessageStep } from '../types/ie';
 import clsx from 'clsx';
-import { Info, FileText, MessageSquare, CheckCircle2, ArrowLeft, ArrowRight, ZoomIn, ZoomOut, RotateCcw, GripVertical, X, Download, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, Clock3, SlidersHorizontal, Terminal, PanelRightOpen, PanelRightClose, Link2 } from 'lucide-react';
+import { Info, FileText, MessageSquare, CheckCircle2, ArrowLeft, ArrowRight, ZoomIn, ZoomOut, RotateCcw, X, Download, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, Clock3, SlidersHorizontal, Terminal, PanelRightOpen, PanelRightClose, Link2 } from 'lucide-react';
 import { orderNodesForSwimlane, parseNodeLabel, type NodeEdge } from '../utils/nodeLayout';
 import { createPreviewLayout, createPreviewTextMeasure, MESSAGE_NOTE_HEIGHT, previewRowAt, type PreviewLayoutInput } from '../utils/previewLayout';
 import PreviewScenarioMenu, { type PreviewDisplayOption } from './PreviewScenarioMenu';
@@ -50,10 +52,10 @@ function readPreferences() {
             // temporary 520px default used by the recovery pass, while still
             // respecting deliberate user resizing to other widths.
             width: typeof value.width === 'number' && Number.isFinite(value.width)
-                ? Math.max(320, Math.min(1400, value.width === 520 ? 480 : value.width)) : 480,
+                ? Math.max(320, Math.min(1400, value.width === 520 ? 480 : value.width)) : undefined,
             fullDecode: value.fullDecode === true,
         };
-    } catch { return { width: 480, fullDecode: false }; }
+    } catch { return { width: undefined, fullDecode: false }; }
 }
 const OperationDetail = lazy(() => import('./OperationDetail'));
 const PreviewAuthoredFields = lazy(() => import('./PreviewAuthoredFields'));
@@ -339,12 +341,14 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
             setNotesOpen(false);
         }
     }, [recordedScenarioId, setNotesOpen]);
-    const pdfPanelRef = useRef<HTMLDivElement>(null);
+    const { present: pdfPresent, ref: pdfPanelRef, state: pdfState } = useTransitionPresence(pdfPanel.isOpen);
     const pdfFrameRef = useRef<HTMLIFrameElement>(null);
     const pdfExpandButtonRef = useRef<HTMLButtonElement>(null);
     const specTriggerRef = useRef<HTMLElement | null>(null);
+    const specFocusFrame = useRef(0);
     const pdfCloseButtonRef = useRef<HTMLButtonElement>(null);
     const openSpec = useCallback((url: string) => {
+        cancelAnimationFrame(specFocusFrame.current);
         specTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const target = new URL(url, window.location.origin);
         if (target.origin === window.location.origin && target.pathname.startsWith(`${import.meta.env.BASE_URL}specs/`) && /\.pdf$/i.test(target.pathname)) {
@@ -357,10 +361,12 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
         setPdfExpanded(false);
         setPdfPanel(panel => ({ ...panel, isOpen: false }));
         const trigger = specTriggerRef.current;
-        requestAnimationFrame(() => {
+        cancelAnimationFrame(specFocusFrame.current);
+        specFocusFrame.current = requestAnimationFrame(() => {
             if (trigger?.isConnected) trigger.focus({ preventScroll: true });
         });
     }, []);
+    useEffect(() => () => cancelAnimationFrame(specFocusFrame.current), []);
 
     const previousSelectionRequest = useRef(initialSelectedStepId);
     useEffect(() => {
@@ -380,13 +386,6 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
     }, [pdfPanel.isOpen]);
 
     const [activeResizer, setActiveResizer] = useState<'description' | 'pdf' | null>(null);
-    const resizeSession = useRef<{
-        panel: 'description' | 'pdf';
-        pointerId: number;
-        handle: HTMLDivElement;
-        startX: number;
-        startWidth: number;
-    } | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
     const detailHeadingRef = useRef<HTMLHeadingElement>(null);
     const notesHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -396,7 +395,9 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
     const notesInSidePane = !draftPreview && !!recordedScenario;
     const dockedNotes = notesOpen && !notesInSidePane && !(previewWidth > 0 && previewWidth <= 800);
     const detailsVisible = !companionReaderOpen && ((notesOpen && !dockedNotes) || (requestedDetailsVisible && (draftPreview ? !!fieldReveal : sourceSteps.some(step => step.type !== 'generic' || !step.annotation) || !!selectedStepId)));
-
+    const detailPanelId = useId();
+    const pdfPanelId = useId();
+    const visibleDetailId = notesOpen && !dockedNotes ? descriptionReaderId : detailPanelId;
     useEffect(() => {
         const root = rootRef.current;
         if (!root) return;
@@ -415,11 +416,14 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
         ? Math.min(pdfPanelWidth, Math.max(MIN_PDF_PANEL_WIDTH, previewWidth - MIN_FLOW_VIEWPORT_WIDTH - PANEL_RESIZER_WIDTH))
         : 0;
     const minimumDetailsWidth = pdfPanel.isOpen ? MIN_DETAILS_PANEL_WIDTH : MIN_SOLO_DETAILS_PANEL_WIDTH;
+    const preferredDetailsWidth = rightPanelWidth ?? (previewWidth >= 1440 && !draftPreview
+        ? Math.min(640, Math.round(previewWidth / 3)) : 480);
+    const maximumDetailsWidth = previewWidth > 800
+        ? maxSidePanelWidth(previewWidth, pdfPanel.isOpen ? pdfWidthForSharedLayout : 0, pdfPanel.isOpen ? 2 : 1, minimumDetailsWidth)
+        : previewWidth * 0.8;
     const detailsPanelWidth = Math.min(
-        readingExpanded ? Math.min(860, previewWidth * 0.72) : rightPanelWidth,
-        pdfPanel.isOpen
-            ? maxSidePanelWidth(previewWidth, pdfWidthForSharedLayout, 2, MIN_DETAILS_PANEL_WIDTH)
-            : previewWidth * 0.8,
+        readingExpanded ? Math.min(860, previewWidth * 0.72) : preferredDetailsWidth,
+        maximumDetailsWidth,
     );
     const compactSpecificationLayout = pdfPanel.isOpen && shouldUseCompactSpecificationLayout(
         previewWidth,
@@ -430,6 +434,13 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
     const effectivePdfPanelWidth = compactSpecificationLayout
         ? Math.min(pdfPanelWidth, Math.max(MIN_PDF_PANEL_WIDTH, previewWidth - MIN_FLOW_VIEWPORT_WIDTH - PANEL_RESIZER_WIDTH))
         : Math.min(pdfPanelWidth, Math.max(MIN_PDF_PANEL_WIDTH, previewWidth - (detailsVisible ? detailsPanelWidth + PANEL_RESIZER_WIDTH * 2 : PANEL_RESIZER_WIDTH) - MIN_FLOW_VIEWPORT_WIDTH));
+    const lastPdfLayout = useRef({ width: effectivePdfPanelWidth, expanded: pdfExpanded });
+    useLayoutEffect(() => {
+        if (pdfPanel.isOpen) lastPdfLayout.current = { width: effectivePdfPanelWidth, expanded: pdfExpanded };
+    }, [pdfPanel.isOpen, effectivePdfPanelWidth, pdfExpanded]);
+    const displayedPdfLayout = pdfPanel.isOpen
+        ? { width: effectivePdfPanelWidth, expanded: pdfExpanded }
+        : lastPdfLayout.current;
 
     // Animate the change in panel geometry with transforms, leaving layout and
     // the iframe mounted at their final size. Dragging always remains immediate.
@@ -440,7 +451,10 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const nextRects = new Map<Element, DOMRect>();
         panels.forEach(panel => {
-            panel.getAnimations?.().forEach(animation => animation.cancel());
+            panel.getAnimations?.().forEach(animation => {
+                if (animation.id === 'preview-panel-layout') animation.cancel();
+            });
+            if (panel.dataset.state === 'closed') return;
             const next = panel.getBoundingClientRect();
             const previous = panelRects.current.get(panel);
             nextRects.set(panel, next);
@@ -451,13 +465,12 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
                 const sx = previous.width / next.width;
                 const sy = previous.height / next.height;
                 if (Math.abs(x) + Math.abs(y) + Math.abs(sx - 1) + Math.abs(sy - 1) < 0.01) return;
-                panel.animate([
+                if (panel === pdfPanelRef.current) return;
+                const animation = panel.animate([
                     { transform: `translate(${Math.max(-32, Math.min(32, x))}px, ${Math.max(-16, Math.min(16, y))}px)`, opacity: 0.88 },
                     { transform: 'none', opacity: 1 },
-                ], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-            } else {
-                panel.animate([{ opacity: 0, transform: 'translateX(12px)' }, { opacity: 1, transform: 'none' }],
-                    { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                ], { duration: 150, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                animation.id = 'preview-panel-layout';
             }
         });
         panelRects.current = nextRects;
@@ -519,73 +532,6 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
         media.addEventListener('change', update);
         return () => media.removeEventListener('change', update);
     }, []);
-
-    const startResizing = useCallback((event: React.PointerEvent<HTMLDivElement>, panel: 'description' | 'pdf') => {
-        if (event.button !== 0 || resizeSession.current) return;
-        event.preventDefault();
-        resizeSession.current = {
-            panel,
-            pointerId: event.pointerId,
-            handle: event.currentTarget,
-            startX: event.clientX,
-            startWidth: panel === 'pdf' ? effectivePdfPanelWidth : detailsPanelWidth,
-        };
-        if (panel === 'description') setReadingExpanded(false);
-        setActiveResizer(panel);
-        // Capture keeps the drag in this document when crossing the PDF iframe.
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-    }, [detailsPanelWidth, effectivePdfPanelWidth]);
-
-    const stopResizing = useCallback((pointerId?: number) => {
-        const session = resizeSession.current;
-        if (!session || (pointerId !== undefined && pointerId !== session.pointerId)) return;
-        resizeSession.current = null;
-        if (session.handle.hasPointerCapture?.(session.pointerId)) {
-            session.handle.releasePointerCapture(session.pointerId);
-        }
-        setActiveResizer(null);
-    }, []);
-
-    const resize = useCallback((event: PointerEvent) => {
-        const session = resizeSession.current;
-        if (session && event.pointerId === session.pointerId && rootRef.current) {
-            const rootRect = rootRef.current.getBoundingClientRect();
-            const newWidth = session.startWidth + session.startX - event.clientX;
-
-            if (session.panel === 'description') {
-                const pdfSpace = pdfPanel.isOpen ? effectivePdfPanelWidth : 0;
-                const maxWidth = maxSidePanelWidth(rootRect.width, pdfSpace, pdfPanel.isOpen ? 2 : 1, MIN_DETAILS_PANEL_WIDTH);
-                setRightPanelWidth(Math.max(MIN_DETAILS_PANEL_WIDTH, Math.min(maxWidth, newWidth)));
-            } else {
-                const detailsSpace = detailsVisible && !compactSpecificationLayout ? detailsPanelWidth : 0;
-                const minimumSiblingWidth = detailsSpace ? MIN_DETAILS_PANEL_WIDTH : 0;
-                const maxWidth = maxSidePanelWidth(rootRect.width, minimumSiblingWidth, detailsSpace ? 2 : 1, MIN_PDF_PANEL_WIDTH);
-                setPdfPanelWidth(Math.max(MIN_PDF_PANEL_WIDTH, Math.min(maxWidth, newWidth)));
-            }
-        }
-    }, [compactSpecificationLayout, detailsPanelWidth, detailsVisible, effectivePdfPanelWidth, pdfPanel.isOpen]);
-
-    useEffect(() => {
-        if (!activeResizer) return;
-        const previousCursor = document.body.style.cursor;
-        const previousUserSelect = document.body.style.userSelect;
-        const onPointerEnd = (event: PointerEvent) => stopResizing(event.pointerId);
-        const onBlur = () => stopResizing();
-        window.addEventListener('pointermove', resize);
-        window.addEventListener('pointerup', onPointerEnd);
-        window.addEventListener('pointercancel', onPointerEnd);
-        window.addEventListener('blur', onBlur);
-        document.body.style.cursor = 'col-resize';
-        document.body.style.userSelect = 'none';
-        return () => {
-            window.removeEventListener('pointermove', resize);
-            window.removeEventListener('pointerup', onPointerEnd);
-            window.removeEventListener('pointercancel', onPointerEnd);
-            window.removeEventListener('blur', onBlur);
-            document.body.style.cursor = previousCursor;
-            document.body.style.userSelect = previousUserSelect;
-        };
-    }, [activeResizer, resize, stopResizing]);
 
     // Derived dimensions based on zoom
     const TOP_PADDING = BASE_TOP_PADDING * zoom;
@@ -1734,7 +1680,7 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
     };
 
     return (
-        <div ref={rootRef} data-mobile-pane={mobilePane} data-recorded-comparison={recordedComparison ? 'true' : undefined} data-note-layout={notesInSidePane ? 'side' : undefined} data-preview-kind={draftPreview ? 'draft' : 'reading'} data-compact-draft={draftPreview && previewWidth > 0 && previewWidth <= 800 ? 'true' : undefined} data-pdf-layout={compactSpecificationLayout ? 'compact' : 'wide'} className="callflow-preview flex h-full min-w-0 w-full overflow-hidden bg-slate-50/50 font-sans text-slate-800">
+        <div ref={rootRef} data-mobile-pane={mobilePane} data-recorded-comparison={recordedComparison ? 'true' : undefined} data-note-layout={notesInSidePane ? 'side' : undefined} data-preview-kind={draftPreview ? 'draft' : 'reading'} data-compact-draft={draftPreview && previewWidth > 0 && previewWidth <= 800 ? 'true' : undefined} data-pdf-layout={compactSpecificationLayout ? 'compact' : 'wide'} className="callflow-preview relative flex h-full min-w-0 w-full overflow-hidden bg-slate-50/50 font-sans text-slate-800">
             {/* Left: Diagram Area */}
             <div ref={descriptionHostRef} data-preview-pane="flow" className="flex-1 flex flex-col relative overflow-hidden min-w-0">
                 {recordedComparison && recordedScenario && !recordedScenario.scene && <RecordedBranchSummary set={recordedScenario.set} active={recordedScenario.active} onChoose={chooseRecordedBranch}
@@ -1785,19 +1731,19 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
                         else setLocalOptions(value);
                     }} />
                     {/* Zoom Controls */}
-                    <div className="callflow-preview-tools flex flex-col gap-2 rounded-lg border border-slate-200 bg-white/90 p-1.5 shadow-sm backdrop-blur">
+                    <div className="callflow-preview-tools flex flex-col gap-1 rounded-md border border-slate-200 bg-white p-1 shadow-sm" role="group" aria-label="Flow tools">
                         <button ref={notesTriggerRef ?? localNotesTriggerRef} type="button" onClick={() => { onResumeMessageReading?.(); if (!restoreDescription()) openNotesIndex(); }} aria-label={returningToDescription ? 'Return to description' : 'Open flow notes'} aria-expanded={notesOpen && !contextualNote && !descriptionChoice} title={returningToDescription ? 'Return to description' : 'Flow notes'} className="inline-flex items-center p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors">
                             <FileText className="w-4 h-4" aria-hidden="true" />
                         </button>
                         <div className="h-px bg-slate-200 my-0.5" />
-                        <button onClick={handleZoomIn} className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors" title="Zoom In">
+                        <button type="button" onClick={handleZoomIn} className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors" aria-label="Zoom in" title="Zoom In">
                             <ZoomIn className="w-4 h-4" />
                         </button>
-                        <button onClick={handleZoomOut} className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors" title="Zoom Out">
+                        <button type="button" onClick={handleZoomOut} className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors" aria-label="Zoom out" title="Zoom Out">
                             <ZoomOut className="w-4 h-4" />
                         </button>
                         <div className="h-px bg-slate-200 my-0.5" />
-                        <button onClick={handleResetZoom} className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors" title="Reset Zoom">
+                        <button type="button" onClick={handleResetZoom} className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors" aria-label="Reset zoom" title="Reset Zoom">
                             <RotateCcw className="w-4 h-4" />
                         </button>
                         <div className="h-px bg-slate-200 my-0.5" />
@@ -2169,42 +2115,17 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
             </div>
 
             {detailsVisible && <>
-            {/* Resizer Handle (Left) */}
-            <div
-                className="callflow-preview-detail-resizer w-1 shrink-0 bg-slate-200 hover:bg-blue-400 cursor-col-resize z-40 flex items-center justify-center group relative select-none"
-                onPointerDown={(event) => startResizing(event, 'description')}
-                onLostPointerCapture={(event) => stopResizing(event.pointerId)}
-                style={{ touchAction: 'none' }}
-                role="separator"
-                aria-label="Resize step details"
-                aria-orientation="vertical"
-                aria-valuemin={minimumDetailsWidth}
-                aria-valuemax={Math.ceil(Math.max(detailsPanelWidth, rootRef.current ? maxSidePanelWidth(rootRef.current.clientWidth, pdfPanel.isOpen ? effectivePdfPanelWidth : 0, pdfPanel.isOpen ? 2 : 1, minimumDetailsWidth) : rightPanelWidth))}
-                aria-valuenow={Math.round(previewWidth ? detailsPanelWidth : rightPanelWidth)}
-                tabIndex={0}
-                onKeyDown={(event) => {
-                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                    event.preventDefault();
-                    setReadingExpanded(false);
-                    const rootWidth = rootRef.current?.clientWidth || 1280;
-                    const pdfSpace = pdfPanel.isOpen ? effectivePdfPanelWidth : 0;
-                    const maxWidth = maxSidePanelWidth(rootWidth, pdfSpace, pdfPanel.isOpen ? 2 : 1, minimumDetailsWidth);
-                    setRightPanelWidth(Math.max(minimumDetailsWidth, Math.min(maxWidth, (previewWidth ? detailsPanelWidth : rightPanelWidth) + (event.key === 'ArrowLeft' ? 32 : -32))));
-                }}
-            >
-                 {/* Hit area expansion */}
-                 <div className="absolute inset-y-0 -left-2 -right-2 z-50 cursor-col-resize" />
-
-                 {/* Handle Icon */}
-                 <div className="w-4 h-8 bg-white border border-slate-200 rounded-full shadow-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity absolute pointer-events-none">
-                     <GripVertical className="w-3 h-3 text-slate-400" />
-                 </div>
-            </div>
+            <WorkspaceResizeHandle className="callflow-preview-detail-resizer"
+                label="Resize step details" controls={visibleDetailId}
+                value={previewWidth ? detailsPanelWidth : preferredDetailsWidth}
+                min={minimumDetailsWidth} max={Math.max(minimumDetailsWidth, maximumDetailsWidth)} growsToward="left" keyboardStep={32}
+                onResize={width => { setReadingExpanded(false); setRightPanelWidth(width); }}
+                onReset={() => { setReadingExpanded(false); setRightPanelWidth(undefined); }}
+                onDraggingChange={dragging => setActiveResizer(dragging ? 'description' : null)} />
 
             {/* Right: Details Panel */}
             <div
-                id={notesOpen && !dockedNotes ? descriptionReaderId : undefined}
-                data-preview-pane="detail"
+                id={visibleDetailId} data-preview-pane="detail"
                 data-walkthrough-field={Boolean(walkthroughHighlightIds?.size && fieldReveal) || undefined}
                 onKeyDown={event => {
                     if (event.key !== 'Escape' || pdfPanel.isOpen) return;
@@ -2332,46 +2253,29 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
             </>}
 
             {/* PDF Panel Resizer and Panel */}
-            {pdfPanel.isOpen && (
+            {pdfPresent && (
                 <>
-                    {/* Resizer Handle (PDF) */}
-                    <div
-                        className="callflow-preview-pdf-resizer w-1 shrink-0 bg-slate-200 hover:bg-blue-400 cursor-col-resize z-40 flex items-center justify-center group relative select-none"
-                        style={{ touchAction: 'none', visibility: pdfExpanded ? 'hidden' : undefined }}
-                        onPointerDown={(event) => startResizing(event, 'pdf')}
-                        onLostPointerCapture={(event) => stopResizing(event.pointerId)}
-                        role="separator"
-                        aria-label="Resize specification PDF"
-                        aria-orientation="vertical"
-                        aria-valuemin={300}
-                        aria-valuemax={rootRef.current ? Math.floor(maxSidePanelWidth(rootRef.current.clientWidth, detailsVisible && !compactSpecificationLayout ? MIN_DETAILS_PANEL_WIDTH : 0, detailsVisible && !compactSpecificationLayout ? 2 : 1, MIN_PDF_PANEL_WIDTH)) : 1000}
-                        aria-valuenow={Math.round(effectivePdfPanelWidth)}
-                        tabIndex={0}
-                        onKeyDown={(event) => {
-                            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                            event.preventDefault();
-                            const rootWidth = rootRef.current?.clientWidth || 1280;
-                            const detailsSpace = detailsVisible && !compactSpecificationLayout;
-                            const maxWidth = maxSidePanelWidth(rootWidth, detailsSpace ? MIN_DETAILS_PANEL_WIDTH : 0, detailsSpace ? 2 : 1, MIN_PDF_PANEL_WIDTH);
-                            setPdfPanelWidth(Math.max(MIN_PDF_PANEL_WIDTH, Math.min(maxWidth, effectivePdfPanelWidth + (event.key === 'ArrowLeft' ? 32 : -32))));
-                        }}
-                    >
-                         <div className="absolute inset-y-0 -left-2 -right-2 z-50 cursor-col-resize" />
-                         <div className="w-4 h-8 bg-white border border-slate-200 rounded-full shadow-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity absolute pointer-events-none">
-                             <GripVertical className="w-3 h-3 text-slate-400" />
-                         </div>
-                    </div>
+                    {pdfPanel.isOpen && <WorkspaceResizeHandle className="callflow-preview-pdf-resizer"
+                        style={{ visibility: pdfExpanded ? 'hidden' : undefined }}
+                        label="Resize specification PDF" controls={pdfPanelId}
+                        value={effectivePdfPanelWidth} min={MIN_PDF_PANEL_WIDTH}
+                        max={maxSidePanelWidth(previewWidth || 1280, detailsVisible && !compactSpecificationLayout ? MIN_DETAILS_PANEL_WIDTH : 0,
+                            detailsVisible && !compactSpecificationLayout ? 2 : 1, MIN_PDF_PANEL_WIDTH)}
+                        growsToward="left" keyboardStep={32} onResize={setPdfPanelWidth} onReset={() => setPdfPanelWidth(500)}
+                        onDraggingChange={dragging => setActiveResizer(dragging ? 'pdf' : null)} />}
 
                     {/* PDF Panel */}
-                    {pdfExpanded && <div aria-hidden="true" className="shrink-0" style={{ width: effectivePdfPanelWidth }} />}
+                    {pdfPanel.isOpen && pdfExpanded && <div aria-hidden="true" className="shrink-0" style={{ width: effectivePdfPanelWidth }} />}
                     <div
                         ref={pdfPanelRef}
-                        data-preview-pane="pdf"
-                        data-expanded={pdfExpanded}
+                        id={pdfPanelId} data-preview-pane="pdf"
+                        data-expanded={displayedPdfLayout.expanded}
+                        data-state={pdfState}
+                        aria-hidden={!pdfPanel.isOpen || undefined}
                         role="region"
                         aria-label={pdfExpanded ? 'Specification PDF full screen' : 'Specification PDF reading area'}
                         className="callflow-preview-pdf flex min-w-0 flex-col bg-white border-l border-slate-200 z-30 shrink-0 relative"
-                        style={{ width: pdfExpanded ? undefined : effectivePdfPanelWidth }}
+                        style={{ width: displayedPdfLayout.expanded ? undefined : displayedPdfLayout.width }}
                     >
                         {/* PDF Header */}
                         <div className="preview-spec-header">

@@ -1,7 +1,7 @@
+import { useRef } from 'react';
+import WorkspaceDialog from './WorkspaceDialog';
 import clsx from 'clsx';
 import { AlertTriangle } from 'lucide-react';
-import { useFocusTrap } from '../hooks/useFocusTrap';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 export type ConfirmDialogTone = 'default' | 'danger';
 
@@ -21,11 +21,10 @@ interface ConfirmDialogProps {
 }
 
 export default function ConfirmDialog({ open, options, onConfirm, onCancel }: ConfirmDialogProps) {
-  const { title, description, confirmText = 'Continue', cancelText = 'Cancel', tone = 'default' } = options;
-  const dialogRef = useFocusTrap<HTMLDivElement>(open, onCancel);
-  useBodyScrollLock(open);
+  const visibleOptions = useRef(options);
+  if (open) visibleOptions.current = options;
+  const { title, description, confirmText = 'Continue', cancelText = 'Cancel', tone = 'default' } = visibleOptions.current;
 
-  if (!open) return null;
 
   const confirmButtonClass =
     tone === 'danger'
@@ -33,21 +32,9 @@ export default function ConfirmDialog({ open, options, onConfirm, onCancel }: Co
       : 'bg-blue-600 hover:bg-blue-700 focus-visible:ring-blue-500/40';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 animate-modal-backdrop"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-dialog-title"
-        aria-describedby={description ? 'confirm-dialog-description' : undefined}
-        tabIndex={-1}
-        className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl animate-modal-content"
-      >
+    <WorkspaceDialog open={open} overlayClassName="z-50" className="max-w-md p-5"
+      labelledBy="confirm-dialog-title" describedBy={description ? 'confirm-dialog-description' : undefined}
+      onEscape={onCancel} onBackdropPress={onCancel}>
         <div className="flex items-start gap-3">
           <div
             className={clsx(
@@ -88,7 +75,6 @@ export default function ConfirmDialog({ open, options, onConfirm, onCancel }: Co
             {confirmText}
           </button>
         </div>
-      </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

@@ -1,3 +1,5 @@
+import { useActionMenu } from '../hooks/useActionMenu';
+import WorkspaceResizeHandle from './WorkspaceResizeHandle';
 import { messageDetailRequestId } from '../utils/messageDetailIdentity';
 import {
   useState,
@@ -9,8 +11,6 @@ import {
   useCallback,
   lazy,
   Suspense,
-  type PointerEvent as ReactPointerEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useId,
 } from 'react';
@@ -670,6 +670,7 @@ export default function MainContent({
   const [recentSelections, setRecentSelections] = useState<PreviewSelection[]>([]);
   const { token, user, isAuthenticated } = useAuth();
   const caseActionsRef = useRef<CaseActionsMenuHandle>(null);
+  const [blankEditorOpen, setBlankEditorOpen] = useState(false);
   const { confirm } = useConfirm();
   const [snapshotNameDialogOpen, setSnapshotNameDialogOpen] = useState(false);
   const [snapshotNameDraft, setSnapshotNameDraft] = useState('');
@@ -681,9 +682,7 @@ export default function MainContent({
   const [propsVisible, setPropsVisible] = useState<boolean>(() => readStoredBool(BUILD_PROPS_VISIBLE_KEY, true));
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => readStoredNumber(BUILD_SIDEBAR_WIDTH_KEY, 288));
   const [propsWidth, setPropsWidth] = useState<number>(() => readStoredNumber(BUILD_PROPS_WIDTH_KEY, 450));
-  const [resizingPanel, setResizingPanel] = useState<null | 'sidebar' | 'props' | 'draft-editor'>(null);
-  const resizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null);
-  const resizePointerIdRef = useRef<number | null>(null);
+
   const buildWorkspaceRef = useRef<HTMLDivElement>(null);
   const [buildWorkspaceWidth, setBuildWorkspaceWidth] = useState(0);
   const [draftPreviewExpanded, setDraftPreviewExpanded] = useState(false);
@@ -695,11 +694,10 @@ export default function MainContent({
   const [isLibraryDrawerOpen, setLibraryDrawerOpen] = useState(false);
   const [isPropsDrawerOpen, setPropsDrawerOpen] = useState(false);
   const draftPreviewReturn = useRef<{ drawerOpen: boolean; focus: HTMLElement | null } | null>(null);
-  const [isLayoutMenuOpen, setLayoutMenuOpen] = useState(false);
-  const layoutMenuId = useId();
-  const layoutMenuRootRef = useRef<HTMLDivElement | null>(null);
-  const layoutMenuRef = useRef<HTMLDivElement | null>(null);
-  const layoutMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const { present: isLayoutMenuPresent, close: closeLayoutMenu, triggerProps: layoutTrigger, menuProps: layoutMenu } = useActionMenu();
+  const libraryPanelId = useId();
+  const propsPanelId = useId();
+  const editorPanelId = useId();
   const [adminSection, setAdminSection] = useState<'ai' | 'procedures' | 'settings'>(() => readStoredAdminSection('ai'));
   const isReadOnly = !token;
   const { edit: editSequence, editStep, editWalkthroughs, undo: undoFlow, redo: redoFlow, clear: clearFlowHistory,
@@ -1231,16 +1229,20 @@ export default function MainContent({
         ),
       );
       // Mark any sequence steps using this message as loading (avoid "empty IE" confusion).
-      setSequence((prev) =>
-        prev.map((step) => {
+      setSequence((prev) => {
+        let changed = false;
+        const next = prev.map<TestStep>((step) => {
           if (step.type !== 'message') return step;
           const msgStep = step as MessageStep;
           const stepMid = String(msgStep.messageId || msgStep.id || '').trim();
           if (!stepMid || stepMid !== mid) return msgStep;
           if (msgStep.ieLoadState === 'ready') return msgStep;
+          if (msgStep.ieLoadState === 'loading' && !msgStep.ieLoadError) return msgStep;
+          changed = true;
           return { ...msgStep, ieLoadState: 'loading', ieLoadError: undefined };
-        }),
-      );
+        });
+        return changed ? next : prev;
+      });
       try {
         const detail = await loadMessageDetail(mid);
         // Merge the full detail back into the library (for future inserts/search).
@@ -1339,6 +1341,8 @@ export default function MainContent({
     const selected = sequence.find((step) => step.id === selectedStepId) || null;
     if (!selected || selected.type !== 'message') return;
     const msgStep = selected as MessageStep;
+    // A successful detail response can legitimately omit optional documentation.
+    if (msgStep.ieLoadState === 'ready' || msgStep.ieLoadState === 'loading' || msgStep.ieLoadState === 'error') return;
     const mid = messageDetailRequestId(msgStep);
     if (!mid) return;
     const hasIEs = Boolean((msgStep.mandatoryIEs?.length || 0) + (msgStep.optionalIEs?.length || 0));
@@ -1347,13 +1351,13 @@ export default function MainContent({
     const looksLikeIndexPlaceholder = Boolean(summary && comment && comment === summary);
     const needsTruthMetadata = !comment || looksLikeIndexPlaceholder || !(msgStep.description || '').trim() || !(msgStep.steps || '').trim();
     if (hasIEs && !needsTruthMetadata) return;
-    if (msgStep.ieLoadState === 'loading' || msgStep.ieLoadState === 'error') return;
     void ensureMessageDetailLoaded(mid);
   }, [ensureMessageDetailLoaded, selectedStepId, sequence]);
 
   // When the selection drawer wants to show IE details, ensure the underlying message detail is loaded.
   useEffect(() => {
     if (!selectionMessageStep) return;
+    if (selectionMessageStep.ieLoadState === 'ready' || selectionMessageStep.ieLoadState === 'loading' || selectionMessageStep.ieLoadState === 'error') return;
     const src = selectionMessageStep.librarySource;
     if (src !== 'core' && src !== 'ai') return;
     const hasIEs = Boolean(
@@ -1365,7 +1369,6 @@ export default function MainContent({
     const needsTruthMetadata =
       !comment || looksLikeIndexPlaceholder || !(selectionMessageStep.description || '').trim() || !(selectionMessageStep.steps || '').trim();
     if (hasIEs && !needsTruthMetadata) return;
-    if (selectionMessageStep.ieLoadState === 'loading' || selectionMessageStep.ieLoadState === 'error') return;
     const mid = messageDetailRequestId(selectionMessageStep);
     if (!mid) return;
     void ensureMessageDetailLoaded(mid);
@@ -1878,123 +1881,6 @@ export default function MainContent({
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(ADMIN_SECTION_KEY, adminSection);
   }, [adminSection]);
-
-  useEffect(() => {
-    if (!resizingPanel) return;
-    if (typeof window === 'undefined') return;
-    const onMove = (event: PointerEvent) => {
-      const activePointerId = resizePointerIdRef.current;
-      if (activePointerId !== null && event.pointerId !== activePointerId) return;
-      const start = resizeStartRef.current;
-      if (!start) return;
-      const dx = event.clientX - start.startX;
-      if (resizingPanel === 'sidebar') {
-        const nextWidth = clampNumber(start.startWidth + dx, 220, 420);
-        setSidebarWidth(nextWidth);
-        return;
-      }
-      if (resizingPanel === 'draft-editor') {
-        setPropsWidth(clampNumber(start.startWidth + dx, 320, draftEditorMaxWidth));
-        return;
-      }
-      const nextWidth = clampNumber(start.startWidth - dx, 320, 720);
-      setPropsWidth(nextWidth);
-    };
-    const onUp = (event: PointerEvent) => {
-      const activePointerId = resizePointerIdRef.current;
-      if (activePointerId !== null && event.pointerId !== activePointerId) return;
-      resizeStartRef.current = null;
-      resizePointerIdRef.current = null;
-      setResizingPanel(null);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    return () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-  }, [resizingPanel, draftEditorMaxWidth]);
-
-  const startResize = (panel: 'sidebar' | 'props' | 'draft-editor') => (event: ReactPointerEvent) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const startWidth = panel === 'sidebar' ? sidebarWidth : panel === 'draft-editor' ? draftEditorWidth : propsWidth;
-    resizeStartRef.current = { startX: event.clientX, startWidth };
-    resizePointerIdRef.current = event.pointerId;
-    setResizingPanel(panel);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    try {
-      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleResizeKeyDown = (panel: 'sidebar' | 'props' | 'draft-editor') => (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
-    event.preventDefault();
-    const step = event.altKey ? 4 : event.shiftKey ? 48 : 16;
-    if (panel === 'draft-editor') {
-      if (event.key === 'Home') return setPropsWidth(320);
-      if (event.key === 'End') return setPropsWidth(draftEditorMaxWidth);
-      const delta = event.key === 'ArrowRight' ? step : -step;
-      setPropsWidth(clampNumber(draftEditorWidth + delta, 320, draftEditorMaxWidth));
-      return;
-    }
-    if (panel === 'sidebar') {
-      if (event.key === 'Home') return setSidebarWidth(220);
-      if (event.key === 'End') return setSidebarWidth(420);
-      const delta = event.key === 'ArrowRight' ? step : -step;
-      setSidebarWidth((w) => clampNumber(w + delta, 220, 420));
-      return;
-    }
-    if (event.key === 'Home') return setPropsWidth(320);
-    if (event.key === 'End') return setPropsWidth(720);
-    const delta = event.key === 'ArrowLeft' ? step : -step;
-    setPropsWidth((w) => clampNumber(w + delta, 320, 720));
-  };
-
-  useEffect(() => {
-    if (!isLayoutMenuOpen) return;
-    const handler = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (layoutMenuRootRef.current && layoutMenuRootRef.current.contains(target)) return;
-      setLayoutMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [isLayoutMenuOpen]);
-
-  useEffect(() => {
-    if (!isLayoutMenuOpen) return;
-    if (typeof window === 'undefined') return;
-    const raf = window.requestAnimationFrame(() => {
-      const firstItem = layoutMenuRef.current?.querySelector<HTMLButtonElement>(
-        'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="menuitemcheckbox"]:not([disabled])',
-      );
-      firstItem?.focus?.();
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [isLayoutMenuOpen]);
-
-  const focusLayoutMenuItem = (direction: 1 | -1) => {
-    const items = Array.from(
-      layoutMenuRef.current?.querySelectorAll<HTMLButtonElement>(
-        'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="menuitemcheckbox"]:not([disabled])',
-      ) ?? [],
-    );
-    if (!items.length) return;
-    const active = document.activeElement as HTMLElement | null;
-    const currentIndex = items.findIndex((item) => item === active);
-    const nextIndex = currentIndex === -1 ? 0 : (currentIndex + direction + items.length) % items.length;
-    items[nextIndex]?.focus?.();
-  };
 
   const resetBuildLayout = () => {
     setBuildFocusMode('split');
@@ -4037,16 +3923,19 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
       </Suspense>
     );
 
-  const showBuildSidebar = viewMode === 'build' && isDesktopViewport && buildFocusMode === 'split' && sidebarVisible;
+  const studioStarting = sequence.length === 0 && studioDraftState === 'empty' && !blankEditorOpen
+    && !isPresentationDemo && Boolean(onSaveCase && onLoadCase && onImportCapture);
+  const showBuildSidebar = viewMode === 'build' && !studioStarting && isDesktopViewport && buildFocusMode === 'split' && sidebarVisible;
   const showBuildProps =
     viewMode === 'build' &&
+    !studioStarting &&
     isDesktopViewport &&
     (buildFocusMode === 'props' || ((buildFocusMode === 'split' || buildFocusMode === 'preview') && propsVisible && (Boolean(selectedStep) || Boolean(flowNotesScope))));
   const showBuildFlow =
     viewMode === 'build' &&
-    !(isMobileViewport && buildFocusMode === 'preview') &&
-    (buildFocusMode !== 'props' || !isDesktopViewport);
-  const showBuildDraftPreview = viewMode === 'build' && buildFocusMode === 'preview';
+    (studioStarting || (!(isMobileViewport && buildFocusMode === 'preview') &&
+      (buildFocusMode !== 'props' || !isDesktopViewport)));
+  const showBuildDraftPreview = viewMode === 'build' && !studioStarting && buildFocusMode === 'preview';
   const draftEditorVisible = showBuildDraftPreview && showBuildProps;
   const draftNoteOwnerId = isFlowNote(highlightedNote)
     ? highlightedNote.procedureInstanceId ?? null
@@ -4066,10 +3955,13 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
     {viewMode === 'admin' && <AdminView token={token} user={user} adminSection={adminSection} setAdminSection={setAdminSection} />}
     <div hidden={viewMode === 'ai' || viewMode === 'procedure' || viewMode === 'admin'} className={clsx('h-full bg-background overflow-hidden', ['build', 'preview', 'truth'].includes(viewMode) ? 'flex flex-1 min-w-0' : 'hidden')}>
       {showBuildSidebar && (
-        <div className="shrink-0" style={{ width: sidebarWidth }}>
+        <div id={libraryPanelId} className="shrink-0" style={{ width: sidebarWidth }}>
           <Sidebar
             className="w-full border-r-0"
             library={library}
+            libraryLoading={libraryLoading}
+            libraryError={libraryError}
+            onReloadLibrary={handleReloadLibrary}
             onAddStep={handleAddStep}
             procedures={shelfItems}
             procedureLibraryOwned={procedureLibraryOwned}
@@ -4091,29 +3983,16 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
           />
         </div>
       )}
-      {viewMode === 'build' && isDesktopViewport && buildFocusMode === 'split' && sidebarVisible && (
-        <div
-          className="group relative w-3 cursor-col-resize z-20 select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 focus-visible:ring-inset"
-          role="separator"
-          aria-label="Resize library panel"
-          aria-orientation="vertical"
-          aria-valuenow={Math.round(sidebarWidth)}
-          aria-valuemin={220}
-          aria-valuemax={420}
-          tabIndex={0}
-          title="Drag or use arrow keys to resize"
-          onPointerDown={startResize('sidebar')}
-          onKeyDown={handleResizeKeyDown('sidebar')}
-        >
-          <div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-slate-200 transition-all duration-150 group-hover:w-1.5 group-hover:bg-blue-400" />
-        </div>
+      {showBuildSidebar && (
+        <WorkspaceResizeHandle label="Resize library panel" controls={libraryPanelId}
+          value={sidebarWidth} min={220} max={420} growsToward="right" onResize={setSidebarWidth} />
       )}
 
       <div className="flex-1 flex flex-col min-w-0 bg-gray-50/30">
         {replaceUndoBanner}
 
         <div ref={buildWorkspaceRef} className="flex-1 flex min-w-0 overflow-hidden">
-          <RetainedMode name="build" active={viewMode === 'build' && !(isMobileViewport && showBuildDraftPreview) && !expandedDraftPreview} direction={showBuildDraftPreview ? 'column' : 'row'}
+          <RetainedMode id={editorPanelId} name="build" active={viewMode === 'build' && !(isMobileViewport && showBuildDraftPreview) && !expandedDraftPreview} direction={showBuildDraftPreview ? 'column' : 'row'}
             style={showBuildDraftPreview && isDesktopViewport ? { flex: `0 0 ${draftEditorWidth}px` } : undefined}>
             <>
               {showBuildFlow && (
@@ -4124,8 +4003,8 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                     showBuildProps && isDesktopViewport && !draftEditorVisible ? 'border-r border-gray-200' : '',
                   )}
                 >
-                  <div className="studio-build-toolbar flex flex-col items-stretch px-4 py-3 border-b border-gray-200 bg-white shrink-0 gap-2 sm:px-6 sm:py-4 sm:gap-3">
-                    <div className="flex-1 min-w-0">
+                  <div className="studio-build-toolbar flex flex-col items-stretch px-4 py-3 border-b border-gray-200 bg-white shrink-0 gap-2 sm:px-6 sm:py-4 sm:gap-3" data-studio-start={studioStarting || undefined}>
+                    <div className="studio-build-metadata flex-1 min-w-0">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <input
                           type="text"
@@ -4164,11 +4043,8 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                             onRebindSource={walkthroughSource && token && setWalkthroughSource ? rebindWalkthroughSource : undefined} />
                         </div>
                       </details>}
-                      {!showBuildDraftPreview && <p className="mt-1 text-xs text-gray-500">
-                        Edit this flow; changes appear in Preview.
-                      </p>}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1 shrink-0 sm:gap-2">
+                    <div className="studio-build-actions flex flex-wrap items-center gap-1 shrink-0 sm:gap-2">
                       <button type="button" aria-label="Open case notes" title="Flow notes" aria-expanded={flowNotesScope?.kind === 'case'} onClick={() => flowNotesScope?.kind === 'case' ? closeBuildNotes() : openBuildNotes({ kind: 'case' })} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 aria-expanded:bg-blue-50 aria-expanded:text-blue-700 sm:h-9 sm:w-9"><FileText className="h-4 w-4" aria-hidden="true" /></button>
                       <div className="flex items-center gap-0.5" role="group" aria-label="Flow edit history">
                         <button type="button" onClick={undoFlow} disabled={!canUndo}
@@ -4217,75 +4093,46 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                         </>
                       )}
 
+                      {isDesktopViewport && !studioStarting && (
+                        <button
+                          type="button"
+                          className="workspace-button"
+                          aria-pressed={showBuildDraftPreview}
+                          onClick={showBuildDraftPreview ? returnFromDraftPreview : openDraftPreview}
+                        >
+                          <Monitor className="h-4 w-4" aria-hidden="true" />
+                          Draft preview
+                        </button>
+                      )}
                       {isDesktopViewport && (
-                        <div ref={layoutMenuRootRef} className="relative">
-                          <button
-                            ref={layoutMenuTriggerRef}
-                            type="button"
-                            onClick={() => setLayoutMenuOpen((prev) => !prev)}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Escape') {
-                                if (isLayoutMenuOpen) {
-                                  event.preventDefault();
-                                  setLayoutMenuOpen(false);
-                                }
-                                return;
-                              }
-                              if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                setLayoutMenuOpen(true);
-                              }
-                            }}
+                        <div className="relative">
+                          <button {...layoutTrigger} type="button"
                             className="inline-flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 focus-visible:ring-offset-1"
-                            aria-haspopup="menu"
-                            aria-expanded={isLayoutMenuOpen}
-                            aria-controls={isLayoutMenuOpen ? layoutMenuId : undefined}
                             aria-label={`Layout options (current: ${buildFocusMode === 'split' ? 'Split' : buildFocusMode === 'flow' ? 'Flow' : buildFocusMode === 'preview' ? 'Draft preview' : 'Props'})`}
                             title={`Layout options (${buildFocusMode === 'split' ? 'Split' : buildFocusMode === 'flow' ? 'Flow' : buildFocusMode === 'preview' ? 'Draft preview' : 'Props'})`}
                           >
-                            {showBuildDraftPreview ? <Monitor className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
-                            <span className="hidden xl:inline">{showBuildDraftPreview ? 'Draft preview' : 'Layout'}</span>
+                            <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                            <span className="hidden xl:inline">Layout</span>
                             <ChevronDown className="h-4 w-4 text-gray-400" />
                           </button>
 
-                          {isLayoutMenuOpen && (
+                          {isLayoutMenuPresent && (
                             <div
-                              ref={layoutMenuRef}
-                              id={layoutMenuId}
-                              role="menu"
-                              aria-orientation="vertical"
-                              className="absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border border-gray-200 bg-white p-1 shadow-xl"
-                              onKeyDown={(event) => {
-                                if (event.key === 'Escape') {
-                                  event.preventDefault();
-                                  setLayoutMenuOpen(false);
-                                  layoutMenuTriggerRef.current?.focus?.();
-                                  return;
-                                }
-                                if (event.key === 'ArrowDown') {
-                                  event.preventDefault();
-                                  focusLayoutMenuItem(1);
-                                  return;
-                                }
-                                if (event.key === 'ArrowUp') {
-                                  event.preventDefault();
-                                  focusLayoutMenuItem(-1);
-                                  return;
-                                }
-                              }}
+                              {...layoutMenu}
+                              aria-label="Layout options"
+                              className="workspace-menu absolute right-0 top-full mt-2 w-64"
                             >
                               <div className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
                                 Focus mode
                               </div>
                               <button
                                 type="button"
-                                role="menuitemradio"
+                                role="menuitemradio" tabIndex={-1}
                                 aria-checked={buildFocusMode === 'split'}
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/20 focus-visible:ring-inset"
+                                className="workspace-menu-item"
                                 onClick={() => {
                                   setBuildFocusMode('split');
-                                  setLayoutMenuOpen(false);
-                                  layoutMenuTriggerRef.current?.focus?.();
+                                  closeLayoutMenu();
                                 }}
                               >
                                 <span className="flex h-5 w-5 items-center justify-center">
@@ -4295,13 +4142,12 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                               </button>
                               <button
                                 type="button"
-                                role="menuitemradio"
+                                role="menuitemradio" tabIndex={-1}
                                 aria-checked={buildFocusMode === 'flow'}
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/20 focus-visible:ring-inset"
+                                className="workspace-menu-item"
                                 onClick={() => {
                                   setBuildFocusMode('flow');
-                                  setLayoutMenuOpen(false);
-                                  layoutMenuTriggerRef.current?.focus?.();
+                                  closeLayoutMenu();
                                 }}
                               >
                                 <span className="flex h-5 w-5 items-center justify-center">
@@ -4311,13 +4157,12 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                               </button>
                               <button
                                 type="button"
-                                role="menuitemradio"
+                                role="menuitemradio" tabIndex={-1}
                                 aria-checked={buildFocusMode === 'props'}
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/20 focus-visible:ring-inset"
+                                className="workspace-menu-item"
                                 onClick={() => {
                                   setBuildFocusMode('props');
-                                  setLayoutMenuOpen(false);
-                                  layoutMenuTriggerRef.current?.focus?.();
+                                  closeLayoutMenu();
                                 }}
                               >
                                 <span className="flex h-5 w-5 items-center justify-center">
@@ -4327,13 +4172,12 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                               </button>
                               <button
                                 type="button"
-                                role="menuitemradio"
+                                role="menuitemradio" tabIndex={-1}
                                 aria-checked={buildFocusMode === 'preview'}
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/20 focus-visible:ring-inset"
+                                className="workspace-menu-item"
                                 onClick={() => {
                                   setBuildFocusMode('preview');
-                                  setLayoutMenuOpen(false);
-                                  layoutMenuTriggerRef.current?.focus?.();
+                                  closeLayoutMenu();
                                 }}
                               >
                                 <span className="flex h-5 w-5 items-center justify-center">
@@ -4349,7 +4193,7 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                               </div>
                               <button
                                 type="button"
-                                role="menuitemcheckbox"
+                                role="menuitemcheckbox" tabIndex={-1}
                                 aria-checked={sidebarVisible}
                                 disabled={buildFocusMode !== 'split'}
                                 className={clsx(
@@ -4367,7 +4211,7 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                               </button>
                               <button
                                 type="button"
-                                role="menuitemcheckbox"
+                                role="menuitemcheckbox" tabIndex={-1}
                                 aria-checked={buildFocusMode === 'split' && Boolean(selectedStep) && propsVisible}
                                 disabled={buildFocusMode !== 'split' || !selectedStep}
                                 className={clsx(
@@ -4387,12 +4231,11 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                               <div className="my-1 h-px bg-gray-100" />
                               <button
                                 type="button"
-                                role="menuitem"
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/20 focus-visible:ring-inset"
+                                role="menuitem" tabIndex={-1}
+                                className="workspace-menu-item"
                                 onClick={() => {
                                   resetBuildLayout();
-                                  setLayoutMenuOpen(false);
-                                  layoutMenuTriggerRef.current?.focus?.();
+                                  closeLayoutMenu();
                                 }}
                               >
                                 <RotateCcw className="h-4 w-4 text-gray-400" />
@@ -4470,23 +4313,28 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                     <div className={clsx('mx-auto', buildFocusMode === 'flow' ? 'max-w-5xl' : 'max-w-3xl')}>
                       {sequence.length === 0 && studioDraftState === 'restoring' ? (
                         <div className="py-24"><WorkspaceLoading label="Restoring your Studio draft…" /></div>
-                      ) : sequence.length === 0 && studioDraftState === 'empty' && !isPresentationDemo && onSaveCase && onLoadCase && onImportCapture ? (
-                        <div className="flex flex-col items-center px-6 pb-16 pt-24 text-center animate-modal-content">
-                          <h3 className="text-lg font-semibold text-slate-900">Open a capture</h3>
-                          <p className="mt-2 max-w-sm text-sm leading-6 text-slate-600">Choose a PCAP or PCAPNG file and select the messages to work with.</p>
-                          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                      ) : studioStarting ? (
+                        <section className="studio-start">
+                          <h1>Start a Case</h1>
+                          <p>{isAuthenticated ? 'Import a PCAP or PCAPNG file, open a saved Case, or start with a blank flow.' : 'Sign in to import a capture or open a saved Case. You can also build a blank flow locally.'}</p>
+                          <div className="studio-start-actions">
                             <button type="button" disabled={!isAuthenticated} title={!isAuthenticated ? 'Sign in required' : undefined}
                               onClick={event => caseActionsRef.current?.openCaptureImport(event.currentTarget)}
-                              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                              className="workspace-button workspace-button--primary">
                               <Upload className="h-4 w-4" aria-hidden="true" />Import PCAP
                             </button>
                             <button type="button" disabled={!isAuthenticated} title={!isAuthenticated ? 'Sign in required' : undefined}
                               onClick={event => caseActionsRef.current?.openMyCases(event.currentTarget)}
-                              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                              className="workspace-button">
                               <FolderOpen className="h-4 w-4" aria-hidden="true" />Open existing Case
                             </button>
                           </div>
-                        </div>
+                          <button type="button" className="workspace-button workspace-button--ghost" onClick={() => {
+                            setBuildFocusMode('split');
+                            setBlankEditorOpen(true);
+                            requestAnimationFrame(() => buildWorkspaceRef.current?.querySelector<HTMLInputElement>('[aria-label="Case name"]')?.focus());
+                          }}>Build a blank flow</button>
+                        </section>
                       ) : sequence.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-32 px-6 text-center animate-modal-content">
                           <ClipboardList className="mx-auto mb-3 h-8 w-8 text-gray-400" aria-hidden="true" />
@@ -4535,26 +4383,14 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                 isDesktopViewport &&
                 buildFocusMode === 'split' &&
                 showBuildFlow &&
-                propsVisible && (
-                  <div
-                    className="group relative w-3 cursor-col-resize z-20 select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 focus-visible:ring-inset"
-                    role="separator"
-                    aria-label="Resize properties panel"
-                    aria-orientation="vertical"
-                    aria-valuenow={Math.round(propsWidth)}
-                    aria-valuemin={320}
-                    aria-valuemax={720}
-                    tabIndex={0}
-                    title="Drag or use arrow keys to resize"
-                    onPointerDown={startResize('props')}
-                    onKeyDown={handleResizeKeyDown('props')}
-                  >
-                    <div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-slate-200 transition-all duration-150 group-hover:w-1.5 group-hover:bg-blue-400" />
-                  </div>
+                showBuildProps && (
+                  <WorkspaceResizeHandle label="Resize properties panel" controls={propsPanelId}
+                    value={propsWidth} min={320} max={720} growsToward="left" onResize={setPropsWidth} />
                 )}
 
               {showBuildProps && (
                 <div
+                  id={propsPanelId}
                   className={clsx(
                     'flex flex-col bg-white border-l border-gray-200 shadow-xl z-10 min-w-0',
                     buildFocusMode === 'props' || buildFocusMode === 'preview' ? 'flex-1 min-h-0 w-full overflow-hidden' : 'shrink-0',
@@ -4644,6 +4480,9 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                       <Sidebar
                         className="w-full h-full border-r-0"
                         library={library}
+                        libraryLoading={libraryLoading}
+                        libraryError={libraryError}
+                        onReloadLibrary={handleReloadLibrary}
                         onAddStep={handleAddStep}
                         procedures={shelfItems}
                         procedureLibraryOwned={procedureLibraryOwned}
@@ -4734,13 +4573,9 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
               )}
             </>
           </RetainedMode>
-          {showBuildDraftPreview && isDesktopViewport && !expandedDraftPreview && <div
-            className="group relative w-3 shrink-0 cursor-col-resize z-20 select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 focus-visible:ring-inset"
-            role="separator" aria-label="Resize Build panel" aria-orientation="vertical"
-            aria-valuenow={Math.round(draftEditorWidth)} aria-valuemin={320} aria-valuemax={draftEditorMaxWidth}
-            tabIndex={0} title="Drag or use arrow keys to resize"
-            onPointerDown={startResize('draft-editor')} onKeyDown={handleResizeKeyDown('draft-editor')}
-          ><div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-slate-200 transition-all duration-150 group-hover:w-1.5 group-hover:bg-blue-400" /></div>}
+          {showBuildDraftPreview && isDesktopViewport && !expandedDraftPreview && <WorkspaceResizeHandle
+            label="Resize Build panel" controls={editorPanelId}
+            value={draftEditorWidth} min={320} max={draftEditorMaxWidth} growsToward="right" onResize={setPropsWidth} />}
           <RetainedMode name="draft-preview" active={showBuildDraftPreview}>
             <div
               data-build-draft-preview="true"

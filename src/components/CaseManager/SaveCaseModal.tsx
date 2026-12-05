@@ -1,6 +1,5 @@
+import WorkspaceDialog from '../WorkspaceDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
-import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useConfirm } from '../../contexts/useConfirm';
 
 interface SaveCaseModalProps {
@@ -24,7 +23,6 @@ export default function SaveCaseModal({
   initialVisibility = 'private',
   mode = 'save',
 }: SaveCaseModalProps) {
-  useBodyScrollLock(isOpen);
   const { confirm } = useConfirm();
   const [hasUserInput, setHasUserInput] = useState(false);
   const initialSnapshotRef = useRef<{
@@ -65,9 +63,6 @@ export default function SaveCaseModal({
     if (ok) onClose();
   }, [confirm, hasUnsavedInput, onClose]);
 
-  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, () => {
-    void requestClose();
-  });
 
   // Update name when initialName changes or modal opens
   useEffect(() => {
@@ -85,7 +80,6 @@ export default function SaveCaseModal({
       }
   }, [isOpen, initialName, initialVisibility, mode]);
 
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,21 +107,8 @@ export default function SaveCaseModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 animate-modal-backdrop"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) void requestClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="save-case-modal-title"
-        tabIndex={-1}
-        className="bg-white rounded-lg shadow-xl p-6 w-96 animate-modal-content"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
+    <WorkspaceDialog open={isOpen} labelledBy="save-case-modal-title" onEscape={() => void requestClose()}
+      onBackdropPress={() => void requestClose()} overlayClassName="z-50" className="max-w-sm p-6">
         <h2 id="save-case-modal-title" className="text-xl font-bold mb-4 text-gray-800">
           {mode === 'saveAs' ? 'Save As New Case' : mode === 'rename' ? 'Rename Case' : 'Save Case'}
         </h2>
@@ -255,7 +236,6 @@ export default function SaveCaseModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

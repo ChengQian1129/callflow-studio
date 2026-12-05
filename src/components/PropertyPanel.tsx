@@ -132,18 +132,6 @@ export default function PropertyPanel({
                   const mandatory = selectedStep.mandatoryIEs?.length || 0;
                   const optional = selectedStep.optionalIEs?.length || 0;
                   const total = mandatory + optional;
-                  const state = selectedStep.ieLoadState || (total > 0 ? 'ready' : 'unloaded');
-                  const stateLabel = state === 'ready' ? `IE ${mandatory}/${optional}`
-                    : state === 'error' && total > 0 ? 'IEs available · refresh failed' : `IE ${state}`;
-                  const stateClass =
-                      state === 'ready'
-                          ? 'text-emerald-700 border-emerald-200 bg-emerald-50'
-                          : state === 'loading'
-                            ? 'text-blue-700 border-blue-200 bg-blue-50'
-                            : state === 'error'
-                              ? 'text-red-700 border-red-200 bg-red-50'
-                              : 'text-gray-600 border-gray-200 bg-gray-50';
-
                   const primaryRef = selectedStep.primary_ref;
                   const primaryRefText =
                       primaryRef && typeof primaryRef === 'object'
@@ -159,12 +147,7 @@ export default function PropertyPanel({
                   const sources = Array.isArray(rawSources) ? (rawSources as unknown[]) : [];
 
                   return {
-                      mandatory,
-                      optional,
                       total,
-                      state,
-                      stateLabel,
-                      stateClass,
                       messageId: selectedStep.messageId || selectedStep.id,
                       schemaVersion: selectedStep.schema_version,
                       primaryRefText,
@@ -395,31 +378,9 @@ export default function PropertyPanel({
                         </>
                       )}
                     </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-medium px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full">
-                                    {subTitle}
-                                </span>
-                                {!isFlowDescription(selectedStep) && <span className="text-xs text-gray-400">Step {steps.length ? flowSteps(steps).findIndex(step => step.id === selectedStep.id) + 1 : selectedStep.stepNumber}</span>}
-                        {selectedStep.type === 'message' && selectedStep.docStatus && (
-                            <span className={clsx(
-                                'text-xs font-semibold px-2 py-0.5 rounded-full border',
-                                selectedStep.docStatus === 'stub' || selectedStep.docStatus === 'stub_invalid'
-                                    ? 'text-orange-700 border-orange-200 bg-orange-50'
-                                    : 'text-green-700 border-green-200 bg-green-50'
-                            )}>
-                                {selectedStep.docStatus}
-                            </span>
-                        )}
-                        {selectedStep.type === 'message' && selectedStep.librarySource && (
-                            <span className="text-[11px] text-gray-500 px-2 py-0.5 rounded-full bg-gray-100">
-                                {selectedStep.librarySource}
-                            </span>
-                        )}
-                        {messageMeta && (
-                            <span className={clsx('text-[11px] px-2 py-0.5 rounded-full border', messageMeta.stateClass)}>
-                                {messageMeta.stateLabel}
-                            </span>
-                        )}
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-slate-600">{subTitle}</span>
+                        {!isFlowDescription(selectedStep) && <span className="text-xs text-slate-500">Step {steps.length ? flowSteps(steps).findIndex(step => step.id === selectedStep.id) + 1 : selectedStep.stepNumber}</span>}
                     </div>
                 </div>
                 <button

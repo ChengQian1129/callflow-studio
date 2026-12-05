@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import TraceView from "./TraceView";
-import { ArrowLeft, Database, FileText, GitBranch, Network, Search, X } from 'lucide-react';
+import { ArrowLeft, Database, FileText, GitBranch, Network } from 'lucide-react';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import clsx from 'clsx';
 import { toast } from 'sonner';
 import type { TestStep, IENode, GenericStep } from '../types/ie';
@@ -16,7 +17,6 @@ interface ProcedureEntry {
   id: string;
   name: string;
   family?: string;
-  dallas_case_id?: string;
   spec_ref?: string;
   message_exchanges?: number;
   keywords?: string;
@@ -42,7 +42,6 @@ interface ProcedureData {
   name: string;
   family?: string;
   spec_ref?: string;
-  dallas_case_id?: string;
   steps: ProcedureStep[];
   related?: string[];
 }
@@ -452,7 +451,6 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
   const [showTopo, setShowTopo] = useState(false);
   const [selectedLtService, setSelectedLtService] = useState('');
   const [selectedLtTemplate, setSelectedLtTemplate] = useState('');
-  const [contextBindings, setContextBindings] = useState<any[]>([]);
 
   // Phase A: Variant browsing mode
   const [variantMode, setVariantMode] = useState(false);
@@ -491,7 +489,6 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
     }).catch(() => { if (active) setRegistryStatus('error'); });
     fetch('/api/procedures/topologies').then(r => r.ok ? r.json() : []).then(setTopologies).catch(() => {});
     void loadLtTopologies();
-    fetch('/api/procedures/context-bindings').then(r => r.ok ? r.json() : { bindings: [] }).then(d => setContextBindings(d.bindings || [])).catch(() => {});
     fetch('/api/procedures/variants').then(r => r.ok ? r.json() : []).then((d: VariantProcedure[]) => { setVariantProcs(d); if (d.length) { setSelectedVarProc(d[0].procedure); if (d[0].variants.length) setSelectedVarId(d[0].variants[0].id); } }).catch(() => {});
     return () => { active = false; };
   }, [loadLtTopologies]);
@@ -526,7 +523,7 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
   const filtered = useMemo(() => {
     const terms = procedureSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return procedures.filter(entry => {
-      const text = [entry.name, entry.id, entry.family, entry.dallas_case_id, entry.spec_ref, entry.keywords].filter(Boolean).join(' ').toLowerCase();
+      const text = [entry.name, entry.id, entry.family, entry.spec_ref, entry.keywords].filter(Boolean).join(' ').toLowerCase();
       return terms.every(term => text.includes(term));
     });
   }, [procedures, procedureSearch]);
@@ -546,13 +543,8 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
 
   const selectedLtTopo = useMemo(() => ltTopos.find(s => s.id === selectedLtService), [ltTopos, selectedLtService]);
   const activeLtTemplate = selectedLtTopo?.templates.find(item => item.id === selectedLtTemplate) || selectedLtTopo?.templates[0];
-  const simNodeSet = useMemo(() => {
-    if (!activeLtTemplate) return undefined;
-    return new Set(Object.entries(activeLtTemplate.simulator).filter(([, status]) => status === 'required').map(([name]) => name));
-  }, [activeLtTemplate]);
-  const previewSteps = useMemo(() => procedure ? toTestSteps(procedure.steps, iesByRef, selectedLtService ? contextBindings : undefined, simNodeSet) : [], [procedure, iesByRef, selectedLtService, contextBindings, simNodeSet]);
-
-  const variantSteps = useMemo(() => variantDetail ? variantToTestSteps(variantDetail, selectedLtService ? contextBindings : undefined, simNodeSet) : [], [variantDetail, selectedLtService, contextBindings, simNodeSet]);
+  const previewSteps = useMemo(() => procedure ? toTestSteps(procedure.steps, iesByRef) : [], [procedure, iesByRef]);
+  const variantSteps = useMemo(() => variantDetail ? variantToTestSteps(variantDetail) : [], [variantDetail]);
   const variantEvidenceTotals = useMemo(() => {
     const catalog = variantProcs.reduce((total, item) => total + item.variant_count, 0);
     const procedureEvidence = variantProcs.reduce((total, item) => total + (item.evidence_summary?.procedure_evidence_variant_count || 0), 0);
@@ -621,14 +613,9 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
       >
         <div className="px-3 py-2 border-b border-gray-100 space-y-2">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Procedures</div>
-          <label className="flex min-w-0 items-center gap-2 rounded border border-slate-300 bg-white px-2 text-slate-500 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
-            <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <input type="search" aria-label="Search procedures" placeholder="Search procedures…" value={procedureSearch}
-              onChange={event => setProcedureSearch(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Escape' && procedureSearch) { event.stopPropagation(); setProcedureSearch(''); } }}
-              className="h-8 w-full min-w-0 bg-transparent text-xs text-slate-700 outline-none" />
-            {procedureSearch && <button type="button" aria-label="Clear procedure search" title="Clear procedure search" onClick={() => setProcedureSearch('')} className="shrink-0 rounded p-1 text-slate-600 hover:bg-slate-100"><X className="h-3.5 w-3.5" /></button>}
-          </label>
+          <WorkspaceSearch aria-label="Search procedures" placeholder="Search procedures…" value={procedureSearch}
+            clearLabel="Clear procedure search" onValueChange={setProcedureSearch}
+            onKeyDown={event => { if (event.key === 'Escape' && procedureSearch) { event.preventDefault(); event.stopPropagation(); setProcedureSearch(''); } }} />
         </div>
         <div className="flex-1 overflow-y-auto px-2 py-2 space-y-3">
           {Object.entries(grouped).map(([family, procs]) => (
@@ -650,7 +637,6 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
                     <div className="font-medium whitespace-normal break-words">{p.name}</div>
                     <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[10px] text-slate-600">
                       <span className={clsx('rounded px-1 font-bold uppercase', p.family === '5gc' ? 'bg-blue-100 text-blue-600' : 'bg-amber-100 text-amber-600')}>{p.family}</span>
-                      {p.dallas_case_id && <span className="max-w-full break-all font-mono bg-gray-100 rounded px-1">{p.dallas_case_id}</span>}
                     </div>
                   </button>
                 ))}
@@ -719,33 +705,7 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
                   ) : (
                     <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600" title={variantDetail.variant.evidence?.note || 'No local PCAP'}>Catalog model · not run independently</span>
                   )}
-                  {variantDetail.variant.triggers && (
-                    <div className="flex gap-1">
-                      <button onClick={async () => {
-                        const t = variantDetail.variant.triggers!;
-                        let text = [`=== ${variantDetail.variant.name} ===`, `TM Profile: ${t.dallas_tm_profile || 'N/A'}`, `Dallas: ${t.dallas_config || 'N/A'}`, `SUT: ${t.sut_config || 'N/A'}`, t.notes ? `Notes: ${t.notes}` : ''].filter(Boolean).join('\n');
-                        try {
-                          const r = await fetch(`/api/procedures/variants/${selectedVarProc}/${selectedVarId}/test-guide`);
-                          const guide = await r.json();
-                          if (guide.required_gui_settings?.length) {
-                            text += '\n\n--- Config Checklist ---\n';
-                            text += guide.required_gui_settings.map((g: any) => `☐ ${g.gui_path}\n  → ${g.ie} (${g.message})`).join('\n');
-                          }
-                        } catch {}
-                        navigator.clipboard.writeText(text);
-                      }} className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] text-gray-600 hover:bg-gray-50">Copy Config</button>
-                      <button onClick={() => window.open(`/api/procedures/variants/${selectedVarProc}/${selectedVarId}/test-guide`, '_blank')} className="rounded border border-blue-200 bg-white px-1.5 py-0.5 text-[10px] text-blue-600 hover:bg-blue-50">Test Guide</button>
-                      <button onClick={() => window.open(`/api/procedures/variants/${selectedVarProc}/${selectedVarId}/export`, '_blank')} className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] text-gray-600 hover:bg-gray-50">Export MD</button>
-                    </div>
-                  )}
                 </div>
-                {variantDetail.variant.triggers && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-gray-500">
-                    {variantDetail.variant.triggers.dallas_tm_profile && <span><span className="font-medium text-gray-600">TM:</span> <code className="bg-gray-100 px-1 rounded">{variantDetail.variant.triggers.dallas_tm_profile}</code></span>}
-                    {variantDetail.variant.triggers.dallas_config && <span><span className="font-medium text-gray-600">Config:</span> {variantDetail.variant.triggers.dallas_config}</span>}
-                    {variantDetail.variant.triggers.sut_config && <span><span className="font-medium text-gray-600">SUT:</span> {variantDetail.variant.triggers.sut_config}</span>}
-                  </div>
-                )}
                 {variantDetail.variant.notes && (
                   <div className="text-[10px] text-gray-500 italic mt-0.5">💡 {variantDetail.variant.notes}</div>
                 )}
@@ -765,17 +725,7 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
                   {ieSearchResults.map((r, i) => (
                     <div key={i} className="border border-gray-100 rounded-md p-2 text-[11px]">
                       <div className="font-medium text-gray-800">{r.ie_name} <span className="text-gray-400">({r.message_count} msgs)</span>
-                        {r.binding && <span className={`ml-1 text-[9px] px-1 rounded ${r.binding.source_type === 'config' ? 'bg-emerald-100 text-emerald-700' : r.binding.source_type === 'runtime' ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500'}`}>{r.binding.source_type}</span>}
                       </div>
-                      {r.binding?.chain && (
-                        <div className="mt-1 space-y-0.5">
-                          <div className="text-emerald-700 bg-emerald-50 rounded px-1.5 py-0.5 inline-block">⇐ {r.binding.chain.lt_gui}</div>
-                          {r.binding.chain.dallas_config && <div className="text-gray-500 font-mono text-[9px]">Dallas: {r.binding.chain.dallas_config}</div>}
-                        </div>
-                      )}
-                      {r.binding && !r.binding.chain && r.binding.origin && (
-                        <div className="mt-1 text-blue-600 text-[10px]">{r.binding.origin.slice(0, 80)}</div>
-                      )}
                       <div className="mt-1 space-y-0.5">
                         {r.messages.slice(0, 3).map((m: any, j: number) => (
                           <div key={j} className="text-gray-500 flex items-center gap-1 flex-wrap">
@@ -813,7 +763,7 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
                 {selectedTopo && (
                   <label className="flex items-center gap-1 text-[11px] text-gray-600 cursor-pointer">
                     <input type="checkbox" checked={dallasOnly} onChange={e => setDallasOnly(e.target.checked)} className="rounded border-gray-300" />
-                    Dallas only
+                    Simulated nodes only
                   </label>
                 )}
                 <button type="button" aria-pressed={showTopo} onClick={() => setShowTopo(!showTopo)} className={clsx('rounded-md border px-2 py-1 text-[11px] font-medium', showTopo ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-50')}>
@@ -863,7 +813,7 @@ export default function ProcedureMode({ onInsertToCase }: Props) {
               return (
                 <div className="flex items-center gap-4 px-4 py-1.5 border-b border-blue-100 bg-blue-50/40 text-[11px]">
                   <span><span className="font-semibold text-blue-700">SUT:</span> {topo.sut_nodes.join(', ')}</span>
-                  <span><span className="font-semibold text-gray-500">Dallas:</span> {topo.simulated_by_dallas.join(', ')}</span>
+                  <span><span className="font-semibold text-gray-500">Simulated nodes:</span> {topo.simulated_by_dallas.join(', ')}</span>
                   <span className="ml-auto text-blue-600 font-medium">⬤ {boundary.length} boundary ({dallasTx}↑ {dallasRx}↓) · {displaySteps.length} shown</span>
                 </div>
               );

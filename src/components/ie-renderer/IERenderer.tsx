@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Plus, Minus, Info, Sparkles, GitBranch, Search, X, Copy, Check } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Plus, Minus, Info, Sparkles, GitBranch, X, Copy, Check } from 'lucide-react';
+import { WorkspaceSearch } from '../WorkspaceSearch';
 import ReactMarkdown from 'react-markdown';
 import { IENode, IEContainer, IELeaf, IETruthEvidence, IETruthFacts, type PrimaryRef } from '../../types/ie';
 import { linkifySpec, REMARK_PLUGINS, resolveIeSpecReferences, resolveSpecReference } from '../../utils/markdown';
@@ -345,7 +346,6 @@ export default function IERenderer({ data, onDataChange, readOnly = false, detai
   const [matchCursor, setMatchCursor] = useState(0);
   const [activeExplanationId, setActiveExplanationId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const lastReveal = useRef<typeof revealField>();
   useLayoutEffect(() => {
     if (!revealField) {
@@ -586,34 +586,13 @@ export default function IERenderer({ data, onDataChange, readOnly = false, detai
       {showTools && (
         <div className="ie-tree-toolbar sticky top-0 z-10 border-b border-gray-100 bg-white px-2 py-2">
           <div className="ie-search-tools flex items-center gap-2">
-            <div className="ie-search-input relative flex-1">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
-              <input
-                ref={searchInputRef}
-                value={searchTerm}
-                onChange={event => changeSearch(event.target.value)}
-                placeholder={effectiveReadOnly ? 'Search fields…' : 'Search IE name/path…'}
-                aria-label="Search fields, paths, or values"
-                className="h-8 w-full rounded-md border border-gray-200 bg-white pl-7 pr-8 text-[12px] text-gray-800 shadow-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
-                onKeyDown={(event) => {
-                  if (!normalizedSearch || !searchState.matchIds.length) return;
-                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                  event.preventDefault();
-                  moveMatch(event.shiftKey ? -1 : 1);
-                }}
-              />
-              {searchTerm.trim() && (
-                <button
-                  type="button"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                  onClick={() => { changeSearch(''); searchInputRef.current?.focus(); }}
-                  title="Clear search"
-                  aria-label="Clear field search"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
+            <WorkspaceSearch className="ie-search-input" value={searchTerm} onValueChange={changeSearch}
+              placeholder="Field, path or value" aria-label="Search fields, paths, or values" clearLabel="Clear field search"
+              onKeyDown={event => {
+                if (!searchState.matchIds.length || event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                moveMatch(event.shiftKey ? -1 : 1);
+              }} />
             {!effectiveReadOnly && matchNavigation}
             <div className="ie-expansion-controls" role="group" aria-label="Field hierarchy">
             <button
