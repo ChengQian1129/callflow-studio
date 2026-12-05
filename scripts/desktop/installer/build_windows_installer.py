@@ -86,6 +86,8 @@ def write_include(path, output, files, total_bytes, version):
         f'!define PRODUCT_VERSION "{version}"',
         f'!define INSTALL_DIRECTORY_LIMIT {259 - longest_relative_name - 1}',
         f'!define PAYLOAD_SIZE_KIB {(total_bytes + 1023) // 1024}',
+        f'!define PAYLOAD_SIZE_BYTES {total_bytes}',
+        f'!define PAYLOAD_SIZE_MIB {(total_bytes + 1024**2 - 1) // 1024**2}',
     ]
     directories = set()
     for relative in files:

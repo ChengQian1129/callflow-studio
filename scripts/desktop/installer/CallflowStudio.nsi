@@ -74,6 +74,19 @@ Function ValidateDirectory
     MessageBox MB_ICONSTOP|MB_OK "Choose a folder on a local Windows drive." /SD IDOK
     Abort
   ${EndIf}
+  ; A new installation folder may not exist yet. Query the drive root.
+  StrCpy $0 "$INSTDIR" 3
+  System::Call 'kernel32::GetDiskFreeSpaceExW(w "$0", *l .r1, p 0, p 0) i.r2'
+  ${If} $2 == 0
+    MessageBox MB_ICONSTOP|MB_OK "Setup could not read the space available on this drive." /SD IDOK
+    Abort
+  ${EndIf}
+  System::Int64Op $1 < ${PAYLOAD_SIZE_BYTES}
+  Pop $2
+  ${If} $2 == 1
+    MessageBox MB_ICONSTOP|MB_OK "Callflow Studio needs at least ${PAYLOAD_SIZE_MIB} MB of free space on the program drive." /SD IDOK
+    Abort
+  ${EndIf}
   System::Call 'kernel32::GetFullPathNameW(w "$LOCALAPPDATA\CallflowStudio", i ${NSIS_MAX_STRLEN}, w .r0, p 0)'
   System::Call 'shlwapi::PathIsPrefixW(w "$0", w "$INSTDIR") i.r1'
   System::Call 'shlwapi::PathIsPrefixW(w "$INSTDIR", w "$0") i.r2'
@@ -103,6 +116,7 @@ FunctionEnd
 
 Section "Callflow Studio" Studio
   SectionIn RO
+  AddSize ${PAYLOAD_SIZE_KIB}
   Call ValidateDirectory
   ${DisableX64FSRedirection}
   IfFileExists "$SYSDIR\tar.exe" system_tar_available
