@@ -47,15 +47,10 @@ node scripts/build_studio_frontend.mjs "$build\frontend"
 Install the Python wheels into a clean folder using `pip --target --report`,
 including `waitress==3.0.2`.
 Download the [official Electron 45.6.1 Windows x64 ZIP](https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip).
-The packager checks its pinned SHA-256 before unpacking it.
+The packager checks its pinned SHA-256 before unpacking it. Set `$makensis` to
+`makensis.exe` from NSIS 3.11. This command builds the setup executable and its
+SHA-256 sidecar. Omit `--installer-only` to also build the portable ZIP.
 
 ```powershell
-python -B scripts/package_windows_studio.py --frontend "$build\frontend" --python-home "$pythonHome" --packages "$build\packages" --install-report "$build\python-install.json" --decoder "$decoder" --electron-zip "$electronZip" --project-license "$projectLicense" --out "$build\CallflowStudio-win-x64"
-```
-
-Set `$makensis` to the path to `makensis.exe` from NSIS 3.11 and build the
-setup program from the resulting Windows payload.
-
-```powershell
-python -B scripts/desktop/installer/build_windows_installer.py --makensis $makensis --payload "$build\CallflowStudio-win-x64" --output "$build\CallflowStudio-Setup.exe" --version 0.1.0
+python -B scripts/package_windows_studio.py --frontend "$build\frontend" --python-home "$pythonHome" --packages "$build\packages" --install-report "$build\python-install.json" --decoder "$decoder" --electron-zip "$electronZip" --project-license "$projectLicense" --out "$build\CallflowStudio-win-x64" --makensis "$makensis" --installer-version 0.1.0 --installer-only
 ```

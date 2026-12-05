@@ -18,6 +18,11 @@ REQUIRED = {
 }
 
 
+def valid_version(value):
+    parts = value.split('.')
+    return len(parts) == 3 and all(re.fullmatch('[0-9]{1,5}', part) and int(part) <= 65535 for part in parts)
+
+
 def sha256(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -103,9 +108,7 @@ def main():
         parser.add_argument('--' + setting, type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument('--version', required=True, help='Installer version in major.minor.patch format')
     args = parser.parse_args()
-    version = args.version.split('.')
-    if (len(version) != 3 or not all(re.fullmatch('[0-9]{1,5}', part) for part in version)
-            or any(int(part) > 65535 for part in version)):
+    if not valid_version(args.version):
         parser.error('Version must be three 16-bit integer components.')
     if (args.output.suffix.lower() != '.exe' or args.output.exists()
             or not args.output.parent.is_dir() or args.output.is_relative_to(args.payload)):

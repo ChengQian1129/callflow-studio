@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from check_content_distribution import audit
+from desktop.installer.build_windows_installer import valid_version
 
 ROOT = Path(__file__).resolve().parents[1]
 ELECTRON_VERSION = '45.6.1'
@@ -204,13 +206,27 @@ def main():
     catalog.add_argument('--message-catalog', type=Path, help='Use an explicitly selected message library')
     catalog.add_argument('--omit-message-catalog', action='store_true', help='Build without a bundled message library')
     parser.add_argument('--project-license', type=Path, help='Copy the project license separately from runtime licenses')
+    parser.add_argument('--makensis', type=lambda value: Path(value).resolve(),
+                        help='Build the graphical installer with this NSIS compiler')
+    parser.add_argument('--installer-version', help='Installer version in major.minor.patch format')
+    parser.add_argument('--installer-only', action='store_true', help='Skip the portable ZIP when building setup')
     parser.add_argument('--include-map-role-review', action='append', default=[], metavar='PCAP_SHA256',
                         help='Include a selected, maintained MAP participant review in an internal build')
     args = parser.parse_args()
     out = args.out
     archive = out.with_suffix('.zip')
-    if out.exists() or archive.exists():
+    setup = out.with_name(out.name + '-Setup.exe')
+    if out.exists() or (not args.installer_only and (archive.exists() or archive.with_suffix('.zip.sha256').exists())):
         parser.error('Use a new output path')
+    if args.makensis:
+        if not (args.electron_zip and args.project_license and args.installer_version and args.makensis.is_file()):
+            parser.error('Setup requires Electron, the project license, a version, and a valid makensis path')
+        if not valid_version(args.installer_version):
+            parser.error('Installer version must be three 16-bit integer components')
+        if setup.exists() or setup.with_suffix('.exe.sha256').exists():
+            parser.error('Use a new setup output path')
+    elif args.installer_only or args.installer_version:
+        parser.error('Installer options require --makensis')
     if args.electron_zip and (not args.electron_zip.is_file() or
                               hash_file(args.electron_zip) != ELECTRON_WIN_X64_SHA256):
         parser.error(f'Expected the official Electron {ELECTRON_VERSION} Windows x64 ZIP and matching SHA-256')
@@ -275,6 +291,14 @@ def main():
     if args.project_license:
         copy(args.project_license, out / 'LICENSE.Callflow-Studio.txt')
     write_studio_manifest(out, args.frontend, args.install_report, **runtime_manifest)
+    if args.makensis:
+        subprocess.run([
+            sys.executable, '-B', str(ROOT / 'scripts/desktop/installer/build_windows_installer.py'),
+            '--makensis', str(args.makensis), '--payload', str(out), '--output', str(setup),
+            '--version', args.installer_version,
+        ], check=True)
+    if args.installer_only:
+        return
     with ZipFile(archive, 'x', compression=ZIP_DEFLATED, compresslevel=3) as bundle:
         for path in sorted(out.rglob('*')):
             if path.is_file():
