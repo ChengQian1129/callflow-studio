@@ -56,23 +56,30 @@ Function .onInit
 FunctionEnd
 
 Function ValidateDirectory
-  GetFullPathName $INSTDIR "$INSTDIR"
+  ; Resolve a new directory as well as an existing one.
+  System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r3, p 0) i.r0'
+  ${If} $0 == 0
+  ${OrIf} $0 >= ${NSIS_MAX_STRLEN}
+    MessageBox MB_ICONSTOP|MB_OK "Choose a valid program folder." /SD IDOK
+    Abort
+  ${EndIf}
+  StrCpy $INSTDIR $3
   StrLen $0 "$INSTDIR"
   ${If} $0 > ${INSTALL_DIRECTORY_LIMIT}
-    MessageBox MB_ICONSTOP|MB_OK "Choose a shorter program folder so Windows can open every installed file."
+    MessageBox MB_ICONSTOP|MB_OK "Choose a shorter program folder so Windows can open every installed file." /SD IDOK
     Abort
   ${EndIf}
   StrCpy $0 "$INSTDIR" 2 1
   ${If} $0 != ":\"
-    MessageBox MB_ICONSTOP|MB_OK "Choose a folder on a local Windows drive."
+    MessageBox MB_ICONSTOP|MB_OK "Choose a folder on a local Windows drive." /SD IDOK
     Abort
   ${EndIf}
-  GetFullPathName $0 "$LOCALAPPDATA\CallflowStudio"
+  System::Call 'kernel32::GetFullPathNameW(w "$LOCALAPPDATA\CallflowStudio", i ${NSIS_MAX_STRLEN}, w .r0, p 0)'
   System::Call 'shlwapi::PathIsPrefixW(w "$0", w "$INSTDIR") i.r1'
   System::Call 'shlwapi::PathIsPrefixW(w "$INSTDIR", w "$0") i.r2'
   ${If} $1 != 0
   ${OrIf} $2 != 0
-    MessageBox MB_ICONSTOP|MB_OK "Choose a program folder separate from Callflow Studio's app data."
+    MessageBox MB_ICONSTOP|MB_OK "Choose a program folder separate from Callflow Studio's app data." /SD IDOK
     Abort
   ${EndIf}
   ClearErrors
@@ -82,7 +89,7 @@ Function ValidateDirectory
     StrCmp $1 "." next_directory_entry
     StrCmp $1 ".." next_directory_entry
     FindClose $0
-    MessageBox MB_ICONSTOP|MB_OK "Choose an empty program folder or enter a new folder name."
+    MessageBox MB_ICONSTOP|MB_OK "Choose an empty program folder or enter a new folder name." /SD IDOK
     Abort
   next_directory_entry:
     ClearErrors
@@ -165,15 +172,18 @@ Function un.onInit
     MessageBox MB_ICONSTOP|MB_OK "Windows could not match this uninstaller to the installed Callflow Studio."
     Abort
   ${EndIf}
-  FindWindow $0 "Chrome_WidgetWin_1" "${PRODUCT}"
-  ${If} $0 != 0
-    MessageBox MB_ICONSTOP|MB_OK "Close Callflow Studio before uninstalling."
-    Abort
-  ${EndIf}
 FunctionEnd
 
 Section "Uninstall"
   ClearErrors
+  IfFileExists "$INSTDIR\${STUDIO_EXE}" 0 app_removed
+  Delete "$INSTDIR\${STUDIO_EXE}"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP|MB_OK "Close the installed copy of Callflow Studio and run the uninstaller again." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  app_removed:
   !insertmacro RemovePayloadFiles
   ${If} ${Errors}
     MessageBox MB_ICONSTOP|MB_OK "Some program files could not be removed. Close Callflow Studio and run the uninstaller again."
