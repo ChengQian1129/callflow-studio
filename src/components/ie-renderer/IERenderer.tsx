@@ -766,6 +766,7 @@ function IEContainerComponent({
   const explanationState = useContext(IEExplanationStateContext);
   const explanationId = useId();
   const explanationTriggerRef = useRef<HTMLButtonElement>(null);
+  const visibleParamOrigin = node.configChain ? undefined : node.paramOrigin;
   const explanationOpen = explanationState.activeId === explanationId;
   const displayLabel = node.displayLabel || node.label;
   const expansionOverrides = useContext(ExpansionOverridesContext);
@@ -861,8 +862,8 @@ function IEContainerComponent({
           </span>
           {node.mandatory && <span className="text-red-500 ml-1">*</span>}
         </button>
-        {(readOnly || node.description || node.paramOrigin || node.truthFacts) && <span className={clsx('ie-explanation-slot', readOnly && 'ie-explanation-slot--reserved')}>
-          {(node.description || node.paramOrigin || node.truthFacts) && <IEExplanation
+        {(readOnly || node.description || visibleParamOrigin || node.truthFacts) && <span className={clsx('ie-explanation-slot', readOnly && 'ie-explanation-slot--reserved')}>
+          {(node.description || visibleParamOrigin || node.truthFacts) && <IEExplanation
             occurrenceId={node.truthFacts?.occurrence.occurrence_id}
             id={explanationId}
             label={displayLabel}
@@ -907,12 +908,12 @@ function IEContainerComponent({
         )}
       </div>
 
-      {explanationOpen && (node.description || node.paramOrigin || node.truthFacts) && <IEExplanationPanel
+      {explanationOpen && (node.description || visibleParamOrigin || node.truthFacts) && <IEExplanationPanel
         id={explanationId}
         label={displayLabel}
         description={node.description}
         decoderDescription={node.decoderDescription}
-        paramOrigin={node.paramOrigin}
+        paramOrigin={visibleParamOrigin}
         truthEvidence={node.truthEvidence}
         truthFacts={node.truthFacts}
         ieDefinitionReference={node.ieDefinitionReference}
@@ -993,6 +994,7 @@ function IELeafComponent({
     const explanationState = useContext(IEExplanationStateContext);
     const explanationId = useId();
     const explanationTriggerRef = useRef<HTMLButtonElement>(null);
+    const visibleParamOrigin = node.configChain ? undefined : node.paramOrigin;
     const explanationOpen = explanationState.activeId === explanationId;
     const displayLabel = node.displayLabel || node.label;
     const closeExplanation = (restoreFocus = false) => {
@@ -1141,8 +1143,8 @@ function IELeafComponent({
                     </span>
                     {node.mandatory && <span className="text-red-500 ml-0.5">*</span>}
                     {renderFieldNote?.([...pathIds, node.id], node.label)}
-                    {(readOnly || node.description || node.paramOrigin || node.truthFacts) && <span className={clsx('ie-explanation-slot', readOnly && 'ie-explanation-slot--reserved')}>
-                      {(node.description || node.paramOrigin || node.truthFacts) && <IEExplanation
+                    {(readOnly || node.description || visibleParamOrigin || node.truthFacts) && <span className={clsx('ie-explanation-slot', readOnly && 'ie-explanation-slot--reserved')}>
+                      {(node.description || visibleParamOrigin || node.truthFacts) && <IEExplanation
                         occurrenceId={node.truthFacts?.occurrence.occurrence_id}
                         id={explanationId}
                         label={displayLabel}
@@ -1154,18 +1156,11 @@ function IELeafComponent({
                         onClose={closeExplanation}
                       />}
                     </span>}
-                    {!node.truthFacts && (node as { paramOrigin?: string; configChain?: { lt_gui: string; dallas_config: string; runtime_field: string } }).paramOrigin && (() => {
-                        const po = (node as { paramOrigin?: string; configChain?: { lt_gui: string; dallas_config: string; runtime_field: string } });
-                        const chain = po.configChain;
-                        const tip = chain
-                          ? `${po.paramOrigin}\n\n⛓ Config chain:\n  GUI: ${chain.lt_gui}\n  Dallas: ${chain.dallas_config}\n  Runtime: ${chain.runtime_field}`
-                          : po.paramOrigin!;
-                        return (
-                          <span className="ml-1.5 shrink-0" title={tip}>
-                            <span className={`inline-block w-3 h-3 text-[10px] leading-3 text-center rounded-full cursor-help ${chain ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'}`}>⇐</span>
-                          </span>
-                        );
-                    })()}
+                    {!node.truthFacts && visibleParamOrigin && (
+                      <span className="ml-1.5 shrink-0" title={visibleParamOrigin}>
+                        <span className="inline-block h-3 w-3 cursor-help rounded-full bg-amber-100 text-center text-[10px] leading-3 text-amber-600">⇐</span>
+                      </span>
+                    )}
                     {valueSourceBadge && (
                       <span
                         className={clsx(
@@ -1226,12 +1221,12 @@ function IELeafComponent({
               </div>
             </div>
         </div>
-        {explanationOpen && (node.description || node.paramOrigin || node.truthFacts) && <IEExplanationPanel
+        {explanationOpen && (node.description || visibleParamOrigin || node.truthFacts) && <IEExplanationPanel
           id={explanationId}
             label={displayLabel}
           description={node.description}
           decoderDescription={node.decoderDescription}
-          paramOrigin={node.paramOrigin}
+          paramOrigin={visibleParamOrigin}
           truthEvidence={node.truthEvidence}
           truthFacts={node.truthFacts}
           ieDefinitionReference={node.ieDefinitionReference}

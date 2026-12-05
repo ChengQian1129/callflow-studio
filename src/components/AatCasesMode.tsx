@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, X } from 'lucide-react';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import clsx from 'clsx';
 import type { AatCaseStudy, AatLocalTrace } from './publicCaseAdapterTypes';
 import PublicCasePreview from './PublicCasePreview';
@@ -10,7 +11,6 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { AuthContext } from '../contexts/authContextBase';
 import { readWalkthroughLink, type WalkthroughLink } from '../utils/walkthrough';
 import { preloadWorkspaceMode } from '../utils/workspaceModules';
-
 
 
 interface ReproducedCase {
@@ -432,6 +432,7 @@ export default function AatCasesMode({ renderCase, defaultCase, activeSection, s
   const currentCaseName = selected ? entryName(selected) : defaultSelected ? defaultCase?.name : undefined;
   const caseContext = currentCaseName || (linkedCaseId && loading ? 'Loading case…' : pickerOpen ? '' : 'Select a case');
   const showScenePicker = !!publicCase?.recordedScenarios?.scenes?.length && (!activeSection || activeSection === 'preview');
+  const browseHome = sharedCaseMode && !currentCaseName && !linkedCaseId;
 
   return (
     <div className="cases-workspace relative flex h-full w-full flex-1 min-h-0 min-w-0 flex-col">
@@ -439,7 +440,7 @@ export default function AatCasesMode({ renderCase, defaultCase, activeSection, s
         <div className={clsx('flex min-h-10 min-w-0 items-center gap-x-3 px-3 py-1', showScenePicker && 'mx-auto w-full max-w-[120rem] flex-wrap')}>
           <div className={showScenePicker ? 'flex min-w-0 max-w-full items-center gap-3' : 'contents'}>
             <button ref={pickerTrigger} type="button" aria-expanded={pickerOpen} aria-controls={pickerId} aria-haspopup="dialog"
-              onClick={() => setPickerOpen(open => !open)} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 hover:bg-slate-100">
+              onClick={() => setPickerOpen(open => !open)} className="workspace-button">
               Cases <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
             {caseContext && <>
@@ -453,18 +454,14 @@ export default function AatCasesMode({ renderCase, defaultCase, activeSection, s
         </div>
       </div>
       <div className="relative flex min-h-0 min-w-0 flex-1">
-      {pickerOpen && <div className="absolute inset-0 z-40 bg-slate-900/10" onPointerDown={() => setPickerOpen(false)} aria-hidden="true" />}
+      {pickerOpen && <div className={clsx('absolute inset-0 z-40', browseHome ? 'bg-slate-50' : 'bg-slate-900/10')} onPointerDown={() => setPickerOpen(false)} aria-hidden="true" />}
       <aside ref={pickerRef} id={pickerId} hidden={!pickerOpen} role="dialog" aria-modal={pickerOpen || undefined} onKeyDown={navigateCaseResults}
-        className={clsx('cases-picker absolute inset-y-0 left-0 z-40 w-full max-w-full flex-col border-r border-slate-200 bg-white shadow-lg sm:w-96', pickerOpen ? 'flex' : 'hidden')} aria-label="Cases" tabIndex={-1}>
+        className={clsx('cases-picker absolute inset-y-0 left-0 z-40 w-full max-w-full flex-col', browseHome ? 'cases-picker--home' : 'border-r border-slate-200 bg-white shadow-lg sm:w-96', pickerOpen ? 'flex' : 'hidden')} aria-label="Cases" tabIndex={-1}>
+        {browseHome && <header className="cases-home-heading"><h1>Explore cases</h1><p>Open a signaling Case to read its flow and message details.</p></header>}
         <div className="relative shrink-0 border-b border-slate-200 px-4 pb-3 pt-4">
           <label htmlFor={`${pickerId}-search`} className="mb-2 block pr-10 text-sm font-semibold text-slate-900">Search cases</label>
-          <div className="flex h-10 min-w-0 items-center gap-2 rounded-md border border-slate-300 bg-slate-50 pl-3 pr-1 has-[>input:focus-visible]:outline has-[>input:focus-visible]:outline-2 has-[>input:focus-visible]:outline-offset-2 has-[>input:focus-visible]:outline-blue-600">
-            <Search className="pointer-events-none h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-            <input ref={searchInput} id={`${pickerId}-search`} aria-label="Search cases" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Case title or number"
-              className="h-full min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 text-sm text-slate-900 placeholder:text-slate-600 focus-visible:![outline-style:none] [&::-webkit-search-cancel-button]:hidden" />
-            {search && <button type="button" aria-label="Clear search" title="Clear search" onClick={() => { setSearch(''); searchInput.current?.focus(); }}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded text-slate-600 hover:bg-slate-200 focus-visible:-outline-offset-2"><X className="h-4 w-4" aria-hidden="true" /></button>}
-          </div>
+          <WorkspaceSearch ref={searchInput} id={`${pickerId}-search`} aria-label="Search cases" value={search}
+            onValueChange={setSearch} clearLabel="Clear search" placeholder="Case title or number" />
           <button type="button" onClick={closePicker} aria-label="Close case list" title="Close case list"
             className="absolute right-3 top-2 grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden="true" /></button>
         </div>
@@ -498,7 +495,11 @@ export default function AatCasesMode({ renderCase, defaultCase, activeSection, s
               <p>{listError}</p><button type="button" onClick={() => setCatalogAttempt(attempt => attempt + 1)}
                 className="rounded border border-blue-200 px-3 py-1.5 font-medium text-blue-700 hover:bg-blue-50 focus-visible:outline-blue-500">Retry catalog</button>
             </div>
-            : <div role={loading ? 'status' : undefined} className="flex flex-1 items-center justify-center text-sm text-gray-500">{loading && linkedCaseId ? 'Loading linked case…' : 'Select a case'}</div>}
+            : <div role={loading ? 'status' : undefined} className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-sm text-slate-600">
+              {loading && linkedCaseId ? 'Loading linked case…' : <><p>Select a case</p>
+                {!pickerOpen && <button className="workspace-button" type="button" onClick={() => setPickerOpen(true)}>Browse cases <ArrowRight size={14} aria-hidden="true" /></button>}
+              </>}
+            </div>}
       </section>
       </div>
     </div>

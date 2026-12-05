@@ -49,7 +49,7 @@ export default function TopologyView({ services, selectedService, selectedTempla
         <label htmlFor={templateId} className="text-xs font-medium text-slate-700">Active template</label>
         <select id={templateId} value={template.id} onChange={event => onSelectTemplate?.(event.target.value)}
           className="min-w-0 max-w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-          {service.templates.map(item => <option key={item.id} value={item.id}>{item.scenario ? `${item.scenario} · ${item.id}` : item.id}</option>)}
+          {service.templates.map((item, index) => <option key={item.id} value={item.id}>Template {index + 1}</option>)}
         </select>
       </div>
       <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
