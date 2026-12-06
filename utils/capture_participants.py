@@ -1026,9 +1026,9 @@ def gtpv2_control_header(proto, udp):
 def gtpv2_control_role(proto, source, header):
     """Bind the applicable top-level control F-TEID to this packet's sender."""
     kind, seq, *_ = header
-    if kind not in ('32', '33', '36'):
+    if kind not in ('32', '33', '36', '166', '167'):
         return None
-    # TS 29.274 V17.9.0 §§7.2.1, 7.2.2 and 8.22.
+    # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.9.1, 7.2.18–19 and 8.22.
     by_instance = defaultdict(list)
     for ie in proto:
         if [node.get('show') for node in ie.findall('./field[@name="gtpv2.ie_type"]')] != ['87']:
@@ -1047,7 +1047,8 @@ def gtpv2_control_role(proto, source, header):
     witness, = interfaces
     role = {('32', '0', '10'): 'MME', ('32', '0', '17'): 'SGSN', ('32', '0', '6'): 'SGW',
             ('36', '0', '10'): 'MME', ('36', '0', '17'): 'SGSN', ('36', '0', '6'): 'SGW',
-            ('33', '0', '11'): 'SGW', ('33', '1', '7'): 'PGW'}.get((kind, instance, witness.get('show')))
+            ('33', '0', '11'): 'SGW', ('33', '1', '7'): 'PGW', ('166', '0', '10'): 'MME',
+            ('166', '0', '17'): 'SGSN', ('167', '0', '11'): 'SGW'}.get((kind, instance, witness.get('show')))
     addresses = [node.get('show', '') for name in ('gtpv2.f_teid_ipv4', 'gtpv2.f_teid_ipv6')
                  for node in ie.findall(f'./field[@name="{name}"]')]
     try:
@@ -1107,7 +1108,7 @@ def _endpoint_key(message, side, selectors):
     return (*key, 'unbound GTPv2-C') if side in message.get('_gtpv2UnboundSides', ()) else key
 
 
-def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_senders):
+def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, local_senders):
     """Track bearer procedures and session deletion against observed control tunnels."""
     # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1, 7.2.10.1 and 7.2.11.1–3.
     # §§7.2.21–22 release access bearers on S11 while retaining control tunnels.
@@ -1195,10 +1196,11 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
             # Failure Indication is independent of the notification transaction.
             if kind == '70' and failure_origins[message['id']] in ([], [origin_type]):
                 message['_gtpv2UnboundSides'].discard('source')
-        if sender := delete_senders.get(message['id']):
+        if sender := local_senders.get(message['id']):
             role, field_id, _, _, _ = sender
             message['_gtpv2UnboundSides'].discard('source')
-            witnesses[message['id']] = (role, None, 'GTPv2-C Delete Session sender F-TEID'), field_id
+            procedure = 'Delete Session' if kind == '36' else 'Create Indirect Data Forwarding Tunnel'
+            witnesses[message['id']] = (role, None, f'GTPv2-C {procedure} sender F-TEID'), field_id
         if not prior:
             continue
         request, request_kind, request_tunnel, _, _ = prior[0]
@@ -1214,9 +1216,14 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
                 correct_direction = tunnel == session_requester
             else:
                 correct_direction = request_tunnel == session_requester
-            if (correct_direction
-                    and retired.get(request_tunnel, [0]) < opened < request['order']
-                    and last_retired < opened):
+            on_live_session = (correct_direction and retired.get(request_tunnel, [0]) < opened < request['order']
+                               and last_retired < opened)
+            # A different forwarding SGW can be contacted with TEID zero (§5.5.2).
+            # Both advertised control endpoints identify the exchange without opening a PDN session.
+            new_forwarding_peer = (kind == '167' and accepted and not reused and request_tunnel[1] == '00000000'
+                                   and sender and all((witness := local_senders.get(item['id']))
+                                                      and witness[4] == tunnel[1] for item, *_ in prior))
+            if on_live_session or new_forwarding_peer:
                 for item, *_ in prior:
                     item['_gtpv2UnboundSides'].clear()
                 message['_gtpv2UnboundSides'].clear()
@@ -1225,9 +1232,9 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
                           or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior))
         missing_pair = (kind in ('37', '171', '177') or reused) and opened >= request['order']
         if missing_target or missing_pair:
-            sender = delete_senders.get(request['id'])
+            sender = local_senders.get(request['id'])
             if (kind == '37' and accepted and not reused and request_tunnel[1] != '00000000' and sender
-                    and all((repeat := delete_senders.get(item['id'])) and repeat[0] == sender[0]
+                    and all((repeat := local_senders.get(item['id'])) and repeat[0] == sender[0]
                             and repeat[4] == tunnel[1] for item, *_ in prior)):
                 # The accepted exchange identifies the peers even if capture started after setup.
                 # It does not establish a tunnel or change its tracked lifetime.
@@ -1242,7 +1249,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
                 )
             continue
         if kind == '37' and any(
-                sender[4] != tunnel[1] for item, *_ in prior if (sender := delete_senders.get(item['id']))):
+                sender[4] != tunnel[1] for item, *_ in prior if (sender := local_senders.get(item['id']))):
             continue
         for repeated_request, *_ in prior:
             repeated_request['_gtpv2UnboundSides'].discard('source')
@@ -1326,7 +1333,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     gtp_advertised = defaultdict(list)
     gtp_allocations = {}
     gtp_witnesses = {}
-    gtp_delete_senders = {}
+    gtp_local_senders = {}
     for message in messages:
         if (evidence := message.get('_gtpv2ControlRole')) and evidence[0] == 'SGW' and evidence[3] == '32':
             selectors = _selectors(message, 'source', None)
@@ -1338,8 +1345,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if not (gtp := message.pop('_gtpv2ControlRole', None)):
             continue
         role, field_id, seq, kind, teid = gtp
-        if kind == '36':
-            gtp_delete_senders[message['id']] = gtp
+        if kind in ('36', '166', '167'):
+            gtp_local_senders[message['id']] = gtp
             continue
         source = _selectors(message, 'source', None)
         if not source:
@@ -1356,7 +1363,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         gtp_advertised[tunnel].append(message['order'])
         gtp_allocations[message['id']] = tunnel
         gtp_witnesses[message['id']] = roles, field_id
-    _scope_gtpv2_sessions(messages, gtp_advertised, gtp_allocations, gtp_witnesses, gtp_delete_senders)
+    _scope_gtpv2_sessions(messages, gtp_advertised, gtp_allocations, gtp_witnesses, gtp_local_senders)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
