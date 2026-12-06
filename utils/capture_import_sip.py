@@ -49,7 +49,7 @@ def via_hops(proto):
             if name == 'sip.Via.transport':
                 if hop is not None:
                     hops.append(hop)
-                hop = {}
+                hop = {'sip.Via.transport': child.get('show', '').upper()}
             elif name in ('sip.Via.sent-by.address', 'sip.Via.sent-by.port', 'sip.Via.branch'):
                 if hop is None:
                     hop = {}
@@ -59,7 +59,7 @@ def via_hops(proto):
         if hop is not None:
             hops.append(hop)
     return [(hop.get('sip.Via.branch', ''), hop.get('sip.Via.sent-by.address', '').lower(),
-             hop.get('sip.Via.sent-by.port', '')) for hop in hops]
+             hop.get('sip.Via.sent-by.port', ''), hop.get('sip.Via.transport', '')) for hop in hops]
 
 
 def collect_sip(proto, message, groups, scope):
@@ -83,7 +83,7 @@ def collect_sip(proto, message, groups, scope):
     vias = via_hops(proto)
     if not vias:
         return
-    branch, host, port = vias[0]
+    branch, host, port, _ = vias[0]
     from_tag = field(proto, 'sip.from.tag')
     to_tag = field(proto, 'sip.to.tag')
     if (not branch.startswith('z9hG4bK') or not (host and call_id and from_tag)
@@ -106,7 +106,7 @@ def collect_sip(proto, message, groups, scope):
     signature = (uri, to_tag, message['sourceKey'], message['targetKey'])
     groups.setdefault(key, []).append((message, to_tag, signature))
     if ((method == 'INVITE' or (not status and method != 'CANCEL')) and caller and callee
-            and all(hop_branch.startswith('z9hG4bK') and hop_host for hop_branch, hop_host, _ in vias)):
+            and all(hop_branch.startswith('z9hG4bK') and hop_host for hop_branch, hop_host, _, _ in vias)):
         message['_sipPath'] = {
             'dialog': (scope, call_id, from_tag, cseq, method,
                        to_tag if method != 'INVITE' else '', caller, callee),
@@ -192,7 +192,8 @@ def label_sip_participants(messages):
     for message, path in members:
         if message['id'] != message['sip']['transactionId'] or len(path['vias']) < 2:
             continue
-        # RFC 3261 section 16.6 adds one Via ahead of the received request's chain.
+        # RFC 3261 section 16.6 adds one Via ahead of the existing values.
+        # The remaining hops must retain their advertised transports.
         parent = requests.get((path['dialog'], path['vias'][1:]), ())
         if not parent and message['sip']['method'] == 'INVITE' and not message['_sipSession']['to'][0]:
             candidates = rewritten_candidates.get((path['dialog'][:-1], path['vias'][1:]), ())
