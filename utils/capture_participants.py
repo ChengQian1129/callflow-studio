@@ -1166,16 +1166,27 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, local_se
     for message, kind, tunnel, accepted, _ in events:
         order = message['order']
         prior, reused = partners.get(message['id'], ((), False))
-        if kind == '33' and accepted and prior:
+        if kind == '33' and prior:
             request = prior[0][0]
-            if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
+            if allocations.get(request['id']) == tunnel:
                 requester_role = witnesses[request['id']][0][0]
-                s4_or_s11 = requester_role in ('MME', 'SGSN') and witnesses[message['id']][0][0] == 'SGW'
-                established[frozenset((local, tunnel))] = (order, tunnel, s4_or_s11)
-                if s4_or_s11:
-                    origin_type = '0' if requester_role == 'MME' else '1'
-                    notification_targets[tunnel] = ('176', order, local, origin_type)
-                    notification_targets[local] = ('177', order, tunnel, origin_type)
+                if requester_role == 'SGW' and (sender := local_senders.get(message['id'])):
+                    role, field_id, _, _, teid = sender
+                    selectors = _selectors(message, 'source', None)
+                    local = (_endpoint_key(message, 'source', selectors), teid)
+                    advertised[local].append(order)
+                    allocations[message['id']] = local
+                    witnesses[message['id']] = (
+                        (role, None, 'GTPv2-C control F-TEID and S5/S8 request', request['packetLocations'][0]['frame']),
+                        field_id,
+                    )
+                if accepted and (local := allocations.get(message['id'])):
+                    s4_or_s11 = requester_role in ('MME', 'SGSN') and witnesses[message['id']][0][0] == 'SGW'
+                    established[frozenset((local, tunnel))] = (order, tunnel, s4_or_s11)
+                    if s4_or_s11:
+                        origin_type = '0' if requester_role == 'MME' else '1'
+                        notification_targets[tunnel] = ('176', order, local, origin_type)
+                        notification_targets[local] = ('177', order, tunnel, origin_type)
         if kind not in GTPV2_SCOPED_MESSAGES:
             continue
         if primary := repeated_responses.get(message['id']):
@@ -1329,36 +1340,21 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if radio and radio.get('scope') and radio.get('ueId') is not None:
             radio_context_ids[radio['scope']].add(radio['ueId'])
     votes = defaultdict(dict)
-    s5_requests = defaultdict(list)
     gtp_advertised = defaultdict(list)
     gtp_allocations = {}
     gtp_witnesses = {}
     gtp_local_senders = {}
     for message in messages:
-        if (evidence := message.get('_gtpv2ControlRole')) and evidence[0] == 'SGW' and evidence[3] == '32':
-            selectors = _selectors(message, 'source', None)
-            if selectors:
-                digest = message['_gtpv2ControlHeader'][4]
-                s5_requests[(_endpoint_key(message, 'source', selectors), evidence[2], evidence[4])].append(
-                    (message['order'], digest))
-    for message in messages:
         if not (gtp := message.pop('_gtpv2ControlRole', None)):
             continue
-        role, field_id, seq, kind, teid = gtp
-        if kind in ('36', '166', '167'):
+        role, field_id, _, kind, teid = gtp
+        if role == 'PGW' or kind in ('36', '166', '167'):
             gtp_local_senders[message['id']] = gtp
             continue
         source = _selectors(message, 'source', None)
         if not source:
             continue
         roles = (role, None, 'GTPv2-C control F-TEID')
-        if role == 'PGW':
-            target = _selectors(message, 'target', None)
-            remote_teid = message['_gtpv2ControlHeader'][2]
-            requests = s5_requests.get((_endpoint_key(message, 'target', target), seq, remote_teid), ())
-            if not (_same_gtpv2_pdu([digest for _, digest in requests]) and requests[-1][0] < message['order']):
-                continue
-            roles = (role, None, 'GTPv2-C control F-TEID and S5/S8 request', requests[0][0][0])
         tunnel = (_endpoint_key(message, 'source', source), teid)
         gtp_advertised[tunnel].append(message['order'])
         gtp_allocations[message['id']] = tunnel
