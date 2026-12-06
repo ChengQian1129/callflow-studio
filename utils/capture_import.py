@@ -842,11 +842,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             association = _sctp_association(physical_transport, locators)
                             if association:
                                 meta['_diameterAssociation'] = association
-                    ports = [fields(physical_transport, f'{transport_name}.{side}port') for side in ('src', 'dst')]
-                    if direct and all(len(items) == 1 and re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
-                                      and 1 <= int(items[0].get('show')) <= 65535 for items in ports):
+                    if direct and (sockets := observed_transport_sockets(preceding, physical_transport, node_ids)):
+                        meta['_diameterObservedSockets'] = dict(zip(('source', 'target'), sockets))
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'),
-                            (node_ids[items[0]] for items in ports)))
+                            (socket['fieldIds'][1] for socket in sockets)))
                         if ((transport_name == 'tcp' or association)
                                 and packet.find('.//proto[@name="_ws.malformed"]') is None):
                             if peer_message := diameter_peer_message(proto, node_ids):
