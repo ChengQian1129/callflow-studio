@@ -1009,13 +1009,18 @@ def gtpv2_control_header(proto):
     if len(kinds) == len(seqs) == len(teids) == 1:
         kind, seq, teid = kinds[0].get('show'), seqs[0].get('value', ''), teids[0].get('value', '')
         if re.fullmatch(r'[0-9a-fA-F]{6}', seq) and re.fullmatch(r'[0-9a-fA-F]{8}', teid):
-            return kind, seq.lower(), teid.lower()
+            causes = [ie for ie in proto if
+                      [child.get('show') for child in ie.findall('./field[@name="gtpv2.ie_type"]')] == ['2']
+                      and [child.get('show') for child in ie.findall('./field[@name="gtpv2.instance"]')] == ['0']]
+            accepted = len(causes) == 1 and [
+                node.get('show') for node in causes[0].findall('./field[@name="gtpv2.cause"]')] == ['16']
+            return kind, seq.lower(), teid.lower(), accepted
     return None
 
 
 def gtpv2_control_role(proto, source, header):
     """Bind the applicable top-level control F-TEID to this packet's sender."""
-    kind, seq, _ = header
+    kind, seq, _, _ = header
     if kind not in ('32', '33'):
         return None
     # TS 29.274 V17.9.0 §§7.2.1, 7.2.2 and 8.22.
@@ -1097,34 +1102,60 @@ def _endpoint_key(message, side, selectors):
     return (*key, 'unbound GTPv2-C') if side in message.get('_gtpv2UnboundSides', ()) else key
 
 
-def _scope_gtpv2_modify_bearer(messages, advertised):
-    """Keep Modify Bearer scoped to the recipient TEID and its response."""
+def _scope_gtpv2_sessions(messages, advertised, allocations):
+    """Track bearer and session deletion against observed control tunnels."""
+    # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1 and 7.2.10.1.
+    response_to_request = {'33': '32', '35': '34', '37': '36'}
     exchanges = defaultdict(lambda: ([], []))
+    events = []
     for message in messages:
         header = message.pop('_gtpv2ControlHeader', None)
-        if not header or header[0] not in ('34', '35'):
+        if not header or header[0] not in ('32', '33', '34', '35', '36', '37'):
             continue
-        kind, seq, teid = header
-        unresolved = {'source', 'target'}
+        kind, seq, teid, accepted = header
         source = _selectors(message, 'source', None)
         target = _selectors(message, 'target', None)
         if source and target:
             sender = _endpoint_key(message, 'source', source)
             recipient = _endpoint_key(message, 'target', target)
-            if any(order < message['order'] for order in advertised.get((recipient, teid), ())):
-                unresolved.remove('target')
-            request = kind == '34'
+            request = kind not in response_to_request
             peers = (sender, recipient) if request else (recipient, sender)
-            exchanges[peers, seq][0 if request else 1].append(message)
-        message['_gtpv2UnboundSides'] = unresolved
+            transaction = (peers, response_to_request.get(kind, kind), seq)
+            event = (message, kind, (recipient, teid), accepted)
+            exchanges[transaction][0 if request else 1].append(event)
+            events.append(event)
+        if kind in ('34', '35', '36', '37'):
+            message['_gtpv2UnboundSides'] = {'source', 'target'}
+
+    partners = {}
     for requests, responses in exchanges.values():
-        if len(requests) != 1 or len(responses) != 1:
+        if len(requests) == len(responses) == 1 and requests[0][0]['order'] < responses[0][0]['order']:
+            partners[responses[0][0]['id']] = requests[0]
+    established, retired = {}, {}
+    for message, kind, tunnel, accepted in events:
+        order = message['order']
+        prior = partners.get(message['id'])
+        if kind == '33' and accepted and prior:
+            request, _, _, _ = prior
+            if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
+                established[frozenset((local, tunnel))] = order
+        if kind not in ('34', '35', '36', '37'):
             continue
-        request, response = requests[0], responses[0]
-        if (request['order'] < response['order']
-                and all('target' not in item['_gtpv2UnboundSides'] for item in (request, response))):
-            request['_gtpv2UnboundSides'].discard('source')
-            response['_gtpv2UnboundSides'].discard('source')
+        if any(retired.get(tunnel, [0]) < start < order for start in advertised.get(tunnel, ())):
+            message['_gtpv2UnboundSides'].discard('target')
+        if not prior:
+            continue
+        request, _, request_tunnel, _ = prior
+        if any('target' in item['_gtpv2UnboundSides'] for item in (request, message)):
+            continue
+        pair = frozenset((request_tunnel, tunnel))
+        if kind == '37' and not (established.get(pair, order) < request['order']):
+            continue
+        request['_gtpv2UnboundSides'].discard('source')
+        message['_gtpv2UnboundSides'].discard('source')
+        if kind == '37' and accepted:
+            established.pop(pair)
+            retired[request_tunnel] = retired[tunnel] = order
 
 
 def _ss7_observed_lane(selectors):
@@ -1325,6 +1356,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 votes[key].setdefault(role, witness)
     s5_requests = defaultdict(list)
     gtp_advertised = defaultdict(list)
+    gtp_allocations = {}
     gtp_witnesses = {}
     for message in messages:
         if (evidence := message.get('_gtpv2ControlRole')) and evidence[0] == 'SGW' and evidence[3] == '32':
@@ -1345,9 +1377,11 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if not (len(requests) == 1 and requests[0] < message['order']):
                 continue
             roles = (role, None, 'GTPv2-C control F-TEID and S5/S8 request', requests[0][0])
-        gtp_advertised[_endpoint_key(message, 'source', source), teid].append(message['order'])
+        tunnel = (_endpoint_key(message, 'source', source), teid)
+        gtp_advertised[tunnel].append(message['order'])
+        gtp_allocations[message['id']] = tunnel
         gtp_witnesses[message['id']] = roles, field_id
-    _scope_gtpv2_modify_bearer(messages, gtp_advertised)
+    _scope_gtpv2_sessions(messages, gtp_advertised, gtp_allocations)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
