@@ -1182,7 +1182,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:
                 proof = {**proof, 'procedureRole': procedure_roles[side]}
-            if (message['protocol'] == 'SCTP' and proof['status'] == 'observed'
+            if (message['protocol'] in ('SCTP', 'M2PA') and proof['status'] == 'observed'
                     and (field_id := message.get('_peerSocketFields', {}).get(side))):
                 proof = {**proof, 'evidence': {**proof['evidence'], 'fieldId': field_id,
                     'messageId': message['id'], 'frame': message['packetLocations'][0]['frame']}}
