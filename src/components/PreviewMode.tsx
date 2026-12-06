@@ -74,6 +74,7 @@ interface PreviewModeProps {
     allowDialogShortcuts?: boolean;
     displayOptions?: PreviewDisplayOption[];
     variantControls?: ReactNode;
+    flowScopeControl?: ReactNode;
     recordedScenario?: RecordedScenarioSelection;
     preferredLaneOrder?: string[];
     initialSelectedStepId?: string;
@@ -159,7 +160,7 @@ function maxSidePanelWidth(containerWidth: number, siblingWidth: number, separat
     return Math.max(minimum, Math.min(containerWidth * 0.8 - siblingWidth, spaceForPanel));
 }
 
-const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSteps, declaredNodes, useInstanceLanes, startWithDetailsCollapsed = false, compactRecordedDetails = false, allowDialogShortcuts = false, displayOptions, variantControls, recordedScenario, preferredLaneOrder, initialSelectedStepId, readingEntry, readingViewRef, restoreReadingView, walkthroughHighlightIds, controlledSelectedStepId, onSelectStep, onSelectSourceStep, selectionRevealEnabled = true, companionReaderOpen = false, onResumeMessageReading, onSelectDescription, onDescriptionPreviewFeedback, draftPreview = false, activeDescriptionId, scenarioOptions: controlledOptions, onScenarioOptionsChange, sourceOperationAccess, publicCaseId, onCopyRecording, onCopyWalkthroughOutlines, onCopyMessageLink, notesOpen: controlledNotesOpen, onNotesOpenChange, notesOwnerId, notesOwnerTitle, notesTriggerRef }: PreviewModeProps) {
+const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSteps, declaredNodes, useInstanceLanes, startWithDetailsCollapsed = false, compactRecordedDetails = false, allowDialogShortcuts = false, displayOptions, variantControls, flowScopeControl, recordedScenario, preferredLaneOrder, initialSelectedStepId, readingEntry, readingViewRef, restoreReadingView, walkthroughHighlightIds, controlledSelectedStepId, onSelectStep, onSelectSourceStep, selectionRevealEnabled = true, companionReaderOpen = false, onResumeMessageReading, onSelectDescription, onDescriptionPreviewFeedback, draftPreview = false, activeDescriptionId, scenarioOptions: controlledOptions, onScenarioOptionsChange, sourceOperationAccess, publicCaseId, onCopyRecording, onCopyWalkthroughOutlines, onCopyMessageLink, notesOpen: controlledNotesOpen, onNotesOpenChange, notesOwnerId, notesOwnerTitle, notesTriggerRef }: PreviewModeProps) {
     const nodeLabels = useMemo(() => previewNodeLabels(nodeLabelSteps ?? sourceSteps), [nodeLabelSteps, sourceSteps]);
     const displayNode = (node: string | undefined) => displayNodeRole(node ? nodeLabels.get(node) ?? node : node);
 
@@ -1696,6 +1697,7 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
                     <summary>Preconditions · {preconditions.length}</summary>
                     <div className="operation-preconditions-list">{preconditions.map(step => <button type="button" key={step.id} aria-pressed={(!notesOpen || dockedNotes) && resolvedSelectedStepId === step.id} onClick={() => selectStep(step.id)}>{step.type === 'generic' ? step.title : ''}</button>)}</div>
                 </details>}
+                {flowScopeControl && <div className="studio-flow-scope">{flowScopeControl}</div>}
                 {/* Top Right Controls Container */}
                 <div className="callflow-preview-toolbar pointer-events-none [&>*]:pointer-events-auto absolute right-6 z-30 flex items-start gap-3" style={{ top: HEADER_HEIGHT + 8 }}>
                     {recordedComparison && <div className="preview-checkpoint-tools flex min-w-0 items-center gap-1.5 text-xs">

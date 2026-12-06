@@ -1,4 +1,6 @@
 import WorkspaceDialog from './WorkspaceDialog';
+import { SegmentedControl } from 'glisse';
+import { desktopEnvironment } from '../utils/desktopEnvironment';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, Copy, Download, Loader2, Upload, X } from 'lucide-react';
 import { useAuth } from '../contexts/useAuth';
@@ -568,6 +570,8 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
     step.capture?.messageIds.some(id => review.exchangeIds.includes(id)))), [review, nearby]);
   const reviewEntry = useMemo(() => review?.fieldId
     ? { stepId: review.focusId, fieldId: review.fieldId, revision: 1, inspect: true } : undefined, [review]);
+  const canShowNearby = Boolean(review && review.steps.length > review.exchangeIds.length);
+  const showGlassScope = canShowNearby && Boolean(desktopEnvironment()?.openFileMenu);
   const selectableReview = review?.exchangeIds.filter(id => !included.has(id) && !selected.has(id)) ?? [];
   const resultButton = (result: CaptureSessionResult, label: string) => <button type="button" className={MESSAGE_LINK}
     disabled={busy} onClick={event => void openPreview({ id: result.messageId }, event.currentTarget, result.fieldId)}
@@ -948,7 +952,7 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
           {review.transactionSize && review.transactionSize > review.exchangeIds.length && <span role="status">
             {review.exchangeIds.length} of {review.transactionSize} SIP transaction observations
           </span>}
-          {review.steps.length > review.exchangeIds.length && <label className="flex items-center gap-1.5">
+          {canShowNearby && !showGlassScope && <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={nearby} onChange={event => setNearby(event.target.checked)} />Show nearby messages
           </label>}
         </div>
@@ -956,6 +960,10 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
           <Suspense fallback={<p role="status" className="p-4 text-xs text-gray-600">Loading Preview…</p>}>
             <PreviewMode steps={reviewSteps} initialSelectedStepId={review.focusId} useInstanceLanes={false}
               readingEntry={reviewEntry}
+              flowScopeControl={showGlassScope ? <SegmentedControl data-theme="light" aria-label="Message scope"
+                value={nearby ? 'nearby' : 'exchange'}
+                items={[{ value: 'exchange', label: 'This exchange' }, { value: 'nearby', label: 'Nearby messages' }]}
+                onValueChange={value => setNearby(value === 'nearby')} /> : undefined}
               compactRecordedDetails allowDialogShortcuts />
           </Suspense>
         </div>
