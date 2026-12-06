@@ -1000,11 +1000,12 @@ def observed_transport_sockets(layers, transport, node_ids):
 
 
 GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '177': '176'}
-GTPV2_SCOPED_MESSAGES = (set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())) - {'32', '33'}
+GTPV2_EXCHANGED_MESSAGES = set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())
+GTPV2_SCOPED_MESSAGES = (GTPV2_EXCHANGED_MESSAGES - {'32', '33'}) | {'70'}
 
 
 def _gtpv2_control_digest(proto, udp, kind, seq, teid):
-    if kind not in GTPV2_SCOPED_MESSAGES and kind not in ('32', '33'):
+    if kind not in GTPV2_EXCHANGED_MESSAGES:
         return None
     payloads = fields(udp, 'udp.payload')
     if len(payloads) != 1:
@@ -1042,7 +1043,9 @@ def gtpv2_control_header(proto, udp):
             accepted = len(causes) == 1 and [
                 node.get('show') for node in causes[0].findall('./field[@name="gtpv2.cause"]')] == ['16']
             seq, teid = seq.lower(), teid.lower()
-            return kind, seq, teid, accepted, _gtpv2_control_digest(proto, udp, kind, seq, teid)
+            origin = [node.get('show') for ie in proto for node in ie.findall('./field[@name="gtpv2.node_type"]')
+                      ] if kind == '70' else []
+            return kind, seq, teid, accepted, _gtpv2_control_digest(proto, udp, kind, seq, teid), origin in ([], ['0'])
     return None
 
 
@@ -1132,14 +1135,14 @@ def _endpoint_key(message, side, selectors):
 
 def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
     """Track bearer and session deletion against observed control tunnels."""
-    # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1, 7.2.10.1 and 7.2.11.1–2.
+    # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1, 7.2.10.1 and 7.2.11.1–3.
     exchanges = defaultdict(lambda: ([], []))
-    events = []
+    events, failure_origins = [], {}
     for message in messages:
         header = message.pop('_gtpv2ControlHeader', None)
         if not header or (header[0] not in GTPV2_SCOPED_MESSAGES and header[0] not in ('32', '33')):
             continue
-        kind, seq, teid, accepted, digest = header
+        kind, seq, teid, accepted, digest, mme_origin = header
         source = _selectors(message, 'source', None)
         target = _selectors(message, 'target', None)
         if source and target:
@@ -1149,7 +1152,10 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
             peers = (sender, recipient) if request else (recipient, sender)
             transaction = (peers, GTPV2_CONTROL_RESPONSES.get(kind, kind), seq)
             event = (message, kind, (recipient, teid), accepted, digest)
-            exchanges[transaction][0 if request else 1].append(event)
+            if kind == '70':
+                failure_origins[message['id']] = mme_origin
+            else:
+                exchanges[transaction][0 if request else 1].append(event)
             events.append(event)
         if kind in GTPV2_SCOPED_MESSAGES:
             message['_gtpv2UnboundSides'] = {'source', 'target'}
@@ -1185,8 +1191,8 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
             if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
                 established[frozenset((local, tunnel))] = order
                 if witnesses[request['id']][0][0] == 'MME':
-                    notification_targets[tunnel] = ('176', order)
-                    notification_targets[local] = ('177', order)
+                    notification_targets[tunnel] = ('176', order, local)
+                    notification_targets[local] = ('177', order, tunnel)
         if kind not in GTPV2_SCOPED_MESSAGES:
             continue
         if primary := repeated_responses.get(message['id']):
@@ -1194,11 +1200,15 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
             continue
         last_retired = retired.get(tunnel, [0])
         known_target = any(last_retired < start < order for start in advertised.get(tunnel, ()))
-        if kind in ('176', '177'):
-            expected_kind, opened = notification_targets.get(tunnel, (None, order))
-            known_target = kind == expected_kind and last_retired < opened < order
+        if kind in ('70', '176', '177'):
+            expected_kind, opened, peer = notification_targets.get(tunnel, (None, order, None))
+            known_target = (('177' if kind == '70' else kind) == expected_kind
+                            and last_retired < opened < order and retired.get(peer, [0]) < opened)
         if known_target:
             message['_gtpv2UnboundSides'].discard('target')
+            # Failure Indication is a separate, one-way message on the active S11 tunnel.
+            if kind == '70' and failure_origins[message['id']]:
+                message['_gtpv2UnboundSides'].discard('source')
         if not prior:
             continue
         request, _, request_tunnel, _, _ = prior[0]
