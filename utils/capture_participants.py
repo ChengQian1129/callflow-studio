@@ -969,7 +969,7 @@ def ss7_point_codes(carrier, node_ids):
     return codes
 
 
-GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '177': '176'}
+GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '171': '170', '177': '176'}
 GTPV2_EXCHANGED_MESSAGES = set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())
 GTPV2_SCOPED_MESSAGES = (GTPV2_EXCHANGED_MESSAGES - {'32', '33'}) | {'70'}
 
@@ -1105,6 +1105,7 @@ def _endpoint_key(message, side, selectors):
 def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
     """Track bearer and session deletion against observed control tunnels."""
     # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1, 7.2.10.1 and 7.2.11.1–3.
+    # §§7.2.21–22 release access bearers on S11 while retaining control tunnels.
     exchanges = defaultdict(lambda: ([], []))
     events, failure_origins = [], {}
     for message in messages:
@@ -1171,9 +1172,11 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
             continue
         last_retired = retired.get(tunnel, [0])
         known_target = any(last_retired < start < order for start in advertised.get(tunnel, ()))
-        if kind in ('70', '176', '177'):
+        if kind in ('70', '170', '171', '176', '177'):
             expected_kind, opened, peer, origin_type = notification_targets.get(tunnel, (None, order, None, None))
-            known_target = (('177' if kind == '70' else kind) == expected_kind
+            target_direction = {'70': '177', '170': '177', '171': '176'}.get(kind, kind)
+            known_target = (target_direction == expected_kind
+                            and (kind not in ('170', '171') or origin_type == '0')
                             and last_retired < opened < order and retired.get(peer, [0]) < opened)
         if known_target:
             message['_gtpv2UnboundSides'].discard('target')
@@ -1187,7 +1190,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
                 or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior)):
             continue
         pair = frozenset((request_tunnel, tunnel))
-        if (kind in ('37', '177') or reused) and established.get(pair, order) >= request['order']:
+        if (kind in ('37', '171', '177') or reused) and established.get(pair, order) >= request['order']:
             continue
         for repeated_request, *_ in prior:
             repeated_request['_gtpv2UnboundSides'].discard('source')
