@@ -358,7 +358,15 @@ def s1ap_roles(proto):
         'MMEConfigurationUpdateFailure': ('eNB', 'MME'),
         'ENBDirectInformationTransfer': ('eNB', 'MME'),
         'MMEDirectInformationTransfer': ('MME', 'eNB'),
+        # TS 36.413 V17.6.0 §§9.1.7.4–9.1.7.5.
+        'NASNonDeliveryIndication': ('eNB', 'MME'),
+        'RerouteNASRequest': ('MME', 'eNB'),
     }
+    if proto.find('./field[@name="s1ap.S1AP_PDU"]') is not None:
+        outer = _ran_pdu_message(proto, outer_only=True)
+        if outer and (roles := directions.get(outer[1])):
+            return (*roles, 'S1AP ' + outer[1])
+        return None
     matches = [message for message in directions if fields(proto, 's1ap.' + message + '_element')]
     if len(matches) == 1:
         message, = matches
@@ -404,7 +412,8 @@ def _ran_pdu_message(proto, *, outer_only=False):
     kind = wrapper.get('name', '').removeprefix(protocol + '.').removesuffix('_element')
     if kind not in ('initiatingMessage', 'successfulOutcome', 'unsuccessfulOutcome'):
         return None
-    value_name = 'initiatingMessagevalue' if kind == 'initiatingMessage' and protocol in ('f1ap', 'e1ap', 'ngap') else kind + '_value'
+    value_name = (kind + 'value' if kind == 'initiatingMessage' and protocol in ('f1ap', 'e1ap', 'ngap', 's1ap')
+                  else kind + '_value')
     values = [node for node in wrapper if node.get('name') == f'{protocol}.{value_name}_element']
     if len(values) != 1 or len(values[0]) != 1:
         return None

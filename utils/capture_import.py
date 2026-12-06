@@ -585,14 +585,14 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             sbi_payload = False
             radio_marker = name in ('nr-rrc', 'lte-rrc') and proto.get('hide') == 'yes' and not len(proto)
             access_payload = False
-            nested_ngap = False
+            nested_access_pdu = False
             rls_subtree = simulated_radio and name == 'nr-rrc' and radio_marker
             carrier_id = None
             carrier_proto = None
             while ancestor is not None:
                 ancestor_name = ancestor.get('name')
-                if name == 'ngap' and ancestor.tag == 'proto' and ancestor_name == 'ngap':
-                    nested_ngap = True
+                if name in ('ngap', 's1ap') and ancestor.tag == 'proto' and ancestor_name == name:
+                    nested_access_pdu = True
                 if name in ('nas-5gs', 'nas-eps') and ancestor_name in ('nas-5gs', 'nas-eps'):
                     nested_nas = True
                 if simulated_radio and name == 'nr-rrc' and ancestor.tag == 'proto' and ancestor_name == name:
@@ -605,7 +605,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     carrier_id = occurrences.get(ancestor)
                     carrier_proto = ancestor
                 ancestor = parents.get(ancestor)
-            excluded = (proto in tunneled or nested_nas or nested_ngap or rls_subtree or sbi_payload
+            excluded = (proto in tunneled or nested_nas or nested_access_pdu or rls_subtree or sbi_payload
                         or access_payload or (recorded_radio and radio_marker))
             if excluded and proto not in template_matches:
                 continue
