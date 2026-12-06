@@ -968,7 +968,29 @@ def ss7_point_codes(carrier, node_ids):
     return codes
 
 
-def gtpv2_control_header(proto):
+def _gtpv2_control_digest(proto, udp, kind, seq, teid):
+    if kind not in ('32', '33', '34', '35', '36', '37'):
+        return None
+    payloads = fields(udp, 'udp.payload')
+    if len(payloads) != 1:
+        return None
+    payload, = payloads
+    try:
+        datagram = bytes.fromhex(payload.get('value', ''))
+        start = int(proto.get('pos', '')) - int(payload.get('pos', ''))
+        size = int(proto.get('size', ''))
+    except ValueError:
+        return None
+    if start < 0 or size < 12 or start + size > len(datagram) or payload.get('size') != str(len(datagram)):
+        return None
+    data = datagram[start:start + size]
+    if (int.from_bytes(data[2:4], 'big') + 4 != size or data[0] >> 5 != 2 or not (data[0] & 8)
+            or data[1] != int(kind) or data[4:8].hex() != teid or data[8:11].hex() != seq):
+        return None
+    return hashlib.sha256(data).digest()
+
+
+def gtpv2_control_header(proto, udp):
     versions = fields(proto, 'gtpv2.version')
     if (len(versions) != 1 or versions[0].get('show') != '2'
             or proto.find('.//proto[@name="_ws.malformed"]') is not None):
@@ -984,13 +1006,14 @@ def gtpv2_control_header(proto):
                       and [child.get('show') for child in ie.findall('./field[@name="gtpv2.instance"]')] == ['0']]
             accepted = len(causes) == 1 and [
                 node.get('show') for node in causes[0].findall('./field[@name="gtpv2.cause"]')] == ['16']
-            return kind, seq.lower(), teid.lower(), accepted
+            seq, teid = seq.lower(), teid.lower()
+            return kind, seq, teid, accepted, _gtpv2_control_digest(proto, udp, kind, seq, teid)
     return None
 
 
 def gtpv2_control_role(proto, source, header):
     """Bind the applicable top-level control F-TEID to this packet's sender."""
-    kind, seq, _, _ = header
+    kind, seq, *_ = header
     if kind not in ('32', '33'):
         return None
     # TS 29.274 V17.9.0 §§7.2.1, 7.2.2 and 8.22.
@@ -1081,7 +1104,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
         header = message.pop('_gtpv2ControlHeader', None)
         if not header or header[0] not in ('32', '33', '34', '35', '36', '37'):
             continue
-        kind, seq, teid, accepted = header
+        kind, seq, teid, accepted, digest = header
         source = _selectors(message, 'source', None)
         target = _selectors(message, 'target', None)
         if source and target:
@@ -1090,41 +1113,58 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
             request = kind not in response_to_request
             peers = (sender, recipient) if request else (recipient, sender)
             transaction = (peers, response_to_request.get(kind, kind), seq)
-            event = (message, kind, (recipient, teid), accepted)
+            event = (message, kind, (recipient, teid), accepted, digest)
             exchanges[transaction][0 if request else 1].append(event)
             events.append(event)
         if kind in ('34', '35', '36', '37'):
             message['_gtpv2UnboundSides'] = {'source', 'target'}
 
-    partners = {}
+    partners, repeated_responses = {}, {}
     for requests, responses in exchanges.values():
-        if len(requests) == len(responses) == 1 and requests[0][0]['order'] < responses[0][0]['order']:
-            partners[responses[0][0]['id']] = requests[0]
+        if not (_same_gtpv2_pdu([item[4] for item in requests])
+                and _same_gtpv2_pdu([item[4] for item in responses])):
+            continue
+        primary = responses[0][0]
+        if requests[-1][0]['order'] < primary['order']:
+            partners[primary['id']] = requests
+            for repeated, *_ in responses[1:]:
+                repeated_responses[repeated['id']] = primary
+                if allocation := allocations.get(repeated['id']):
+                    advertised[allocation].remove(repeated['order'])
     established, retired = {}, {}
-    for message, kind, tunnel, accepted in events:
+    for message, kind, tunnel, accepted, _ in events:
         order = message['order']
-        prior = partners.get(message['id'])
+        prior = partners.get(message['id'], ())
         if kind == '33' and accepted and prior:
-            request, _, _, _ = prior
+            request = prior[0][0]
             if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
                 established[frozenset((local, tunnel))] = order
         if kind not in ('34', '35', '36', '37'):
+            continue
+        if primary := repeated_responses.get(message['id']):
+            message['_gtpv2UnboundSides'] = primary['_gtpv2UnboundSides'].copy()
             continue
         if any(retired.get(tunnel, [0]) < start < order for start in advertised.get(tunnel, ())):
             message['_gtpv2UnboundSides'].discard('target')
         if not prior:
             continue
-        request, _, request_tunnel, _ = prior
-        if any('target' in item['_gtpv2UnboundSides'] for item in (request, message)):
+        request, _, request_tunnel, _, _ = prior[0]
+        if ('target' in message['_gtpv2UnboundSides']
+                or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior)):
             continue
         pair = frozenset((request_tunnel, tunnel))
         if kind == '37' and not (established.get(pair, order) < request['order']):
             continue
-        request['_gtpv2UnboundSides'].discard('source')
+        for repeated_request, *_ in prior:
+            repeated_request['_gtpv2UnboundSides'].discard('source')
         message['_gtpv2UnboundSides'].discard('source')
         if kind == '37' and accepted:
             established.pop(pair)
             retired[request_tunnel] = retired[tunnel] = order
+
+
+def _same_gtpv2_pdu(digests):
+    return len(digests) == 1 or bool(digests and digests[0] and all(digest == digests[0] for digest in digests))
 
 
 def _ss7_observed_lane(selectors):
@@ -1201,7 +1241,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if (evidence := message.get('_gtpv2ControlRole')) and evidence[0] == 'SGW' and evidence[3] == '32':
             selectors = _selectors(message, 'source', None)
             if selectors:
-                s5_requests[(_endpoint_key(message, 'source', selectors), evidence[2])].append(message['order'])
+                digest = message['_gtpv2ControlHeader'][4]
+                s5_requests[(_endpoint_key(message, 'source', selectors), evidence[2])].append((message['order'], digest))
     for message in messages:
         if not (gtp := message.pop('_gtpv2ControlRole', None)):
             continue
@@ -1213,9 +1254,9 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if role == 'PGW':
             target = _selectors(message, 'target', None)
             requests = s5_requests.get((_endpoint_key(message, 'target', target), seq), ())
-            if not (len(requests) == 1 and requests[0] < message['order']):
+            if not (_same_gtpv2_pdu([digest for _, digest in requests]) and requests[-1][0] < message['order']):
                 continue
-            roles = (role, None, 'GTPv2-C control F-TEID and S5/S8 request', requests[0][0])
+            roles = (role, None, 'GTPv2-C control F-TEID and S5/S8 request', requests[0][0][0])
         tunnel = (_endpoint_key(message, 'source', source), teid)
         gtp_advertised[tunnel].append(message['order'])
         gtp_allocations[message['id']] = tunnel
