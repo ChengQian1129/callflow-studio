@@ -991,8 +991,8 @@ def _selectors(message, direction, carrier):
             'protocol': protocol,
             'sectionNumber': location.get('sectionNumber') or '0',
             'interfaceId': location.get('interfaceId') or '0', 'connection': connection,
-            **({'accessVlans': message['_sctpPathVlans']}
-               if protocol in ('NGAP', 'S1AP') and message.get('_sctpPathVlans') else {}),
+            **({'sctpPathVlans': message['_sctpPathVlans']}
+               if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'SCTP') and message.get('_sctpPathVlans') else {}),
             **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
                 'networkAppearance': point_codes.get('networkAppearance', ''),
                 'pointCodeVlans': message.get('_ss7Vlans', ())}
@@ -1201,7 +1201,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     # A multihomed peer can change destination during this
                     # association. Keep each observed local socket distinct.
                     observed_lane = ('sctp-control', sctp_control['scope'], selectors['address'],
-                                     selectors['port'], selectors['peerPort'])
+                                     selectors['port'], selectors['peerPort'], selectors.get('sctpPathVlans', ()))
                 socket_basis = ('SCTP socket in observed association' if selectors and selectors['connection']
                                 else 'SCTP socket in observed packet')
                 socket_evidence = {'basis': socket_basis, 'messageId': message['id'],
@@ -1259,7 +1259,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     cache[key] = (observed_lane, label, {'status': 'unresolved', 'reason': 'No scoped node evidence'})
             if (node_config is None and key in observed_sockets and selectors['connection']
                     and '_sctpPathVlans' in message):
-                path = (message['_sctpPathVlans'], *(value for name, value in selectors.items() if name != 'protocol'))
+                path = tuple(value for name, value in selectors.items() if name != 'protocol')
                 if message['protocol'] in ('X2AP', 'XNAP'):
                     access_socket_lanes[path].add(cache[key][0])
                 elif message['protocol'] == 'SCTP':
