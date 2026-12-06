@@ -320,6 +320,17 @@ def s1ap_roles(proto):
         'HandoverRequest': ('MME', 'eNB'),
         'PathSwitchRequestAcknowledge': ('MME', 'eNB'),
         'PathSwitchRequestFailure': ('MME', 'eNB'),
+        # TS 36.413 V17.6.0 §§9.1.5.13–9.1.5.14, 9.1.8.7–9.1.8.12 and 8.13–8.14.
+        'ENBStatusTransfer': ('eNB', 'MME'),
+        'MMEStatusTransfer': ('MME', 'eNB'),
+        'ENBConfigurationUpdate': ('eNB', 'MME'),
+        'ENBConfigurationUpdateAcknowledge': ('MME', 'eNB'),
+        'ENBConfigurationUpdateFailure': ('MME', 'eNB'),
+        'MMEConfigurationUpdate': ('MME', 'eNB'),
+        'MMEConfigurationUpdateAcknowledge': ('eNB', 'MME'),
+        'MMEConfigurationUpdateFailure': ('eNB', 'MME'),
+        'ENBDirectInformationTransfer': ('eNB', 'MME'),
+        'MMEDirectInformationTransfer': ('MME', 'eNB'),
     }
     matches = [message for message in directions if fields(proto, 's1ap.' + message + '_element')]
     if len(matches) == 1:
