@@ -5,7 +5,7 @@ from ipaddress import ip_address
 import json
 import re
 
-from lab_capture import fields
+from lab_capture import field, fields
 
 
 CONFIG_LIMIT = 64 * 1024
@@ -1002,7 +1002,8 @@ def _selectors(message, direction, carrier):
     elif transport == 'SCTP':
         association = (carrier.get('association') if carrier else
                        message.get('_s1Association') or message.get('_splitRanAssociation')
-                       or message.get('_ss7Association') or message.get('_sctpControlAssociation'))
+                       or message.get('_ss7Association') or message.get('_sctpControlAssociation')
+                       or message.get('_diameterAssociation'))
         if association:
             connection = 'sctp:' + association['index']
     try:
@@ -1087,9 +1088,135 @@ def _observed_host_alias(rules, port):
     return candidates[0] if len(candidates) == 1 else None
 
 
+DIAMETER_PEER_PURPOSES = {
+    ('0', '257'): 'Capability',
+    ('16777251', '318'): 'Authentication',
+    ('16777216', '301'): 'ServerAssignment',
+    ('16777216', '302'): 'LocationQuery',
+    ('16777216', '303'): 'MultimediaAuthentication',
+}
+DIAMETER_ROLE_EVIDENCE = {
+    'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
+    'ServerAssignment': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
+    'LocationQuery': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
+    'MultimediaAuthentication': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
+}
+
+
+def diameter_peer_message(proto, node_ids):
+    def unique(name):
+        found = fields(proto, 'diameter.' + name)
+        return found[0].get('show', '') if len(found) == 1 else ''
+
+    purpose = DIAMETER_PEER_PURPOSES.get(
+        (unique('applicationId'), unique('cmd.code')))
+    if purpose is None or unique('version') != '0x01':
+        return None
+    request = unique('flags.request')
+    if request not in ('True', 'False') or (request == 'False' and unique('Result-Code') != '2001'):
+        return None
+    hop, end = unique('hopbyhopid'), unique('endtoendid')
+    if not all(re.fullmatch(r'0x[0-9a-f]{8}', value, re.IGNORECASE) for value in (hop, end)):
+        return None
+    identity = []
+    for name in ('Origin-Host', 'Origin-Realm'):
+        matching = [node for avp in proto.findall('field[@name="diameter.avp"]')
+                    for node in avp.findall(f'field[@name="diameter.{name}"]')]
+        if len(matching) != 1:
+            return None
+        value = matching[0].get('show', '')
+        if not 1 <= len(value) <= 253 or not all(
+            re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
+            for label in value.rstrip('.').split('.')
+        ):
+            return None
+        identity.append((value.rstrip('.').lower(), node_ids[matching[0]]))
+    field_id = identity[0][1]
+    if purpose in DIAMETER_ROLE_EVIDENCE:
+        if unique('flags.error') != 'False' or any(
+            fields(proto, 'diameter.' + key) for key in ('Proxy-Info', 'Route-Record')
+        ):
+            return None
+    if purpose == 'Authentication':
+        if request == 'True':
+            matching = [node for avp in proto.findall('field[@name="diameter.avp"]')
+                        for node in avp.findall('field[@name="diameter.Requested-EUTRAN-Authentication-Info"]')]
+            if len(matching) != 1 or fields(proto, 'diameter.Requested-UTRAN-GERAN-Authentication-Info'):
+                return None
+        else:
+            matching = fields(proto, 'diameter.E-UTRAN-Vector')
+            if not matching or fields(proto, 'diameter.UTRAN-Vector') or fields(proto, 'diameter.GERAN-Vector'):
+                return None
+        field_id = node_ids[matching[0]]
+    elif purpose == 'MultimediaAuthentication':
+        # TS 29.228 clause 6.3. Require the IMS authentication data at
+        # the upper AVP level on both sides of the successful exchange.
+        if fields(proto, 'diameter.Experimental-Result-Code'):
+            return None
+        matching = [avp for avp in proto.findall('field[@name="diameter.avp"]')
+                    if field(avp, 'diameter.avp.code') == '612'
+                    and field(avp, 'diameter.avp.vendorId') == '10415']
+        if not matching or (request == 'True' and not unique('Server-Name')):
+            return None
+        field_id = node_ids[matching[0]]
+    elif purpose in ('ServerAssignment', 'LocationQuery'):
+        # TS 29.228 clauses 6.1.2 and 6.1.4. Successful location responses
+        # carry the assigned server or selection capabilities.
+        if fields(proto, 'diameter.Experimental-Result-Code'):
+            return None
+        if purpose == 'ServerAssignment':
+            key = 'Server-Assignment-Type' if request == 'True' else 'Result-Code'
+        elif request == 'True':
+            key = 'Public-Identity'
+        else:
+            key = 'Server-Name' if unique('Server-Name') else 'Server-Capabilities'
+        matching = [node for avp in proto.findall('field[@name="diameter.avp"]')
+                    for node in avp.findall(f'field[@name="diameter.{key}"]')]
+        if len(matching) != 1:
+            return None
+        field_id = node_ids[matching[0]]
+    return purpose, (request == 'True', hop, end, identity[0][0], identity[1][0], field_id)
+
+
+def _diameter_peer_evidence(messages, purpose, peers=None):
+    exchanges = defaultdict(lambda: ([], []))
+    for message in messages:
+        capability = message.pop('_diameter' + purpose, None)
+        if capability is None:
+            continue
+        request, hop, end, host, realm, field_id = capability
+        sides = tuple(_selectors(message, side, None) for side in ('source', 'target'))
+        if all(sides):
+            source, target = (_endpoint_key(message, side, selectors)
+                              for side, selectors in zip(('source', 'target'), sides))
+            peer_pair = (source, target) if request else (target, source)
+            frame = message['packetLocations'][0]['frame']
+            exchanges[peer_pair, hop, end][not request].append((source, host, realm, field_id, frame, message['id']))
+    claims = defaultdict(dict)
+    for requests, answers in exchanges.values():
+        if len(requests) != 1 or len(answers) != 1 or requests[0][4] >= answers[0][4]:
+            continue
+        pair = (requests[0], answers[0])
+        if peers is not None:
+            identities = {item[1:3] for item in pair}
+            if len(identities) != 2 or any(set(peers.get(key, {})) != {(host, realm)}
+                                           for key, host, realm, *_ in pair):
+                continue
+        for index, item in enumerate(pair):
+            key, host, realm, field_id, frame, message_id = item
+            label = (host, realm) if peers is None else DIAMETER_ROLE_EVIDENCE[purpose][index]
+            claims[key].setdefault(label, {
+                'basis': ('Diameter Capabilities Exchange Origin-Host' if peers is None
+                          else DIAMETER_ROLE_EVIDENCE[purpose][2]),
+                'fieldId': field_id, 'frame': frame, 'peerFrame': pair[1 - index][4], 'messageId': message_id,
+            })
+    return claims
+
+
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
+    diameter_peers = _diameter_peer_evidence(messages, 'Capability')
     declarations = defaultdict(list)
     for rule in (node_config or {}).get('declarations', ()):
         declarations[rule['address']].append(rule)
@@ -1100,6 +1227,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if radio and radio.get('scope') and radio.get('ueId') is not None:
             radio_context_ids[radio['scope']].add(radio['ueId'])
     votes = defaultdict(dict)
+    for purpose in DIAMETER_ROLE_EVIDENCE:
+        for key, roles in _diameter_peer_evidence(messages, purpose, diameter_peers).items():
+            for role, witness in roles.items():
+                votes[key].setdefault(role, witness)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
@@ -1233,7 +1364,9 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     # association. Keep each observed local socket distinct.
                     observed_lane = ('sctp-control', sctp_control['scope'], selectors['address'],
                                      selectors['port'], selectors['peerPort'], selectors.get('sctpPathVlans', ()))
-                socket_basis = ('SCTP socket in observed association' if selectors and selectors['connection']
+                socket_basis = ('TCP socket in observed Diameter connection' if message['protocol'] == 'DIAMETER'
+                                and message['transport'] == 'TCP'
+                                else 'SCTP socket in observed association' if selectors and selectors['connection']
                                 else 'SCTP socket in observed packet')
                 socket_evidence = {'basis': socket_basis, 'messageId': message['id'],
                                    'frame': message['packetLocations'][0]['frame'], 'fieldId': socket_field} if socket_field else None
@@ -1255,8 +1388,14 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 declared = next(iter(matches)) if len(matches) == 1 else None
                 declared_role = declared[2] if declared else None
                 combined_roles = _specific_roles(roles | ({declared_role} if declared_role else set()))
-                conflict = len(matches) > 1 or len(combined_roles) > 1
-                if conflict:
+                diameter_claims = diameter_peers.get(key, {})
+                diameter_identity = next(iter(diameter_claims.items())) if len(diameter_claims) == 1 else None
+                conflict = len(matches) > 1 or len(combined_roles) > 1 or len(diameter_claims) > 1
+                if conflict and diameter_identity:
+                    (host, _realm), witness = diameter_identity
+                    cache[key] = (key, host, {'status': 'observed', 'evidence': witness,
+                                              'reason': 'Conflicting node evidence'})
+                elif conflict:
                     lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                     cache[key] = (lane, label, {**proof, 'reason': 'Conflicting node evidence'})
                 elif declared:
@@ -1279,6 +1418,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                         'role': resolved_role, 'evidence': evidence or socket_evidence,
                         'declaration': {'filename': node_config['filename'], 'sha256': node_config['sha256'],
                                         'id': identity}})
+                elif diameter_identity:
+                    (host, _realm), witness = diameter_identity
+                    cache[key] = (key, host, {'status': 'observed', 'evidence': witness,
+                                              **({'role': role, 'roleEvidence': evidence} if role else {})})
                 elif evidence:
                     cache[key] = (key, role, {'status': 'observed', 'role': role, 'evidence': evidence})
                 elif socket_evidence:
@@ -1320,6 +1463,13 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if lane in conflicts:
                 lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
+            identity_claims = diameter_peers.get(key, {})
+            if len(identity_claims) == 1:
+                ((host, realm), identity_evidence), = identity_claims.items()
+                proof = {**proof, 'status': 'observed', 'evidence': identity_evidence,
+                         'observedIdentity': {'host': host, 'realm': realm}}
+                if wire_role_evidence := votes.get(key, {}).get(proof.get('role')):
+                    proof['roleEvidence'] = wire_role_evidence
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
             if side in pfcp_sockets:
@@ -1356,6 +1506,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_splitRanAssociation', None)
         message.pop('_ss7Association', None)
         message.pop('_sctpControlAssociation', None)
+        message.pop('_diameterAssociation', None)
         message.pop('_sctpPathVlans', None)
         message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
