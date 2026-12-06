@@ -54,7 +54,9 @@ from utils.capture_import_nr import (
 )
 from utils.capture_import_pfcp import NODE_ID_MESSAGE_TYPES, collect_pfcp, pfcp_role_witnesses
 from utils.capture_import_rls import rls_observation
-from utils.capture_import_sip import collect_sip, label_sip_participants, link_sip_transactions, sip_message_sockets
+from utils.capture_import_sip import (
+    collect_sip, label_sip_participants, link_sip_transactions, scope_sip_vlans, sip_message_sockets,
+)
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
@@ -790,6 +792,16 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     meta['templateFieldIds'] = selected
             if proto in template_matches:
                 record_template(meta, template_matches[proto], template_scope, template_packet, timestamp, node_ids, frame)
+            if name in ('sip', 'pfcp'):
+                tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
+                if tags:
+                    # Ambiguous tags cannot contribute to another packet's scope.
+                    meta['_udpTcpPathVlans'] = (
+                        tuple(int(tag[0].get('show')) for tag in tags)
+                        if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
+                               and int(tag[0].get('show')) <= 4095 for tag in tags)
+                        else ('unresolved', frame)
+                    )
             if name == 'sip':
                 if parents.get(proto) is packet and (sockets := sip_message_sockets(proto, protos[:index], physical_transport, node_ids)):
                     meta['_sipMessageSockets'] = sockets
@@ -797,16 +809,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
             if name == 'pfcp':
-                tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
-                if tags:
-                    # Ambiguous tags cannot contribute to another packet's scope.
-                    meta['_pfcpPathVlans'] = (
-                        tuple(int(tag[0].get('show')) for tag in tags)
-                        if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
-                               and int(tag[0].get('show')) <= 4095 for tag in tags)
-                        else ('unresolved', frame)
-                    )
-                scope = (section or '', locators['interfaceId'], meta.get('_pfcpPathVlans', ()))
+                scope = (section or '', locators['interfaceId'], meta.get('_udpTcpPathVlans', ()))
                 identity_sockets = None
                 identity_scope = None
                 if parents.get(proto) is packet and field(proto, 'pfcp.msg_type') in NODE_ID_MESSAGE_TYPES:
@@ -1010,7 +1013,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
     if timing_mark:
         timing_mark('pdmlParseFinished')
         timing_mark('transactionLinkStarted')
-    link_sip_transactions(sip_groups)
+    link_sip_transactions(scope_sip_vlans(messages, sip_groups))
     _link_http2_exchanges(http_groups)
     if timing_mark:
         timing_mark('transactionLinkFinished')
