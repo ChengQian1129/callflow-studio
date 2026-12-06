@@ -199,8 +199,9 @@ def _label(proto):
                     pass
             return label
     if name == 'sctp':
-        types = [node.get('show') for node in fields(proto, 'sctp.chunk_type')]
-        names = SCTP_ADDRESS_CHUNKS if '0' in types or '64' in types else SCTP_ADDRESS_CHUNKS | SCTP_CONTROL_CHUNKS
+        types = [node.get('show') for node in proto.findall(
+            'field[@name="sctp.chunk"]/field[@name="sctp.chunk_type"]')]
+        names = SCTP_ADDRESS_CHUNKS | SCTP_CONTROL_CHUNKS
         return ' / '.join(dict.fromkeys(names[kind] for kind in types if kind in names))
     if name == 'pim':
         version = field(proto, 'pim.version')
