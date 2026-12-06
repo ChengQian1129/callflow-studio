@@ -856,7 +856,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                               if layer.get('name') in ('ip', 'ipv6', 'udp', 'tcp', 'sctp')]
                 if (parents.get(proto) is packet and meta['transport'] == 'UDP'
                         and transports in (['ip', 'udp'], ['ipv6', 'udp'])
-                        and (header := gtpv2_control_header(proto))):
+                        and (header := gtpv2_control_header(proto, physical_transport))):
                     meta['_gtpv2ControlHeader'] = header
                     if evidence := gtpv2_control_role(proto, meta['src'], header):
                         role, witness, sequence, kind, teid = evidence
