@@ -841,7 +841,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     meta['_logicalRoles'] = (roles, node_ids[proto])
             if (parents.get(proto) is packet and physical_transport is not None
                     and outer_icmp is None
-                    and (name in ('ngap', 's1ap', 'x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
+                    and (name in ('ngap', 's1ap', 'x2ap', 'xnap', 'f1ap', 'e1ap')
+                         or name == 'sctp' and proto is physical_transport
                          or proto in adaptation_messages)):
                 layers = protos[:protos.index(physical_transport) + 1] if proto in adaptation_messages else (
                     protos[:index + 1] if name == 'sctp' else protos[:index])

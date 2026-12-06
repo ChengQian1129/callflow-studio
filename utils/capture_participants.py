@@ -992,7 +992,8 @@ def _selectors(message, direction, carrier):
             'sectionNumber': location.get('sectionNumber') or '0',
             'interfaceId': location.get('interfaceId') or '0', 'connection': connection,
             **({'sctpPathVlans': message['_sctpPathVlans']}
-               if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'SCTP') and message.get('_sctpPathVlans') else {}),
+               if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'F1AP', 'E1AP', 'SCTP')
+               and message.get('_sctpPathVlans') else {}),
             **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
                 'networkAppearance': point_codes.get('networkAppearance', ''),
                 'pointCodeVlans': message.get('_ss7Vlans', ())}
