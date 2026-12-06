@@ -1052,7 +1052,7 @@ def gtpv2_control_header(proto, udp):
 def gtpv2_control_role(proto, source, header):
     """Bind the applicable top-level control F-TEID to this packet's sender."""
     kind, seq, *_ = header
-    if kind not in ('32', '33'):
+    if kind not in ('32', '33', '36'):
         return None
     # TS 29.274 V17.9.0 §§7.2.1, 7.2.2 and 8.22.
     by_instance = defaultdict(list)
@@ -1072,6 +1072,7 @@ def gtpv2_control_role(proto, source, header):
         return None
     witness, = interfaces
     role = {('32', '0', '10'): 'MME', ('32', '0', '17'): 'SGSN', ('32', '0', '6'): 'SGW',
+            ('36', '0', '10'): 'MME', ('36', '0', '17'): 'SGSN', ('36', '0', '6'): 'SGW',
             ('33', '0', '11'): 'SGW', ('33', '1', '7'): 'PGW'}.get((kind, instance, witness.get('show')))
     addresses = [node.get('show', '') for name in ('gtpv2.f_teid_ipv4', 'gtpv2.f_teid_ipv6')
                  for node in ie.findall(f'./field[@name="{name}"]')]
@@ -1133,7 +1134,7 @@ def _endpoint_key(message, side, selectors):
     return (*key, 'unbound GTPv2-C') if side in message.get('_gtpv2UnboundSides', ()) else key
 
 
-def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
+def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_senders):
     """Track bearer and session deletion against observed control tunnels."""
     # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1, 7.2.10.1 and 7.2.11.1–3.
     # §§7.2.21–22 release access bearers on S11 while retaining control tunnels.
@@ -1214,6 +1215,10 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
             # Failure Indication is independent of the notification transaction.
             if kind == '70' and failure_origins[message['id']] in ([], [origin_type]):
                 message['_gtpv2UnboundSides'].discard('source')
+        if sender := delete_senders.get(message['id']):
+            role, field_id, _, _, _ = sender
+            message['_gtpv2UnboundSides'].discard('source')
+            witnesses[message['id']] = (role, None, 'GTPv2-C Delete Session sender F-TEID'), field_id
         if not prior:
             continue
         request, _, request_tunnel, _, _ = prior[0]
@@ -1222,6 +1227,9 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
             continue
         pair = frozenset((request_tunnel, tunnel))
         if (kind in ('37', '171', '177') or reused) and established.get(pair, order) >= request['order']:
+            continue
+        if kind == '37' and any(
+                sender[4] != tunnel[1] for item, *_ in prior if (sender := delete_senders.get(item['id']))):
             continue
         for repeated_request, *_ in prior:
             repeated_request['_gtpv2UnboundSides'].discard('source')
@@ -1435,6 +1443,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     gtp_advertised = defaultdict(list)
     gtp_allocations = {}
     gtp_witnesses = {}
+    gtp_delete_senders = {}
     for message in messages:
         if (evidence := message.get('_gtpv2ControlRole')) and evidence[0] == 'SGW' and evidence[3] == '32':
             selectors = _selectors(message, 'source', None)
@@ -1445,7 +1454,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     for message in messages:
         if not (gtp := message.pop('_gtpv2ControlRole', None)):
             continue
-        role, field_id, seq, _, teid = gtp
+        role, field_id, seq, kind, teid = gtp
+        if kind == '36':
+            gtp_delete_senders[message['id']] = gtp
+            continue
         source = _selectors(message, 'source', None)
         if not source:
             continue
@@ -1461,7 +1473,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         gtp_advertised[tunnel].append(message['order'])
         gtp_allocations[message['id']] = tunnel
         gtp_witnesses[message['id']] = roles, field_id
-    _scope_gtpv2_sessions(messages, gtp_advertised, gtp_allocations, gtp_witnesses)
+    _scope_gtpv2_sessions(messages, gtp_advertised, gtp_allocations, gtp_witnesses, gtp_delete_senders)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
