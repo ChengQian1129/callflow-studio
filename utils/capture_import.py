@@ -767,17 +767,28 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name == 'pfcp':
                 collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']),
                              pfcp_associations, physical_transport)
-            if name == 'diameter' and parents.get(proto) is packet and carrier['transport'] == 'TCP':
+            if name == 'diameter' and parents.get(proto) is packet and carrier['transport'] in ('TCP', 'SCTP'):
                 preceding = protos[:index]
                 networks = [layer for layer in preceding if layer.get('name') in ('ip', 'ipv6')]
                 transports = [layer for layer in preceding if layer.get('name') in ('tcp', 'udp', 'sctp')]
-                if len(networks) == 1 and transports == [physical_transport] and carrier['tcp_stream']:
-                    ports = [fields(physical_transport, f'tcp.{side}port') for side in ('src', 'dst')]
-                    if all(len(items) == 1 and re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
-                           and 1 <= int(items[0].get('show')) <= 65535 for items in ports):
+                if (len(networks) == 1 and transports == [physical_transport]
+                        and preceding.index(networks[0]) < preceding.index(physical_transport)):
+                    transport_name = physical_transport.get('name')
+                    association = None
+                    direct = bool(carrier['tcp_stream'])
+                    if transport_name == 'sctp':
+                        direct = _diameter_sctp_payload(proto, physical_transport)
+                        if direct and len(fields(physical_transport, 'sctp.assoc_index')) == 1:
+                            association = _sctp_association(physical_transport, locators)
+                            if association:
+                                meta['_diameterAssociation'] = association
+                    ports = [fields(physical_transport, f'{transport_name}.{side}port') for side in ('src', 'dst')]
+                    if direct and all(len(items) == 1 and re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
+                                      and 1 <= int(items[0].get('show')) <= 65535 for items in ports):
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'),
                             (node_ids[items[0]] for items in ports)))
-                        if packet.find('.//proto[@name="_ws.malformed"]') is None:
+                        if ((transport_name == 'tcp' or association)
+                                and packet.find('.//proto[@name="_ws.malformed"]') is None):
                             if capability := diameter_capability(proto, node_ids):
                                 meta['_diameterCapability'] = capability
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
@@ -1452,6 +1463,24 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
             return {MTP3_JAPAN_PROFILE: digest}
     trial.unlink(missing_ok=True)
     return {}
+
+
+def _diameter_sctp_payload(proto, transport):
+    # RFC 6733 assigns PPID 46 to cleartext. A decoded message on PPID 0
+    # can also supply evidence when it owns the entire observed DATA chunk.
+    position = proto.get('pos', '')
+    length = field(proto, 'diameter.length')
+    if (not re.fullmatch(r'[0-9]{1,9}', position) or not re.fullmatch(r'[0-9]{1,5}', length)
+            or int(length) < 20 or int(length) % 4 or length != proto.get('size')):
+        return False
+    return sum(
+        field(chunk, 'sctp.chunk_type') == '0'
+        and field(chunk, 'sctp.data_payload_proto_id') in ('0', '46')
+        and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
+        and chunk.get('pos') == str(int(position) - 16)
+        and field(chunk, 'sctp.chunk_length') == str(int(length) + 16)
+        for chunk in transport.findall('field[@name="sctp.chunk"]')
+    ) == 1
 
 
 def _sctp_association(transport, location):

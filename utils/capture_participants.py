@@ -875,7 +875,8 @@ def _selectors(message, direction, carrier):
     elif transport == 'SCTP':
         association = (carrier.get('association') if carrier else
                        message.get('_s1Association') or message.get('_splitRanAssociation')
-                       or message.get('_ss7Association') or message.get('_sctpControlAssociation'))
+                       or message.get('_ss7Association') or message.get('_sctpControlAssociation')
+                       or message.get('_diameterAssociation'))
         if association:
             connection = 'sctp:' + association['index']
     try:
@@ -1154,6 +1155,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     observed_lane = ('sctp-control', sctp_control['scope'], selectors['address'],
                                      selectors['port'], selectors['peerPort'])
                 socket_basis = ('TCP socket in observed Diameter connection' if message['protocol'] == 'DIAMETER'
+                                and message['transport'] == 'TCP'
                                 else 'SCTP socket in observed association' if selectors and selectors['connection']
                                 else 'SCTP socket in observed packet')
                 socket_evidence = {'basis': socket_basis, 'messageId': message['id'],
@@ -1273,6 +1275,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_splitRanAssociation', None)
         message.pop('_ss7Association', None)
         message.pop('_sctpControlAssociation', None)
+        message.pop('_diameterAssociation', None)
         message.pop('_sctpPathVlans', None)
         message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
