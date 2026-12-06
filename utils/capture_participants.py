@@ -1222,11 +1222,27 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
         if not prior:
             continue
         request, _, request_tunnel, _, _ = prior[0]
-        if ('target' in message['_gtpv2UnboundSides']
-                or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior)):
-            continue
         pair = frozenset((request_tunnel, tunnel))
-        if (kind in ('37', '171', '177') or reused) and established.get(pair, order) >= request['order']:
+        missing_target = ('target' in message['_gtpv2UnboundSides']
+                          or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior))
+        missing_pair = ((kind in ('37', '171', '177') or reused)
+                        and established.get(pair, order) >= request['order'])
+        if missing_target or missing_pair:
+            sender = delete_senders.get(request['id'])
+            if (kind == '37' and accepted and not reused and request_tunnel[1] != '00000000' and sender
+                    and all((repeat := delete_senders.get(item['id'])) and repeat[0] == sender[0]
+                            and repeat[4] == tunnel[1] for item, *_ in prior)):
+                # The accepted exchange identifies the peers even if capture started after setup.
+                # It does not establish a tunnel or change its tracked lifetime.
+                role, field_id, *_ = sender
+                peer = {'MME': 'SGW', 'SGSN': 'SGW', 'SGW': 'PGW'}[role]
+                for item, *_ in prior:
+                    item['_gtpv2UnboundSides'].discard('target')
+                message['_gtpv2UnboundSides'].clear()
+                witnesses[message['id']] = (
+                    (peer, role, 'GTPv2-C accepted Delete Session exchange', request['packetLocations'][0]['frame']),
+                    field_id,
+                )
             continue
         if kind == '37' and any(
                 sender[4] != tunnel[1] for item, *_ in prior if (sender := delete_senders.get(item['id']))):
