@@ -296,6 +296,7 @@ export interface MessageStep extends StepBase {
             declaration?: { filename: string; sha256: string; id: string };
         }>;
         icmpQueryPeer?: { messageId: string; frame: number; kind: 'request' | 'reply' };
+        sctpAddressChangePeer?: { messageId: string; frame: number; kind: 'request' | 'reply' };
         icmpQuotedEndpoints?: Record<'source' | 'target', { address: string; fieldId: string }>;
         sipParticipants?: {
             caller?: string; callee?: string;

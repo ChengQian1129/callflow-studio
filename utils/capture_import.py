@@ -60,7 +60,7 @@ from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
     bundled_ss7_carriers,
     ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
-    ip_control_participants, link_icmp_queries,
+    ip_control_participants, link_icmp_queries, link_sctp_address_changes,
     ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
@@ -779,6 +779,17 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'), (node_ids[items[0]] for items in port_fields)))
                         if name == 'sctp' and association:
                             meta['_sctpControlAssociation'] = association
+                            serials = [(node.get('show', ''), key == 'sctp.asconf_seq_nr_number')
+                                       for key in ('sctp.asconf_seq_nr_number', 'sctp.asconf_ack_seq_nr_number')
+                                       for node in fields(proto, key)]
+                            tags = [fields(layer, 'vlan.id') for layer in layers if layer.get('name') == 'vlan']
+                            if (len(serials) == 1 and re.fullmatch(r'0x[\da-fA-F]{1,8}', serials[0][0], flags=re.ASCII)
+                                    and len(fields(proto, 'sctp.assoc_index')) == 1
+                                    and all(len(tag) == 1 and tag[0].get('show', '').isascii()
+                                            and tag[0].get('show', '').isdecimal() for tag in tags)):
+                                serial, request = serials[0]
+                                meta['_sctpAddressChange'] = (int(serial, 16), request,
+                                                              tuple(tag[0].get('show') for tag in tags))
                         if name in ('x2ap', 'xnap'):
                             meta['_splitRanAssociation'] = association
                         if name == 'xnap' and (handover := xn_handover_observation(proto, node_ids)):
@@ -860,6 +871,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
     # order instead of silently sorting the captured flow by timestamps.
     messages.sort(key=lambda message: tuple(message['order']))
     link_icmp_queries(messages)
+    link_sctp_address_changes(messages)
     if timing_mark:
         timing_mark('messageOrderingFinished')
         timing_mark('endpointBindingStarted')
@@ -1629,7 +1641,7 @@ class CaptureImportStore:
                         'mappingStatus': 'unresolved', 'warnings': message['warnings'],
                         'packetLocations': message['packetLocations'], 'fileFormat': job['format'],
                         **({'rotationSources': rotation_frame_sources(job, message['frames'])} if job.get('rotationParts') else {}),
-                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'icmpQueryPeer', 'icmpQuotedEndpoints', 'templateFieldIds', 'templateMatches', 'radioBearer')
+                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'icmpQueryPeer', 'icmpQuotedEndpoints', 'sctpAddressChangePeer', 'templateFieldIds', 'templateMatches', 'radioBearer')
                            if key in message}}})
             if not review and not job['retained']:
                 job['retained'] = True
@@ -1694,6 +1706,7 @@ def capture_binding_matches(job, asset, message, capture, revision=None):
                 'relayEvidence': message.get('relayEvidence'),
                 'nodeParticipants': message.get('nodeParticipants'), 'sipParticipants': message.get('sipParticipants'),
                 'icmpQueryPeer': message.get('icmpQueryPeer'),
+                'sctpAddressChangePeer': message.get('sctpAddressChangePeer'),
                 'icmpQuotedEndpoints': message.get('icmpQuotedEndpoints'),
                 'radioBearer': message.get('radioBearer'),
                 'templateFieldIds': message.get('templateFieldIds'),

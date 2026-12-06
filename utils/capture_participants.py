@@ -656,6 +656,29 @@ def link_icmp_queries(messages):
             current['icmpQueryPeer'] = {'messageId': peer['id'], 'frame': peer['order'][0], 'kind': kind}
 
 
+def link_sctp_address_changes(messages):
+    # RFC 5061 §4.1 copies the request serial into the acknowledgement.
+    # The requester's address may change before the acknowledgement arrives.
+    exchanges = defaultdict(lambda: ([], []))
+    for message in messages:
+        if not (observation := message.pop('_sctpAddressChange', None)):
+            continue
+        serial, request, tags = observation
+        association = message['_sctpControlAssociation']['scope']
+        responder = message['dst'] if request else message['src']
+        ports = (message['src_port'], message['dst_port']) if request else (message['dst_port'], message['src_port'])
+        exchanges[association, tags, responder, ports, serial][0 if request else 1].append(message)
+    for requests, replies in exchanges.values():
+        if len(requests) != 1 or len(replies) != 1:
+            continue
+        request, = requests
+        reply, = replies
+        if request['order'][0] >= reply['order'][0]:
+            continue
+        for current, peer, kind in ((request, reply, 'reply'), (reply, request, 'request')):
+            current['sctpAddressChangePeer'] = {'messageId': peer['id'], 'frame': peer['order'][0], 'kind': kind}
+
+
 def ethernet_participants(proto, protos, node_ids, layer_scope):
     """Use the transmitting Ethernet header and its link-layer destination."""
     layers = protos[:protos.index(proto)]

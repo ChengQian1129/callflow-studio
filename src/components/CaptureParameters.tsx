@@ -624,6 +624,9 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
           {capture.icmpQueryPeer && <div>
             {capture.icmpQueryPeer.kind === 'request' ? 'ICMP request' : 'ICMP reply'} · frame {capture.icmpQueryPeer.frame}
           </div>}
+          {capture.sctpAddressChangePeer && <div>
+            {capture.sctpAddressChangePeer.kind === 'request' ? 'SCTP address change' : 'SCTP address change ACK'} · frame {capture.sctpAddressChangePeer.frame}
+          </div>}
           {capture.icmpQuotedEndpoints && <div>
             Quoted IP packet · {capture.icmpQuotedEndpoints.source.address} → {capture.icmpQuotedEndpoints.target.address}
           </div>}
