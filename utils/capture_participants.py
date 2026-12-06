@@ -1142,6 +1142,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     control_socket_paths = {}
     bindings = []
     instance_roles = defaultdict(set)
+    logical_bindings = {}
     for message in messages:
         carrier = message.get('ngap') if message['protocol'] == 'NGAP' else None
         carrier_id = message['decoderOccurrence'].get('carrierId')
@@ -1157,7 +1158,11 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                         'basis': roles[2], 'messageId': message['id'], 'fieldId': field_id,
                         'frame': message['packetLocations'][0]['frame'],
                     }})
+            logical_bindings[message['id']] = keys
             bindings.append((message, keys, None))
+            continue
+        if message.pop('_nasBoundToCarrier', False) and carrier_id in logical_bindings:
+            bindings.append((message, logical_bindings[carrier_id], None))
             continue
         if observed := message.pop('analysisParticipants', None):
             namespace, sides = observed

@@ -602,6 +602,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             access_payload = False
             rls_subtree = simulated_radio and name == 'nr-rrc' and radio_marker
             carrier_id = None
+            carrier_proto = None
             while ancestor is not None:
                 ancestor_name = ancestor.get('name')
                 if name in ('nas-5gs', 'nas-eps') and ancestor_name in ('nas-5gs', 'nas-eps'):
@@ -614,6 +615,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     access_payload = True
                 if carrier_id is None and ancestor.tag == 'proto' and ancestor_name in ('ngap', 's1ap', 'nr-rrc', 'lte-rrc'):
                     carrier_id = occurrences.get(ancestor)
+                    carrier_proto = ancestor
                 ancestor = parents.get(ancestor)
             excluded = proto in tunneled or nested_nas or rls_subtree or sbi_payload or access_payload or (recorded_radio and radio_marker)
             if excluded and proto not in template_matches:
@@ -641,8 +643,16 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             occurrence = {'id': identity}
             # These coordinates belong to the decoder's buffer. Do not assert
             # that every reassembled/ASN.1 offset is an original frame offset.
+            nas_bound_to_carrier = False
             if carrier_id:
                 occurrence['carrierId'] = carrier_id
+                carrier_name = {'nas-eps': 's1ap', 'nas-5gs': 'ngap'}.get(name)
+                if carrier_proto.get('name') == carrier_name:
+                    nas_fields = fields(carrier_proto, carrier_name + '.NAS_PDU')
+                    if (len(nas_fields) == 1 and proto.get('pos') is not None
+                            and proto.get('pos') == nas_fields[0].get('pos')
+                            and proto.get('size') == nas_fields[0].get('size')):
+                        nas_bound_to_carrier = True
             observation_carrier = carrier
             if name in BLUETOOTH_PROTOCOLS:
                 observation_carrier = carrier_metadata(None, None)
@@ -847,6 +857,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         if association := _sctp_association(physical_transport, locators):
                             meta['_ss7Association'] = association
                             meta['_ss7Vlans'] = ss7_vlans
+            if nas_bound_to_carrier:
+                meta['_nasBoundToCarrier'] = True
             if name in ('ngap', 's1ap'):
                 if name == 'ngap':
                     meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
