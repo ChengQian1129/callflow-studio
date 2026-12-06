@@ -64,6 +64,7 @@ const MessageDocumentation = lazy(() => import('./MessageDocumentation'));
 interface PreviewModeProps {
     steps: TestStep[];
     nodeLabelSteps?: readonly TestStep[];
+    showObservedAddresses?: boolean;
     declaredNodes?: readonly string[];
     useInstanceLanes: boolean;
     startWithDetailsCollapsed?: boolean;
@@ -156,8 +157,8 @@ function maxSidePanelWidth(containerWidth: number, siblingWidth: number, separat
     return Math.max(minimum, Math.min(containerWidth * 0.8 - siblingWidth, spaceForPanel));
 }
 
-const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSteps, declaredNodes, useInstanceLanes, startWithDetailsCollapsed = false, compactRecordedDetails = false, allowDialogShortcuts = false, displayOptions, variantControls, recordedScenario, preferredLaneOrder, initialSelectedStepId, readingEntry, readingViewRef, restoreReadingView, walkthroughHighlightIds, controlledSelectedStepId, onSelectStep, onSelectSourceStep, selectionRevealEnabled = true, companionReaderOpen = false, onResumeMessageReading, onSelectDescription, onDescriptionPreviewFeedback, draftPreview = false, activeDescriptionId, scenarioOptions: controlledOptions, onScenarioOptionsChange, sourceOperationAccess, publicCaseId, onCopyRecording, onCopyWalkthroughOutlines, onCopyMessageLink, notesOpen: controlledNotesOpen, onNotesOpenChange, notesOwnerId, notesOwnerTitle, notesTriggerRef }: PreviewModeProps) {
-    const nodeLabels = useMemo(() => previewNodeLabels(nodeLabelSteps ?? sourceSteps), [nodeLabelSteps, sourceSteps]);
+const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSteps, showObservedAddresses, declaredNodes, useInstanceLanes, startWithDetailsCollapsed = false, compactRecordedDetails = false, allowDialogShortcuts = false, displayOptions, variantControls, recordedScenario, preferredLaneOrder, initialSelectedStepId, readingEntry, readingViewRef, restoreReadingView, walkthroughHighlightIds, controlledSelectedStepId, onSelectStep, onSelectSourceStep, selectionRevealEnabled = true, companionReaderOpen = false, onResumeMessageReading, onSelectDescription, onDescriptionPreviewFeedback, draftPreview = false, activeDescriptionId, scenarioOptions: controlledOptions, onScenarioOptionsChange, sourceOperationAccess, publicCaseId, onCopyRecording, onCopyWalkthroughOutlines, onCopyMessageLink, notesOpen: controlledNotesOpen, onNotesOpenChange, notesOwnerId, notesOwnerTitle, notesTriggerRef }: PreviewModeProps) {
+    const nodeLabels = useMemo(() => previewNodeLabels(nodeLabelSteps ?? sourceSteps, showObservedAddresses), [nodeLabelSteps, sourceSteps, showObservedAddresses]);
     const roleOnlyLanes = useMemo(() => previewRoleOnlyLanes(nodeLabelSteps ?? sourceSteps), [nodeLabelSteps, sourceSteps]);
     const displayNode = (node: string | undefined) => displayNodeRole(node ? nodeLabels.get(node) ?? node : node);
 
