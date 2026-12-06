@@ -28,6 +28,7 @@ export type FxtSessionOutcome = 'success' | 'failure' | 'late' | 'timeout' | 'in
 export type CaptureSessionOutcome = 'connected' | 'released' | 'rejected' | 'cancelled' | 'challenged' | 'partial' | FxtSessionOutcome;
 export type CaptureSessionResult = { messageId: string; frame: number; sender: string; recipient: string; status: string;
   outcome?: CaptureSessionOutcome; fieldId?: string;
+  acknowledgement?: Pick<CaptureSessionResult, 'messageId' | 'frame' | 'sender' | 'recipient'>;
   errorOrigin?: Pick<CaptureSessionResult, 'messageId' | 'frame' | 'sender'> & {
     function: string; side: 'calling' | 'called'; basis: 'same-run-evidence' | 'endpoint-transaction';
   };

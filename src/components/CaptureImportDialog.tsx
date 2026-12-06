@@ -761,6 +761,10 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
                   {Object.entries(item.results).map(([outcome, result]) => <span key={outcome}>
                     {resultButton(result, SESSION_OUTCOMES[outcome as CaptureSessionOutcome])}
                     {' · '}{result.sender} → {result.recipient}
+                    {result.acknowledgement && <span> · <button type="button" className={MESSAGE_LINK} disabled={busy}
+                      onClick={event => void openPreview({ id: result.acknowledgement!.messageId }, event.currentTarget)}>
+                      ACK on this hop · frame {result.acknowledgement.frame}
+                    </button></span>}
                     {result.errorOrigin && <span> · {result.errorOrigin.side === 'called' ? 'Called' : 'Calling'} side · {' '}
                       <button type="button" className={MESSAGE_LINK} disabled={busy}
                         onClick={event => void openPreview({ id: result.errorOrigin!.messageId }, event.currentTarget)}>
