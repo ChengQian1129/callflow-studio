@@ -1606,7 +1606,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         projected = {}
         procedure_roles = message.pop('_ranPeerProcedureRoles', {})
         point_codes = message.pop('_ss7PointCodes', {})
-        pfcp_sockets = message.pop('_pfcpIdentitySockets', {})
+        message_sockets = message.pop('_pfcpIdentitySockets', {})
+        message_sockets.update(message.pop('_diameterObservedSockets', {}))
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
         message.pop('_pfcpIdentityAccepted', None)
         message.pop('_pfcpInvalidNodeId', None)
@@ -1628,8 +1629,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     proof['roleEvidence'] = wire_role_evidence
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
-            if side in pfcp_sockets:
-                proof = {**proof, 'observedSocket': pfcp_sockets[side]}
+            if side in message_sockets:
+                proof = {**proof, 'observedSocket': message_sockets[side]}
                 if side in pfcp_node_ids:
                     proof['observedNodeId'] = pfcp_node_ids[side]
             if key in observed_sockets and side in procedure_roles:

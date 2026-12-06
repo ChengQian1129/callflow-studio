@@ -620,10 +620,11 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
               {node.evidence ? ' · ' + node.evidence.basis + ' · frame ' + node.evidence.frame : ''}
               {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
               {node.evidence?.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}
-              {node.observedSocket ? ' · ' + node.observedSocket.transport + ' ' + node.observedSocket.label : ''}
+              {node.observedSocket && node.observedSocket.label !== node.label
+                ? <> · {fieldLink(node.observedSocket.transport + ' ' + node.observedSocket.label, node.observedSocket.fieldIds[1])}</> : ''}
               {node.observedNodeId
                 ? ' · PFCP Node ID ' + node.observedNodeId.value + ' · frame ' + node.observedNodeId.frame
-                : node.observedSocket ? ' · PFCP Node ID unresolved' : ''}
+                : step.protocol === 'PFCP' && node.observedSocket ? ' · PFCP Node ID unresolved' : ''}
               {node.roleEvidence && <> · {node.role} · {node.roleEvidence.basis} · frame {node.roleEvidence.frame}
                 {node.roleEvidence.peerFrame !== undefined ? ', ' + node.roleEvidence.peerFrame : ''}</>}
               {node.declaration ? ' · ' + node.declaration.filename : ''}{node.reason === 'Transport endpoints unavailable' ? ' · Device instance unknown' : node.reason ? ' · ' + node.reason : ''}
