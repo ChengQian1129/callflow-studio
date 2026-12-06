@@ -60,7 +60,7 @@ export default function CapturePreviewLink({ reference }: { reference: string })
           <PreviewMode key={reference} steps={current.preview.steps} initialSelectedStepId={current.preview.focusId}
             readingEntry={current.preview.fieldPath ? { stepId: current.preview.focusId, revision: 0,
               inspect: true, fieldPath: current.preview.fieldPath } : undefined}
-            useInstanceLanes={false} compactRecordedDetails />
+            useInstanceLanes={false} compactRecordedDetails showObservedAddresses />
         </Suspense> : <p role="status" className="p-4 text-sm">Loading Preview…</p>}
       </div>}
   </main>;
