@@ -165,11 +165,25 @@ def build_sip_sessions(messages, declared_origins=()):
     return sorted(sessions, key=lambda session: session['firstFrame'])
 
 
+def _response_on_request_hop(response, request):
+    if (response['transport'] != request['transport']
+            or response['_sipSession']['vias'] != request['_sipSession']['vias']):
+        return False
+    for side, opposite in (('source', 'target'), ('target', 'source')):
+        if response[side + 'Key'] == request[opposite + 'Key']:
+            continue
+        observed = response['nodeParticipants'][side]
+        requested = request['nodeParticipants'][opposite]
+        # A scoped topology can bind multiple sockets to one proxy instance.
+        if observed['id'] != requested['id'] or not observed.get('declaration'):
+            return False
+    return True
+
+
 def error_origin(response, request, declaration):
     source = response['nodeParticipants']['source']
     if (request['_sipSession']['to'][0] or not dialog(response)
-            or response['sourceKey'] != request['targetKey']
-            or response['targetKey'] != request['sourceKey']):
+            or not _response_on_request_hop(response, request)):
         return None
     base = {'protocol': 'SIP', 'code': response['sip']['status'], 'function': source.get('role'),
             'fieldId': response['_sipSession']['statusFieldId']}
@@ -261,7 +275,14 @@ def summarize(root, group, attempts, by_transaction, cancellations, origins_by_f
         current = item
         while parent := parents.get(current['sip']['transactionId']):
             candidates = responses.get((parent, dialog(item), diagnostic['code']), ())
-            relayed = next((response for response in candidates if current['order'] < response['order']), None)
+            request = group_by_id[parent]
+            # RFC 3261 section 16.7 removes exactly the proxy's top Via.
+            remaining_vias = current['_sipSession']['vias'][1:]
+            if remaining_vias != request['_sipSession']['vias']:
+                break
+            relayed = next((response for response in candidates
+                            if current['order'] < response['order']
+                            and _response_on_request_hop(response, request)), None)
             if relayed is None or relayed.get('sipDiagnostic'):
                 break
             relayed['sipDiagnostic'] = {**diagnostic, 'fieldId': relayed['_sipSession']['statusFieldId'],

@@ -24,7 +24,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 from lab_capture import field, fields, message_label, RRC_MESSAGE_NAMES, LTE_RRC_MESSAGE_NAMES
-from scripts.pdml_carrier import physical_carrier, gtpu_payload_layers
+from scripts.pdml_carrier import carrier_metadata, physical_carrier, gtpu_payload_layers
 from utils.capture_analysis_profiles import analysis_decoder_arguments, observed_participants, profile_program, snapshot_analysis_profile
 from utils.capture_arp_sessions import ArpSessions
 from utils.capture_bluetooth_sessions import BluetoothSessions
@@ -54,8 +54,10 @@ from utils.capture_import_rls import rls_observation
 from utils.capture_import_sip import collect_sip, label_sip_participants, link_sip_transactions
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
-from utils.capture_map_roles import load_map_role_review, reviewed_map_roles
-from utils.capture_participants import ngap_roles, parse_node_config, resolve_participants
+from utils.capture_participants import (
+    icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
+)
 from utils.capture_rotation import (
     MAX_CAPTURE_PACKETS, MAX_ROTATION_PARTS, capture_name, mergecap_path,
     rotation_frame_sources, stage_rotation,
@@ -71,7 +73,12 @@ PROTOCOLS = {
     'nas-5gs': 'NAS-5GS', 'nas-eps': 'NAS-EPS', 'pfcp': 'PFCP',
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
+    'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
+    'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN',
+    'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
 }
+SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
+SCTP_ADDRESS_CHUNKS = {'193': 'SCTP ASCONF', '128': 'SCTP ASCONF ACK'}
 ACTIVE = {'queued', 'decoding'}
 AWAITING_UPLOAD = 'awaiting_upload'
 IDENTITY = re.compile(r'^[0-9a-f]{32}$')
@@ -154,6 +161,13 @@ def ie_tree(element, identity, node_ids=None):
 
 def _label(proto):
     name = proto.get('name', '')
+    if name == 'sctp':
+        return ' / '.join(dict.fromkeys(SCTP_ADDRESS_CHUNKS[node.get('show')]
+                                        for node in fields(proto, 'sctp.chunk_type')
+                                        if node.get('show') in SCTP_ADDRESS_CHUNKS))
+    if name == 'ansi_map':
+        operation = next((node for node in proto if node.get('name', '').endswith('_element')), None)
+        return (operation.get('showname') or 'ANSI MAP component') if operation is not None else 'ANSI MAP component'
     if name == 'gsm_map':
         components = fields(proto, 'gsm_map.old.Component')
         operations = fields(proto, 'gsm_old.localValue')
@@ -178,6 +192,11 @@ def _label(proto):
     selectors = {'pfcp': ['pfcp.msg_type'], 'gtpv2': ['gtpv2.message_type'],
                  'gtp': ['gtp.message'], 'diameter': ['diameter.cmd.code'],
                  'sip': ['sip.Method', 'sip.Status-Line'],
+                 'icmp': ['icmp.type'], 'icmpv6': ['icmpv6.type'], 'arp': ['arp.opcode'],
+                 'vxlan': ['vxlan.vni'],
+                 'wpan': ['wpan.cmd', 'wpan.frame_type'],
+                 'zbee_nwk': ['zbee_nwk.cmd.id', 'zbee_nwk.frame_type'],
+                 'zbee_aps': ['zbee_aps.cmd.id', 'zbee_aps.type'],
                  'http': ['http.request.method', 'http.response.code']}
     if name in selectors:
         label = message_label(proto, selectors[name], proto.get('showname') or name.upper())
@@ -270,16 +289,14 @@ def _link_http2_exchanges(groups):
 def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
                 max_details=512 * 1024 * 1024, compress_details=False, timing_mark=None,
                 unpublished_details=False,
-                node_config=None, fxt=None, analysis_profile=None, capture_sha256=None):
+                node_config=None, fxt=None, analysis_profile=None):
     """Project observed PDUs, preserving packet/occurrence identity and full fields.
 
     HTTP/2 HEADERS/DATA are grouped by connection, stream and directed peer;
     transport control frames are not invented as application messages.
     """
     messages, http_groups, sip_groups, unknown = [], {}, {}, {}
-    ngap_witnesses, pfcp_exchanges = {}, {}
-    map_review = load_map_role_review(capture_sha256)
-    map_witnesses = {}
+    access_witnesses, pfcp_exchanges, pfcp_associations = {}, {}, {}
     template_fields = frozenset(fxt['fields']) if fxt else frozenset()
     program = profile_program(analysis_profile) if analysis_profile else None
     template_sessions = TemplateSessions(program) if program and program.sessions else None
@@ -412,6 +429,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
         first_time = timestamp if first_time is None else min(first_time, timestamp)
         carrier, physical_transport = physical_carrier(packet)
         protos = list(packet.iter('proto'))
+        ss7_layers = {proto.get('name') for proto in protos} & SS7_MESSAGES
+        ss7_codes = ss7_point_codes(protos) if ss7_layers else {}
         rls_envelopes = packet.findall('proto[@name="ueransim_rls"]')
         simulated_radio = bool(rls_envelopes)
         parents = {child: parent for parent in packet.iter() for child in parent}
@@ -451,8 +470,12 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
         packet_fields, node_ids, projected_http = None, {}, set()
         shared_analysis_detail = None
         packet_start = len(messages)
+        overlay = vxlan_context(protos)
+        outer_icmpv6 = next((layer for layer in protos if layer.get('name') == 'icmpv6'), None)
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
+            if name == 'icmpv6' and (proto is not outer_icmpv6 or parents.get(proto) is not packet):
+                continue
             ancestor = parents.get(proto)
             nested_nas = False
             sbi_payload = False
@@ -476,8 +499,11 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
             excluded = proto in tunneled or nested_nas or rls_subtree or sbi_payload or access_payload or (recorded_radio and radio_marker)
             if excluded and proto not in template_matches:
                 continue
+            native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
+            native_sctp = name != 'sctp' or bool(_label(proto))
             bearer = recorded_radio and is_bearer_pdu(proto)
-            fxt_only = excluded or name not in PROTOCOLS and not bearer
+            overlay_message = overlay and name in ('icmp', 'arp')
+            fxt_only = excluded or not native_ss7 or not native_sctp or (name not in PROTOCOLS and not bearer and not overlay_message)
             if fxt_only:
                 unknown[name] = unknown.get(name, 0) + 1
                 if proto not in template_matches:
@@ -490,16 +516,27 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
             # that every reassembled/ASN.1 offset is an original frame offset.
             if carrier_id:
                 occurrence['carrierId'] = carrier_id
-            source_key = '|'.join((carrier['src'], carrier['transport'], carrier['src_port']))
-            target_key = '|'.join((carrier['dst'], carrier['transport'], carrier['dst_port']))
-            if not carrier['src'] or not carrier['dst']:
+            observation_carrier = carrier
+            if overlay and name in ('icmp', 'icmpv6', 'arp', 'http'):
+                inner = overlay[2]
+                transport = None
+                if inner is not None and inner in protos[:index]:
+                    between = protos[protos.index(inner) + 1:index]
+                    if not any(layer.get('name') in ('ip', 'ipv6', 'icmp', 'icmpv6', 'gtp', 'vxlan') for layer in between):
+                        transport = next((layer for layer in between if layer.get('name') == 'tcp'), None)
+                    else:
+                        inner = None
+                observation_carrier = carrier_metadata(inner if inner is not None and inner.get('name') != 'eth' else None, transport)
+            source_key = '|'.join((observation_carrier['src'], observation_carrier['transport'], observation_carrier['src_port']))
+            target_key = '|'.join((observation_carrier['dst'], observation_carrier['transport'], observation_carrier['dst_port']))
+            if not observation_carrier['src'] or not observation_carrier['dst']:
                 source_key, target_key = f'frame-{frame}-sender', f'frame-{frame}-receiver'
             meta = {'id': identity, 'protocol': ('RLC' if name == 'rlc-nr' else 'PDCP') if bearer else PROTOCOLS.get(name, name.upper()[:32]),
                     'messageName': _label(proto),
                     'order': [frame, index], 'readingFieldIds': [node_ids[proto]],
                     'frames': sorted(packet_frames), 'timestamp': epoch, 'sourceKey': source_key,
                     'targetKey': target_key, 'decoderOccurrence': occurrence,
-                    'packetLocations': [locators], 'warnings': [], **carrier}
+                    'packetLocations': [locators], 'warnings': [], **observation_carrier}
             if fxt_only:
                 meta['templateOnly'] = True
                 participants = observed_participants(analysis_profile, template_packet, name)
@@ -594,17 +631,29 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
             if name == 'pfcp':
-                collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']))
-            if name == 'gsm_map' and frame in map_review:
-                roles = reviewed_map_roles(packet, proto, meta, map_review)
-                if roles:
-                    map_witnesses[identity] = roles
+                collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']),
+                             pfcp_associations, physical_transport)
+            if overlay and name in ('vxlan', 'icmp', 'icmpv6', 'arp', 'http'):
+                if endpoints := vxlan_participants(proto, protos, overlay, node_ids):
+                    meta['analysisParticipants'] = endpoints
+            elif name == 'icmpv6':
+                if endpoints := icmpv6_participants(proto, protos, node_ids):
+                    meta['analysisParticipants'] = endpoints
+            if name in ('wpan', 'zbee_nwk', 'zbee_aps'):
+                if endpoints := zigbee_participants(proto, protos, node_ids):
+                    meta['analysisParticipants'] = endpoints
+            if name in SS7_MESSAGES and ss7_codes:
+                meta['_ss7PointCodes'] = ss7_codes
             if name == 'ngap':
                 meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
                 if physical_transport is not None and physical_transport.get('name') == 'sctp':
                     roles = ngap_roles(proto)
                     if roles:
-                        ngap_witnesses[identity] = roles
+                        access_witnesses[identity] = roles
+            if name == 's1ap' and (association := _sctp_association(physical_transport, locators)):
+                meta['_s1Association'] = association
+                if roles := s1ap_roles(proto):
+                    access_witnesses[identity] = roles
             if recorded_radio and name == 'nr-rrc':
                 radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
                 if radio:
@@ -665,9 +714,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
     if timing_mark:
         timing_mark('messageOrderingFinished')
         timing_mark('endpointBindingStarted')
-    endpoints = resolve_participants(messages, ngap_witnesses, node_config,
-                                     pfcp_witnesses=pfcp_role_witnesses(pfcp_exchanges),
-                                     map_witnesses=map_witnesses if len(map_witnesses) == len(map_review) else None)
+    endpoints = resolve_participants(messages, access_witnesses, node_config,
+                                     pfcp_witnesses={**pfcp_associations, **pfcp_role_witnesses(pfcp_exchanges)})
     # A NAS observation can inherit the UE context of its exact decoder carrier.
     # Adjacent packets, other PDUs in the same frame and radio copies have no such binding.
     ngap_contexts = {message['id']: message['ngap'] for message in messages
@@ -734,15 +782,20 @@ def _ngap_observation(proto, transport, location):
             value, = observed
             if value.isascii() and value.isdecimal():
                 result[key] = value
+    if association := _sctp_association(transport, location):
+        result['association'] = association
+    return result
+
+
+def _sctp_association(transport, location):
     if transport is not None and transport.get('name') == 'sctp':
         index = field(transport, 'sctp.assoc_index')
         # Wireshark exposes the unsigned value 65535 for disabled or missing indexes.
         if index.isascii() and index.isdecimal() and int(index) < 65535:
             section = location.get('sectionNumber', '')
             interface = location['interfaceId']
-            result['association'] = {'index': index, 'section': section, 'interfaceId': interface,
-                                     'scope': f'{section}/{interface}/{index}'}
-    return result
+            return {'index': index, 'section': section, 'interfaceId': interface,
+                    'scope': f'{section}/{interface}/{index}'}
 
 
 class CaptureImportStore:
@@ -1263,7 +1316,7 @@ class CaptureImportStore:
                                       max_details=self.max_output, compress_details=True, timing_mark=timing_mark,
                                       unpublished_details=True,  # This attempt is hidden until the job is ready.
                                       node_config=data.get('nodeConfig'), fxt=data.get('fxt'),
-                                      analysis_profile=data.get('analysisProfile'), capture_sha256=data.get('sha256'))
+                                      analysis_profile=data.get('analysisProfile'))
             except ET.ParseError as error:
                 logger.warning('Invalid capture decoder XML at line %d, column %d', *error.position)
                 raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None

@@ -69,10 +69,11 @@ def collect_sip(proto, message, groups, scope):
     # still distinguishes conflicting observations of a reused transaction key.
     signature = (uri, to_tag, message['sourceKey'], message['targetKey'])
     groups.setdefault(key, []).append((message, to_tag, signature))
-    if (method == 'INVITE' and caller and callee
+    if ((method == 'INVITE' or (not status and method != 'CANCEL')) and caller and callee
             and all(hop_branch.startswith('z9hG4bK') and hop_host for hop_branch, hop_host, _ in vias)):
-        message['_invite'] = {
-            'dialog': (scope, call_id, from_tag, cseq, caller, callee),
+        message['_sipPath'] = {
+            'dialog': (scope, call_id, from_tag, cseq, method,
+                       to_tag if method != 'INVITE' else '', caller, callee),
             'vias': tuple(vias), 'caller': caller, 'callee': callee,
         }
 
@@ -125,7 +126,7 @@ def label_sip_participants(messages):
 
     requests, rewritten_candidates, responses, members = {}, {}, {}, []
     for message in messages:
-        invite = message.pop('_invite', None)
+        path = message.pop('_sipPath', None)
         sip = message.get('sip', {})
         if sip.get('status'):
             message['sipParticipants'] = {
@@ -135,19 +136,21 @@ def label_sip_participants(messages):
         if transaction and sip.get('method') == 'INVITE' and message.get('_sipSession'):
             if int(sip.get('status', '0')) >= 200:
                 responses.setdefault(transaction, []).append(message)
-        if invite and transaction:
-            members.append((message, invite))
+        if path and transaction:
+            members.append((message, path))
             if transaction == message['id']:
-                requests.setdefault((invite['dialog'], invite['vias']), []).append(message)
-                rewritten_candidates.setdefault((invite['dialog'][:-1], invite['vias']), []).append(message)
+                requests.setdefault((path['dialog'], path['vias']), []).append(message)
+                if sip['method'] == 'INVITE':
+                    rewritten_candidates.setdefault((path['dialog'][:-1], path['vias']), []).append(message)
 
     links = {}
-    for message, invite in members:
-        if message['id'] != message['sip']['transactionId'] or len(invite['vias']) < 2:
+    for message, path in members:
+        if message['id'] != message['sip']['transactionId'] or len(path['vias']) < 2:
             continue
-        parent = requests.get((invite['dialog'], invite['vias'][1:]), ())
-        if not parent and not message['_sipSession']['to'][0]:
-            candidates = rewritten_candidates.get((invite['dialog'][:-1], invite['vias'][1:]), ())
+        # RFC 3261 section 16.6 adds one Via ahead of the received request's chain.
+        parent = requests.get((path['dialog'], path['vias'][1:]), ())
+        if not parent and message['sip']['method'] == 'INVITE' and not message['_sipSession']['to'][0]:
+            candidates = rewritten_candidates.get((path['dialog'][:-1], path['vias'][1:]), ())
             if len(candidates) == 1:
                 received = candidates[0]
                 if (not received['_sipSession']['to'][0] and received['order'] < message['order']
@@ -163,10 +166,12 @@ def label_sip_participants(messages):
             if received['order'] < message['order'] and (same_socket or same_node):
                 links[message['id']] = {'received': witness(received, 'target'), 'sent': witness(message, 'source')}
 
-    for message, invite in members:
+    for message, path in members:
         sip = message['sip']
-        participants = message.setdefault('sipParticipants', {})
-        participants.update(caller=invite['caller'], callee=invite['callee'])
-        if sip['transactionId'] in links:
-            participants['forwarder'] = links[sip['transactionId']]
-        message['_sipSession']['vias'] = invite['vias']
+        if sip['method'] == 'INVITE':
+            participants = message.setdefault('sipParticipants', {})
+            participants.update(caller=path['caller'], callee=path['callee'])
+            if sip['transactionId'] in links:
+                participants['forwarder'] = links[sip['transactionId']]
+        elif message['id'] in links:
+            message.setdefault('sipParticipants', {})['forwarder'] = links[message['id']]

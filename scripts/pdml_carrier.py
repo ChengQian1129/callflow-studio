@@ -126,7 +126,10 @@ def physical_carrier_node(packet, carrier, prefix, build_node):
 
 def physical_carrier(packet):
     network, transport = _physical_layers(packet)
+    return carrier_metadata(network, transport), transport
 
+
+def carrier_metadata(network, transport):
     def value(proto, name):
         if proto is None:
             return ''
@@ -141,4 +144,4 @@ def physical_carrier(packet):
         'dst_port': value(transport, transport_name + '.dstport'),
         'transport': transport_name.upper(),
         'tcp_stream': value(transport, 'tcp.stream') if transport_name == 'tcp' else '',
-    }, transport
+    }

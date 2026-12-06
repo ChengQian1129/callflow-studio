@@ -16,18 +16,18 @@ NODE_ROLES = {
     'MME', 'eNB', 'SGW-C', 'SGW-U', 'PGW-C', 'PGW-U', 'PCRF', 'HSS',
 }
 SCOPE_KEYS = {'protocol', 'transport', 'port', 'peerAddress', 'peerPort',
-              'sectionNumber', 'interfaceId', 'connection'}
+              'sectionNumber', 'interfaceId', 'connection', 'pointCode', 'networkAppearance'}
 RLS_ROLES = {'uplink': ('UE', 'gNB'), 'downlink': ('gNB', 'UE')}
 
 
-def _address(value):
+def _address(value, *, allow_special=False):
     if not isinstance(value, str) or '%' in value:
         raise ValueError('Node mapping requires an IPv4 or IPv6 address.')
     try:
         parsed = ip_address(value)
     except ValueError:
         raise ValueError('Node mapping requires an IPv4 or IPv6 address.') from None
-    if parsed.is_unspecified or parsed.is_multicast:
+    if not allow_special and (parsed.is_unspecified or parsed.is_multicast):
         raise ValueError('Node mapping requires a specific unicast address.')
     return str(parsed)
 
@@ -55,6 +55,11 @@ def _endpoint_rule(entry):
         elif key in ('port', 'peerPort'):
             if type(value) is not int or not 1 <= value <= 65535:
                 raise ValueError('Topology ports must be integers from 1 to 65535.')
+            result[key] = str(value)
+        elif key in ('pointCode', 'networkAppearance'):
+            maximum = 0xffffff if key == 'pointCode' else 0xffffffff
+            if type(value) is not int or not 0 <= value <= maximum:
+                raise ValueError(f'Topology {key} must be an integer from 0 to {maximum}.')
             result[key] = str(value)
         elif key == 'transport':
             if value not in ('TCP', 'UDP', 'SCTP'):
@@ -129,7 +134,7 @@ def _hosts(text):
         try:
             endpoint, name = line.split(maxsplit=1)
             try:
-                selector = {'address': _address(endpoint)}
+                selector = {'address': _address(endpoint, allow_special=True)}
             except ValueError:
                 scoped = re.fullmatch(r'(?:\[([^\]]+)\]|([^:]+)):([0-9]{1,5})', endpoint)
                 if not scoped:
@@ -184,7 +189,246 @@ def ngap_roles(proto):
         return 'NG-RAN', 'AMF', 'Uplink NGAP NAS transport'
     if fields(proto, 'ngap.DownlinkNASTransport_element'):
         return 'AMF', 'NG-RAN', 'Downlink NGAP NAS transport'
+    # TS 38.413 sections 8.3.2–8.3.3 and 8.6.2.2.
+    for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete', 'UERadioCapabilityInfoIndication'):
+        if fields(proto, 'ngap.' + message + '_element'):
+            return 'NG-RAN', 'AMF', message
+    if fields(proto, 'ngap.UEContextReleaseCommand_element'):
+        return 'AMF', 'NG-RAN', 'UEContextReleaseCommand'
+    # TS 38.413 sections 8.4.1–8.4.7.
+    for message in (
+        'HandoverRequired',
+        'HandoverRequestAcknowledge',
+        'HandoverFailure',
+        'HandoverNotify',
+        'PathSwitchRequest',
+        'HandoverCancel',
+        'UplinkRANStatusTransfer',
+    ):
+        if fields(proto, 'ngap.' + message + '_element'):
+            return 'NG-RAN', 'AMF', message
+    for message in (
+        'HandoverCommand',
+        'HandoverPreparationFailure',
+        'HandoverRequest',
+        'PathSwitchRequestAcknowledge',
+        'PathSwitchRequestFailure',
+        'DownlinkRANStatusTransfer',
+    ):
+        if fields(proto, 'ngap.' + message + '_element'):
+            return 'AMF', 'NG-RAN', message
+    # TS 38.413 sections 8.2.1–8.2.3 define the direction of each NGAP message.
+    for procedure, initiation in (('Setup', 'Request'), ('Release', 'Command'), ('Modify', 'Request')):
+        stem = 'ngap.PDUSessionResource' + procedure
+        if fields(proto, stem + initiation + '_element'):
+            return 'AMF', 'NG-RAN', 'PDU Session Resource ' + procedure + ' ' + initiation
+        if fields(proto, stem + 'Response_element'):
+            return 'NG-RAN', 'AMF', 'PDU Session Resource ' + procedure + ' Response'
     return None
+
+
+def s1ap_roles(proto):
+    # TS 36.413 V17.6.0 sections 8.2.1–8.2.4, 8.3.1–8.3.3, 8.4.1–8.4.4,
+    # 8.6.2.1–8.6.2.3 and 8.7.3.
+    directions = {
+        'S1SetupRequest': ('eNB', 'MME'),
+        'S1SetupResponse': ('MME', 'eNB'),
+        'S1SetupFailure': ('MME', 'eNB'),
+        'InitialUEMessage': ('eNB', 'MME'),
+        'UplinkNASTransport': ('eNB', 'MME'),
+        'DownlinkNASTransport': ('MME', 'eNB'),
+        'InitialContextSetupRequest': ('MME', 'eNB'),
+        'InitialContextSetupResponse': ('eNB', 'MME'),
+        'InitialContextSetupFailure': ('eNB', 'MME'),
+        'UEContextReleaseRequest': ('eNB', 'MME'),
+        'UEContextReleaseCommand': ('MME', 'eNB'),
+        'UEContextReleaseComplete': ('eNB', 'MME'),
+        'E_RABSetupResponse': ('eNB', 'MME'),
+        'E_RABModifyResponse': ('eNB', 'MME'),
+        'E_RABReleaseResponse': ('eNB', 'MME'),
+        'E_RABReleaseIndication': ('eNB', 'MME'),
+        'E_RABModificationIndication': ('eNB', 'MME'),
+        'E_RABSetupRequest': ('MME', 'eNB'),
+        'E_RABModifyRequest': ('MME', 'eNB'),
+        'E_RABReleaseCommand': ('MME', 'eNB'),
+        'E_RABModificationConfirm': ('MME', 'eNB'),
+        'Paging': ('MME', 'eNB'),
+        'UECapabilityInfoIndication': ('eNB', 'MME'),
+        'HandoverRequired': ('eNB', 'MME'),
+        'HandoverRequestAcknowledge': ('eNB', 'MME'),
+        'HandoverFailure': ('eNB', 'MME'),
+        'HandoverNotify': ('eNB', 'MME'),
+        'PathSwitchRequest': ('eNB', 'MME'),
+        'HandoverCommand': ('MME', 'eNB'),
+        'HandoverPreparationFailure': ('MME', 'eNB'),
+        'HandoverRequest': ('MME', 'eNB'),
+        'PathSwitchRequestAcknowledge': ('MME', 'eNB'),
+        'PathSwitchRequestFailure': ('MME', 'eNB'),
+    }
+    matches = [message for message in directions if fields(proto, 's1ap.' + message + '_element')]
+    if len(matches) == 1:
+        message, = matches
+        return (*directions[message], 'S1AP ' + message)
+    return None
+
+
+def vxlan_context(protos):
+    """Bind the decoded VXLAN header and inner Ethernet to the outer UDP."""
+    tunnels = [i for i, layer in enumerate(protos) if layer.get('name') == 'vxlan']
+    if len(tunnels) != 1:
+        return None
+    index, = tunnels
+    if index < 2 or index + 1 >= len(protos):
+        return None
+    outer, udp, tunnel, ethernet = protos[index - 2:index + 2]
+    if (outer.get('name') not in ('ip', 'ipv6') or udp.get('name') != 'udp'
+            or ethernet.get('name') != 'eth'):
+        return None
+
+    def unique(layer, name):
+        values = fields(layer, name)
+        return values[0].get('show', '') if len(values) == 1 else ''
+
+    try:
+        start = int(udp.get('pos', ''))
+        end = start + int(unique(udp, 'udp.length'))
+        ethernet_start = int(ethernet.get('pos', ''))
+        vni = int(unique(tunnel, 'vxlan.vni'))
+        if (unique(tunnel, 'vxlan.flag_i') not in ('True', '1') or not 0 <= vni < 2**24
+                or int(tunnel.get('pos', '')) != start + 8
+                or ethernet_start != start + 16 or ethernet_start >= end):
+            return None
+    except ValueError:
+        return None
+    inner = next((layer for layer in protos[index + 2:] if layer.get('name') in ('ip', 'ipv6', 'arp')), None)
+    if inner is not None and inner.get('name') == 'arp':
+        inner = ethernet
+    return tunnel, outer, inner, vni, end
+
+
+def vxlan_participants(proto, protos, context, node_ids):
+    tunnel, outer, inner, vni, end = context
+    is_tunnel = proto is tunnel
+    network = outer if is_tunnel else inner
+    if network is None:
+        return None
+    if not is_tunnel:
+        between = protos[protos.index(network) + 1:protos.index(proto)]
+        if any(layer.get('name') in ('ip', 'ipv6', 'icmp', 'icmpv6', 'gtp', 'vxlan') for layer in between):
+            return None
+        try:
+            position = int(proto.get('pos', ''))
+            if not int(network.get('pos', '')) < position < end:
+                return None
+        except ValueError:
+            return None
+    namespace = 'VXLAN underlay' if is_tunnel else f'VXLAN overlay {vni}'
+    return _header_participants(network, namespace, node_ids)
+
+
+def icmpv6_participants(proto, protos, node_ids):
+    # RFC 4861 section 4 distinguishes the IPv6 destination from the NDP target.
+    # Quoted IPv6 headers in errors or redirects do not supply endpoints.
+    network_headers = [layer for layer in protos[:protos.index(proto)]
+                       if layer.get('name') in ('ip', 'ipv6')]
+    if len(network_headers) != 1 or network_headers[0].get('name') != 'ipv6':
+        return None
+    network, = network_headers
+    return _header_participants(network, 'IPv6', node_ids)
+
+
+def _header_participants(network, namespace, node_ids):
+    sides = []
+    for side in ('src', 'dst'):
+        name = network.get('name') + '.' + side
+        candidates = [node for node in network if node.get('name') == name]
+        endpoint = None
+        if len(candidates) == 1:
+            node, = candidates
+            if network.get('name') == 'eth':
+                mac = node.get('show', '').lower()
+                if re.fullmatch(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', mac):
+                    endpoint = (mac, mac, name, node_ids[node])
+                sides.append(endpoint)
+                continue
+            try:
+                address = ip_address(node.get('show', ''))
+            except ValueError:
+                address = None
+            if address and not address.is_unspecified:
+                label = ('Multicast ' if address.is_multicast else '') + str(address)
+                endpoint = (str(address), label, name, node_ids[node])
+        sides.append(endpoint)
+    return (namespace, sides) if any(sides) else None
+
+
+def zigbee_participants(proto, protos, node_ids):
+    name = proto.get('name')
+    if name == 'wpan':
+        address_layer = proto
+        fields_by_side = (('wpan.src64', 'wpan.src16'), ('wpan.dst64', 'wpan.dst16'))
+        namespace = 'IEEE 802.15.4'
+    else:
+        networks = [layer for layer in protos if layer.get('name') == 'zbee_nwk']
+        if len(networks) != 1 or name not in ('zbee_nwk', 'zbee_aps'):
+            return None
+        address_layer, = networks
+        fields_by_side = (('zbee_nwk.src',), ('zbee_nwk.dst',))
+        namespace = 'Zigbee NWK'
+
+    macs = [layer for layer in protos if layer.get('name') == 'wpan']
+    pan_ids = {node.get('show', '').lower() for mac in macs for field in ('wpan.src_pan', 'wpan.dst_pan')
+               for node in fields(mac, field)}
+    pans = pan_ids - {'0xffff'}
+    pan = next(iter(pans)) if len(macs) == len(pans) == 1 else ''
+    sides = []
+    for candidates in fields_by_side:
+        observed = None
+        for candidate in candidates:
+            nodes = fields(address_layer, candidate)
+            if not nodes:
+                continue
+            if len(nodes) == 1:
+                node, = nodes
+                value = node.get('show', '').lower()
+                if re.fullmatch(r'(?:[0-9a-f]{2}:){7}[0-9a-f]{2}', value):
+                    observed = (('extended', value), 'EUI-64 ' + value)
+                elif re.fullmatch(r'0x[0-9a-f]{4}', value) and re.fullmatch(r'0x[0-9a-f]{4}', pan):
+                    observed = (('short', pan, value), 'Short address ' + value)
+                if observed:
+                    identity, label = observed
+                    observed = (identity, label, candidate, node_ids[node])
+            break
+        sides.append(observed)
+    return (namespace, sides) if any(sides) else None
+
+
+def ss7_point_codes(protos):
+    carriers = [proto for proto in protos if proto.get('name') in ('m3ua', 'mtp3')]
+    if len(carriers) != 1:
+        return {}
+    carrier, = carriers
+    name = carrier.get('name')
+    prefix = 'm3ua.protocol_data_' if name == 'm3ua' else 'mtp3.'
+    codes = {}
+    for side, suffix in (('source', 'opc'), ('target', 'dpc')):
+        values = fields(carrier, prefix + suffix)
+        value = values[0].get('show', '') if len(values) == 1 else ''
+        if not re.fullmatch(r'[0-9]{1,8}', value) or int(value) > 0xffffff:
+            return {}
+        codes[side] = str(int(value))
+    indicator = fields(carrier, prefix + ('ni' if name == 'm3ua' else 'network_indicator'))
+    if len(indicator) > 1:
+        return {}
+    codes['domain'] = (name, indicator[0].get('show', '') if indicator else '')
+    # RFC 4666 section 3.3.1 scopes M3UA point codes to the Network Appearance.
+    appearances = fields(carrier, 'm3ua.network_appearance') if name == 'm3ua' else []
+    if appearances:
+        value = appearances[0].get('show', '') if len(appearances) == 1 else ''
+        if not re.fullmatch(r'[0-9]{1,10}', value) or int(value) > 0xffffffff:
+            return {}
+        codes['networkAppearance'] = str(int(value))
+    return codes
 
 
 def _selectors(message, direction, carrier):
@@ -194,29 +438,34 @@ def _selectors(message, direction, carrier):
     connection = ''
     if transport == 'TCP' and message['tcp_stream']:
         connection = 'tcp:' + message['tcp_stream']
-    elif transport == 'SCTP' and carrier and carrier.get('association'):
-        connection = 'sctp:' + carrier['association']['index']
+    elif transport == 'SCTP':
+        association = carrier.get('association') if carrier else message.get('_s1Association')
+        if association:
+            connection = 'sctp:' + association['index']
     try:
         address, remote = _address(message[local]), _address(message[peer])
     except ValueError:
         return None
     local_port, peer_port = message[local + '_port'], message[peer + '_port']
-    if (address, local_port) == (remote, peer_port):
+    point_codes = message.get('_ss7PointCodes', {})
+    point_code = point_codes.get(direction)
+    if ((address, local_port) == (remote, peer_port)
+            and point_codes.get('source') == point_codes.get('target')):
         return None
     return {'address': address, 'peerAddress': remote, 'port': local_port,
             'peerPort': peer_port, 'transport': transport,
             'protocol': 'NGAP' if carrier is not None else message['protocol'],
             'sectionNumber': location.get('sectionNumber') or '0',
-            'interfaceId': location.get('interfaceId') or '0', 'connection': connection}
+            'interfaceId': location.get('interfaceId') or '0', 'connection': connection,
+            **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
+                'networkAppearance': point_codes.get('networkAppearance', '')}
+               if point_code is not None else {})}
 
 
-def _endpoint_key(message, side, selectors, map_witnesses):
+def _endpoint_key(message, side, selectors):
     if selectors is None:
         return (side, message['packetLocations'][0]['frame'])
-    key = tuple(selectors.values())
-    if message['id'] in map_witnesses:
-        return ('reviewed-map', *key)
-    return key
+    return tuple(selectors.values())
 
 
 def _specific_roles(roles):
@@ -250,12 +499,18 @@ def _radio_participants(message, radio, context_ids):
                              'messageId': message['id'], 'frame': message['packetLocations'][0]['frame']}})
 
 
-def resolve_participants(messages, ngap_witnesses, node_config, *, pfcp_witnesses=None, map_witnesses=None):
-    map_witnesses = map_witnesses or {}
+def _observed_host_alias(rules, port):
+    specific = [rule for rule in rules if rule.get('port') == port]
+    candidates = specific or [rule for rule in rules if 'port' not in rule]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
     by_id = {message['id']: message for message in messages}
     declarations = defaultdict(list)
     for rule in (node_config or {}).get('declarations', ()):
         declarations[rule['address']].append(rule)
+    hosts = node_config if node_config and node_config['kind'] == 'hosts' else None
     radio_context_ids = defaultdict(set)
     for message in messages:
         radio = message.get('nrRadio')
@@ -264,17 +519,20 @@ def resolve_participants(messages, ngap_witnesses, node_config, *, pfcp_witnesse
     votes = defaultdict(dict)
     for message in messages:
         ngap = message.get('ngap')
-        roles = ngap_witnesses.get(message['id']) if ngap and ngap.get('association') else None
-        roles = roles or (pfcp_witnesses or {}).get(message['id']) or map_witnesses.get(message['id'])
+        has_association = (ngap and ngap.get('association')) or message.get('_s1Association')
+        roles = access_witnesses.get(message['id']) if has_association else None
+        roles = roles or (pfcp_witnesses or {}).get(message['id'])
         rls_direction = message.get('rlsRadio', {}).get('direction')
         if rls_direction in RLS_ROLES:
             roles = (*RLS_ROLES[rls_direction], 'UERANSIM RLS channel and UDP endpoints')
         if roles is None:
             continue
         for side, role in zip(('source', 'target'), roles[:2]):
+            if role is None:
+                continue
             selectors = _selectors(message, side, ngap)
             if selectors:
-                votes[_endpoint_key(message, side, selectors, map_witnesses)].setdefault(role, {
+                votes[_endpoint_key(message, side, selectors)].setdefault(role, {
                     'basis': roles[2], 'messageId': message['id'],
                     'frame': message['packetLocations'][0]['frame'],
                     **({'peerFrame': roles[3]} if len(roles) > 3 else {}),
@@ -291,12 +549,28 @@ def resolve_participants(messages, ngap_witnesses, node_config, *, pfcp_witnesse
             location = message['packetLocations'][0]
             scope = (location.get('sectionNumber', ''), location['interfaceId'], namespace)
             keys = {}
-            for side, (identity, label, witness, field_id) in zip(('source', 'target'), sides):
+            for side, endpoint in zip(('source', 'target'), sides):
                 key = ('analysis-observation', message['id'], side)
                 keys[side] = key
-                cache[key] = ((*scope, identity), label, {'status': 'observed', 'evidence': {
+                if endpoint is None:
+                    cache[key] = (key, None, {'status': 'unresolved', 'reason': 'No observed address'})
+                    continue
+                identity, label, witness, field_id = endpoint
+                lane = (*scope, identity)
+                proof = {'status': 'observed', 'evidence': {
                     'basis': witness, 'messageId': message['id'], 'frame': location['frame'], 'fieldId': field_id,
-                }})
+                }}
+                if hosts and witness in ('ip.src', 'ip.dst', 'ipv6.src', 'ipv6.dst'):
+                    port = message['src_port' if side == 'source' else 'dst_port']
+                    alias = _observed_host_alias(declarations.get(identity, ()), port)
+                    if alias:
+                        prefix = 'Multicast ' if ip_address(identity).is_multicast else ''
+                        label = prefix + alias['label']
+                        if 'port' in alias:
+                            lane = (*lane, message['transport'], port)
+                        proof['declaration'] = {'filename': hosts['filename'], 'sha256': hosts['sha256'],
+                                                'id': alias['id']}
+                cache[key] = (lane, label, proof)
             bindings.append((message, keys, None))
             continue
         radio = message.get('nrRadio')
@@ -312,20 +586,24 @@ def resolve_participants(messages, ngap_witnesses, node_config, *, pfcp_witnesse
                 cache[key] = binding
             bindings.append((message, keys, None))
             continue
+        s1_carrier = by_id.get(carrier_id) if message['protocol'] == 'NAS-EPS' else None
+        if s1_carrier and not s1_carrier.get('_s1Association'):
+            s1_carrier = None
         rls = radio_carrier.get('rlsRadio')
         radio_witness = None
         if rls and 'direction' in rls:
             message['direction'] = rls['direction']
             radio_witness = {'basis': 'UERANSIM RLS ' + rls['direction'] + ' channel and UDP endpoints',
                              'messageId': radio_carrier['id'], 'frame': radio_carrier['packetLocations'][0]['frame']}
+        endpoint_message = radio_carrier if rls else s1_carrier or message
         for side in ('source', 'target'):
             if rls and 'unresolved' in rls:
                 key = ('rls-observation', message['id'], side)
                 keys[side] = key
                 cache[key] = (key, None, {'status': 'unresolved', 'reason': rls['unresolved']})
                 continue
-            selectors = _selectors(radio_carrier if rls else message, side, carrier)
-            key = _endpoint_key(message, side, selectors, map_witnesses)
+            selectors = _selectors(endpoint_message, side, carrier)
+            key = _endpoint_key(message, side, selectors)
             keys[side] = key
             if key not in cache:
                 wire = votes.get(key, {})
@@ -348,9 +626,10 @@ def resolve_participants(messages, ngap_witnesses, node_config, *, pfcp_witnesse
                     identity, name, _ = declared
                     # A hosts name is an endpoint alias. Only topology IDs can join sockets.
                     scoped = any({'transport', 'port'} <= rule.keys() or 'connection' in rule
-                                 for rule in matching_rules)
+                                 or 'pointCode' in rule for rule in matching_rules)
                     lane = ('node', identity) if node_config['kind'] == 'topology' and scoped else key
-                    if node_config['kind'] == 'hosts' and 'port' in matching_rules[0]:
+                    if (node_config['kind'] == 'hosts' and 'port' in matching_rules[0]
+                            and 'pointCode' not in selectors):
                         # The declaration names this local socket. Other addresses,
                         # ports, transports and capture interfaces stay distinct.
                         lane = ('hosts-port', identity, selectors['sectionNumber'], selectors['interfaceId'],
@@ -365,7 +644,9 @@ def resolve_participants(messages, ngap_witnesses, node_config, *, pfcp_witnesse
                 elif evidence:
                     cache[key] = (key, role, {'status': 'observed', 'role': role, 'evidence': evidence})
                 else:
-                    cache[key] = (key, None, {'status': 'unresolved', 'reason': 'No scoped node evidence'})
+                    point_code = selectors.get('pointCode') if selectors else None
+                    label = f'Point code {point_code}' if point_code is not None else None
+                    cache[key] = (key, label, {'status': 'unresolved', 'reason': 'No scoped node evidence'})
         bindings.append((message, keys, radio_witness))
 
     conflicts = {lane for lane, roles in instance_roles.items() if len(_specific_roles(roles)) > 1}
@@ -392,11 +673,18 @@ def resolve_participants(messages, ngap_witnesses, node_config, *, pfcp_witnesse
             node_id, label = endpoint_labels[lane]
             message[side] = label
             projected[side] = {'id': node_id, 'label': label, **proof}
+        message.pop('_ss7PointCodes', None)
+        message.pop('_s1Association', None)
         message['nodeParticipants'] = projected
         roles = [projected[side].get('role') for side in ('source', 'target')]
         if message['protocol'] in ('NGAP', 'NAS-5GS'):
             if roles[0] in ('gNB', 'ng-eNB', 'NG-RAN') and roles[1] == 'AMF':
                 message['direction'] = 'uplink'
             elif roles[1] in ('gNB', 'ng-eNB', 'NG-RAN') and roles[0] == 'AMF':
+                message['direction'] = 'downlink'
+        elif message['protocol'] in ('S1AP', 'NAS-EPS'):
+            if roles == ['eNB', 'MME']:
+                message['direction'] = 'uplink'
+            elif roles == ['MME', 'eNB']:
                 message['direction'] = 'downlink'
     return {identity: label for identity, label in endpoint_labels.values()}
