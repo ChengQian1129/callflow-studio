@@ -778,7 +778,7 @@ def zigbee_participants(proto, protos, node_ids):
     return (namespace, sides) if any(sides) else None
 
 
-def bundled_ss7_carriers(packet, carriers):
+def bundled_ss7_carriers(packet, carriers, *, m3ua_ppid0=False):
     """Associate routing headers with unique complete SCTP DATA ranges."""
     chunks = {}
     for sctp in packet.findall('proto[@name="sctp"]'):
@@ -792,7 +792,7 @@ def bundled_ss7_carriers(packet, carriers):
             if len(lengths) != 1 or len(ppids) != 1:
                 continue
             ppid = ppids[0].get('show')
-            if ppid not in ('2', '3', '5'):
+            if ppid not in ('2', '3', '5') and not (ppid == '0' and m3ua_ppid0):
                 continue
             try:
                 start = int(chunk.get('pos', ''))
@@ -801,7 +801,7 @@ def bundled_ss7_carriers(packet, carriers):
                 continue
             if start >= 0 and length > 16:
                 span = (start + 16, start + length)
-                chunks.setdefault(span, []).append('m3ua' if ppid == '3' else 'mtp3')
+                chunks.setdefault(span, []).append('m3ua' if ppid in ('0', '3') else 'mtp3')
 
     roots = set(packet.findall('proto'))
     bounded = []
@@ -1182,7 +1182,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:
                 proof = {**proof, 'procedureRole': procedure_roles[side]}
-            if (message['protocol'] in ('SCTP', 'M2PA') and proof['status'] == 'observed'
+            if (message['protocol'] in ('SCTP', 'M2PA', 'M2UA', 'M3UA') and proof['status'] == 'observed'
                     and (field_id := message.get('_peerSocketFields', {}).get(side))):
                 proof = {**proof, 'evidence': {**proof['evidence'], 'fieldId': field_id,
                     'messageId': message['id'], 'frame': message['packetLocations'][0]['frame']}}
