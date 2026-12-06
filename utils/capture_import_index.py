@@ -273,9 +273,11 @@ def message_page(database, page, query, protocol, context, *, allowed_ids=None, 
             match = next((item for item in matches if not item['hidden']), matches[0])
             message['templateMatch'] = {key: match[key] for key in ('title', 'bookmark', 'hidden')}
             message['templateMatch']['title'] = match['title'][:LABEL_DISPLAY_LIMIT]
+        for side in ('source', 'target'):
+            if label := observation.get(side):
+                message[side] = label[:LABEL_DISPLAY_LIMIT]
         if reading:
-            message.update(source=observation['source'], target=observation['target'],
-                           direction=observation.get('direction', 'unknown'))
+            message['direction'] = observation.get('direction', 'unknown')
             sip = observation.get('sip', {})
             if allowed_ids is None and sip.get('transactionId'):
                 message['sip']['transactionId'] = sip['transactionId']

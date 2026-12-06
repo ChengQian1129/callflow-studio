@@ -911,9 +911,9 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
                         }}>{associationLabel(observedAssociation)}</button> : <span>SCTP association unknown</span>}
                     </div>}
                     {message.warnings.map(warning => <p key={warning} className="mt-1 text-amber-800">{warning}</p>)}
-                    <p className="mt-0.5 break-all text-gray-600 sm:hidden">{message.src}:{message.src_port} → {message.dst}:{message.dst_port}</p>
+                    <p className="mt-0.5 break-all text-gray-600 sm:hidden">{message.source || [message.src, message.src_port].filter(Boolean).join(':') || 'Unknown'} → {message.target || [message.dst, message.dst_port].filter(Boolean).join(':') || 'Unknown'}</p>
                   </td>
-                  <td className="hidden w-56 break-all p-2 sm:table-cell">{message.src}:{message.src_port} → {message.dst}:{message.dst_port}</td>
+                  <td className="hidden w-56 break-all p-2 sm:table-cell">{message.source || [message.src, message.src_port].filter(Boolean).join(':') || 'Unknown'} → {message.target || [message.dst, message.dst_port].filter(Boolean).join(':') || 'Unknown'}</td>
                 </tr>;
               })}</tbody>
             </table>
