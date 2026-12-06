@@ -487,6 +487,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         ss7_layers = {proto.get('name') for proto in protos} & SS7_MESSAGES
         ss7_carriers = [proto for proto in protos if proto.get('name') in ('m3ua', 'mtp3')] if ss7_layers else []
         ss7_bundled = bundled_ss7_carriers(packet, ss7_carriers) if len(ss7_carriers) > 1 else []
+        ss7_vlans = tuple(
+            tuple(node.get('show', '') for node in fields(layer, 'vlan.id'))
+            for layer in packet.findall('proto[@name="vlan"]')
+        ) if ss7_carriers else ()
         rls_envelopes = packet.findall('proto[@name="ueransim_rls"]')
         simulated_radio = bool(rls_envelopes)
         parents = {child: parent for parent in packet.iter() for child in parent}
@@ -743,6 +747,11 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     proto, ss7_carriers, ss7_bundled, direct=parents.get(proto) is packet)) is not None:
                 if codes := ss7_point_codes(routing, node_ids):
                     meta['_ss7PointCodes'] = codes
+                    if (physical_transport is not None and parents.get(physical_transport) is packet
+                            and len(fields(physical_transport, 'sctp.assoc_index')) == 1):
+                        if association := _sctp_association(physical_transport, locators):
+                            meta['_ss7Association'] = association
+                            meta['_ss7Vlans'] = ss7_vlans
             if name == 'ngap':
                 meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
                 if physical_transport is not None and physical_transport.get('name') == 'sctp':

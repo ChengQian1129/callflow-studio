@@ -850,7 +850,8 @@ def _selectors(message, direction, carrier):
         connection = 'tcp:' + message['tcp_stream']
     elif transport == 'SCTP':
         association = (carrier.get('association') if carrier else
-                       message.get('_s1Association') or message.get('_splitRanAssociation'))
+                       message.get('_s1Association') or message.get('_splitRanAssociation')
+                       or message.get('_ss7Association'))
         if association:
             connection = 'sctp:' + association['index']
     try:
@@ -869,7 +870,8 @@ def _selectors(message, direction, carrier):
             'sectionNumber': location.get('sectionNumber') or '0',
             'interfaceId': location.get('interfaceId') or '0', 'connection': connection,
             **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
-                'networkAppearance': point_codes.get('networkAppearance', '')}
+                'networkAppearance': point_codes.get('networkAppearance', ''),
+                'pointCodeVlans': message.get('_ss7Vlans', ())}
                if point_code is not None else {})}
 
 
@@ -877,6 +879,20 @@ def _endpoint_key(message, side, selectors):
     if selectors is None:
         return (side, message['packetLocations'][0]['frame'])
     return tuple(selectors.values())
+
+
+def _ss7_observed_lane(selectors):
+    if not selectors or 'pointCode' not in selectors or not selectors['connection'].startswith('sctp:'):
+        return None
+    _, network = selectors['pointCodeDomain']
+    if network not in ('0', '1', '2', '3', '0x00', '0x01', '0x02', '0x03'):
+        return None
+    if any(len(tag) != 1 or not re.fullmatch(r'[0-9]{1,4}', tag[0]) or int(tag[0]) > 4095
+           for tag in selectors['pointCodeVlans']):
+        return None
+    # Upper-layer protocols share this signaling point only on the same
+    # observed SCTP path and within the same point-code domain.
+    return ('ss7-signaling-point', *(value for field, value in selectors.items() if field != 'protocol'))
 
 
 def _specific_roles(roles):
@@ -1046,6 +1062,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             key = _endpoint_key(message, side, selectors)
             keys[side] = key
             if key not in cache:
+                observed_lane = (_ss7_observed_lane(selectors) if node_config is None or hosts else None) or key
                 socket_field = message.get('_peerSocketFields', {}).get(side) if selectors else None
                 socket_evidence = {'basis': 'SCTP socket in observed association', 'messageId': message['id'],
                                    'frame': message['packetLocations'][0]['frame'], 'fieldId': socket_field} if socket_field else None
@@ -1076,7 +1093,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     # A hosts name is an endpoint alias. Only topology IDs can join sockets.
                     scoped = any({'transport', 'port'} <= rule.keys() or 'connection' in rule
                                  or 'pointCode' in rule for rule in matching_rules)
-                    lane = ('node', identity) if node_config['kind'] == 'topology' and scoped else key
+                    lane = ('node', identity) if node_config['kind'] == 'topology' and scoped else observed_lane
                     if (node_config['kind'] == 'hosts' and 'port' in matching_rules[0]
                             and 'pointCode' not in selectors and not socket_evidence):
                         # The declaration names this local socket. Other addresses,
@@ -1098,7 +1115,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 else:
                     point_code = selectors.get('pointCode') if selectors else None
                     label = f'Point code {point_code}' if point_code is not None else None
-                    cache[key] = (key, label, {'status': 'unresolved', 'reason': 'No scoped node evidence'})
+                    cache[key] = (observed_lane, label, {'status': 'unresolved', 'reason': 'No scoped node evidence'})
         bindings.append((message, keys, radio_witness))
 
     conflicts = {lane for lane, roles in instance_roles.items() if len(_specific_roles(roles)) > 1}
@@ -1143,6 +1160,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             projected[side] = {'id': node_id, 'label': label, **proof}
         message.pop('_s1Association', None)
         message.pop('_splitRanAssociation', None)
+        message.pop('_ss7Association', None)
+        message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
         message['nodeParticipants'] = projected
         roles = [projected[side].get('role') for side in ('source', 'target')]
