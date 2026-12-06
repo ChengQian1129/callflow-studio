@@ -618,6 +618,8 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
               {node.label}{node.evidence ? ' · ' + node.evidence.basis + ' · frame ' + node.evidence.frame : ''}
               {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
               {node.evidence?.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}
+              {node.roleEvidence && <> · {node.role} · {node.roleEvidence.basis} · frame {node.roleEvidence.frame}
+                {node.roleEvidence.peerFrame !== undefined ? ', ' + node.roleEvidence.peerFrame : ''}</>}
               {node.declaration ? ' · ' + node.declaration.filename : ''}{node.reason ? ' · ' + node.reason : ''}
             </div>)}
           {capture.sipParticipants?.caller && <div>SIP From · {capture.sipParticipants.caller}</div>}

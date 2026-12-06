@@ -58,7 +58,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    bundled_ss7_carriers, diameter_capability,
+    bundled_ss7_carriers, diameter_peer_message,
     ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
     ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
@@ -119,6 +119,8 @@ RLS_DISSECTOR = Path(__file__).resolve().parents[1] / 'ueransim_rls.lua'
 RAW_NGAP_PROFILE = 'ngap-dlt152'
 RAW_NGAP_PREFERENCE = 'uat:user_dlts:"User 5 (DLT=152)","ngap","0","","0",""'
 # Wireshark reports WTAP_ENCAP_USER5 as 50 in the decoded frame metadata.
+S1AP_ENCAPSULATION = '48'
+S1AP_PROFILE = 's1ap-dlt150'
 USER5_ENCAPSULATION = '50'
 USER6_ENCAPSULATION = '51'
 USER7_ENCAPSULATION = '52'
@@ -135,7 +137,7 @@ DECODER_PROFILES = {
         '-o', 'uat:user_dlts:"User 2 (DLT=149)","udp","0","","0",""',
         '--enable-heuristic', 'mac_lte_udp', '--enable-heuristic', 'rlc_lte_udp',
         '--enable-heuristic', 'pdcp_lte_udp')),
-    's1ap-dlt150': ('s1ap', ('-o', 'uat:user_dlts:"User 3 (DLT=150)","s1ap","0","","0",""')),
+    S1AP_PROFILE: ('s1ap', ('-o', 'uat:user_dlts:"User 3 (DLT=150)","s1ap","0","","0",""')),
     'e1ap-dlt153': ('e1ap', ('-o', 'uat:user_dlts:"User 6 (DLT=153)","e1ap","0","","0",""')),
     'f1ap-dlt154': ('f1ap', ('-o', 'uat:user_dlts:"User 7 (DLT=154)","f1ap","0","","0",""')),
     'x2ap-sctp-ppi0': ('x2ap', ('-d', 'sctp.ppi==0,x2ap')),
@@ -809,12 +811,13 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             (node_ids[items[0]] for items in ports)))
                         if ((transport_name == 'tcp' or association)
                                 and packet.find('.//proto[@name="_ws.malformed"]') is None):
-                            if capability := diameter_capability(proto, node_ids):
-                                meta['_diameterCapability'] = capability
+                            if peer_message := diameter_peer_message(proto, node_ids):
+                                purpose, witness = peer_message
+                                meta['_diameter' + purpose] = witness
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
                 scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])
-                meta['_splitRanLogicalRoles'] = (roles, node_ids[witness], scope)
+                meta['_logicalRoles'] = (roles, node_ids[witness], scope)
                 meta['messageName'] = label
             if overlay and name in ('vxlan', 'icmp', 'icmpv6', 'arp', 'http'):
                 if endpoints := vxlan_participants(proto, protos, overlay, node_ids):
@@ -844,16 +847,26 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         if association := _sctp_association(physical_transport, locators):
                             meta['_ss7Association'] = association
                             meta['_ss7Vlans'] = ss7_vlans
-            if name == 'ngap':
-                meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
-                if physical_transport is not None and physical_transport.get('name') == 'sctp':
+            if name in ('ngap', 's1ap'):
+                if name == 'ngap':
+                    meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
+                    association = meta['ngap'].get('association')
                     roles = ngap_roles(proto)
-                    if roles:
-                        access_witnesses[identity] = roles
-            if name == 's1ap' and (association := _sctp_association(physical_transport, locators)):
-                meta['_s1Association'] = association
-                if roles := s1ap_roles(proto):
+                    bare_profile, bare_encap = RAW_NGAP_PROFILE, USER5_ENCAPSULATION
+                else:
+                    association = _sctp_association(physical_transport, locators)
+                    if association:
+                        meta['_s1Association'] = association
+                    roles = s1ap_roles(proto)
+                    bare_profile, bare_encap = S1AP_PROFILE, S1AP_ENCAPSULATION
+                if roles and association:
                     access_witnesses[identity] = roles
+                elif (roles and bare_profile in decoder_profiles and locators['encapsulationType'] == bare_encap
+                      and physical_transport is None and not (meta['src'] or meta['dst'])
+                      and parents.get(proto) is packet and proto.get('pos') == '0'
+                      and proto.get('size') == field(packet, 'frame.cap_len')
+                      and proto.find('.//proto[@name="_ws.malformed"]') is None):
+                    meta['_logicalRoles'] = (roles, node_ids[proto])
             if (parents.get(proto) is packet and physical_transport is not None
                     and outer_icmp is None
                     and (name in ('ngap', 's1ap', 'x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
@@ -914,7 +927,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         exported = fields(packet, 'exported_pdu.prot_name')
                         bare = locators['encapsulationType'] == BARE_SPLIT_RAN_ENCAPSULATIONS[name]
                         if bare or [node.get('show') for node in exported] == [name]:
-                            meta['_splitRanLogicalRoles'] = (roles, node_ids[witness])
+                            meta['_logicalRoles'] = (roles, node_ids[witness])
             if recorded_radio and name == 'nr-rrc':
                 radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
                 if radio:
@@ -1140,7 +1153,7 @@ def _m3ua_reassembled_header(chunk, frame, payload_start, payload_length):
 _AUTO_LINK_PROFILES = {
     '46': ('nas-eps-dlt148',),
     NR_RADIO_ENCAPSULATION: (NR_RADIO_PROFILE, 'lte-radio-dlt149'),
-    '48': ('s1ap-dlt150',),
+    S1AP_ENCAPSULATION: (S1AP_PROFILE,),
     USER5_ENCAPSULATION: (RAW_NGAP_PROFILE,),
     USER6_ENCAPSULATION: ('e1ap-dlt153',),
     USER7_ENCAPSULATION: ('f1ap-dlt154',),
@@ -1256,7 +1269,7 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, 
             elif profile == NR_RADIO_PROFILE:
                 envelope = nr_radio_envelope(packet, {'encapsulationType': encap})
                 valid = bool(envelope and envelope[1])
-            elif profile in (RAW_NGAP_PROFILE, 's1ap-dlt150', 'e1ap-dlt153', 'f1ap-dlt154', 'x2ap-sctp-ppi0'):
+            elif profile in (RAW_NGAP_PROFILE, S1AP_PROFILE, 'e1ap-dlt153', 'f1ap-dlt154', 'x2ap-sctp-ppi0'):
                 valid = len(layers) == 1 and bool(field(layers[0], protocol + '.procedureCode')) and bool(_label(layers[0]))
                 if profile == 'x2ap-sctp-ppi0':
                     valid = valid and len(chunks) == 1 and _complete_x2ap(layers[0], chunks[0])
