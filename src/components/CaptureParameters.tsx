@@ -641,7 +641,7 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
             CANCEL targets INVITE · frame {capture.sipParticipants.cancelledRequest.frame}
           </div>}
           {capture.sipParticipants?.forwarder && <div>
-            Forwarded by {capture.sipParticipants.forwarder.sent.label} · frames {capture.sipParticipants.forwarder.received.frame}, {capture.sipParticipants.forwarder.sent.frame}
+            Request forwarded by {capture.sipParticipants.forwarder.sent.label} · frames {capture.sipParticipants.forwarder.received.frame}, {capture.sipParticipants.forwarder.sent.frame}
           </div>}
           {capture.sipParticipants?.responseSender && <div>
             Response sender · {capture.sipParticipants.responseSender.socket?.label ?? capture.sipParticipants.responseSender.label} · {capture.sipParticipants.responseSender.status}
