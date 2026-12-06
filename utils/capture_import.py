@@ -782,7 +782,17 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
             if name == 'pfcp':
-                collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']),
+                tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
+                if tags:
+                    # Ambiguous tags cannot contribute to another packet's scope.
+                    meta['_pfcpPathVlans'] = (
+                        tuple(int(tag[0].get('show')) for tag in tags)
+                        if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
+                               and int(tag[0].get('show')) <= 4095 for tag in tags)
+                        else ('unresolved', frame)
+                    )
+                scope = (section or '', locators['interfaceId'], meta.get('_pfcpPathVlans', ()))
+                collect_pfcp(proto, meta, pfcp_exchanges, scope,
                              pfcp_associations, physical_transport)
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
