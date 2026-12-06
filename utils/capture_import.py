@@ -387,6 +387,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
     decoder_profiles = (decoder_profile,) if isinstance(decoder_profile, str) else decoder_profile
     messages, http_groups, sip_groups, unknown = [], {}, {}, {}
     access_witnesses, pfcp_exchanges, pfcp_associations = {}, {}, {}
+    diameter_fragments = {}
     template_fields = frozenset(fxt['fields']) if fxt else frozenset()
     program = profile_program(analysis_profile) if analysis_profile else None
     template_sessions = TemplateSessions(program) if program and program.sessions else None
@@ -551,6 +552,18 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         section = field(packet, 'frame.section_number')
         if section:
             locators['sectionNumber'] = section
+        prior_diameter_fragments = diameter_fragments.pop(frame, {})
+        fragment_path = None
+        if physical_transport is not None and physical_transport.find('.//field[@name="sctp.reassembled_in"]') is not None:
+            fragment_path = _diameter_fragment_path(packet, physical_transport, carrier, locators)
+        if fragment_path:
+            for chunk in physical_transport.findall('field[@name="sctp.chunk"]'):
+                if re.fullmatch(r'[0-9]{1,9}', field(chunk, 'sctp.reassembled_in')):
+                    if fragment := _diameter_data_fragment(chunk):
+                        completion = int(field(chunk, 'sctp.reassembled_in'))
+                        if frame < completion <= MAX_CAPTURE_PACKETS:
+                            diameter_fragments.setdefault(completion, {}).setdefault(frame, []).append(
+                                (fragment_path, fragment))
         template_packet = PacketFields(packet, parents, ftp_data_fields='ftp-data.command' in program.rules) if program else None
         try:
             template_matches = program.match(template_packet) if program else {}
@@ -778,6 +791,13 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     direct = bool(carrier['tcp_stream'])
                     if transport_name == 'sctp':
                         direct = _diameter_sctp_payload(proto, physical_transport)
+                        if not direct and proto.get('pos') == '0' and sum(
+                            layer.get('name') == 'diameter' and layer.get('pos') == '0' for layer in packet
+                        ) == 1:
+                            path = _diameter_fragment_path(packet, physical_transport, carrier, locators)
+                            if path:
+                                direct = _diameter_sctp_reassembly(proto, physical_transport, frame,
+                                                                   path, prior_diameter_fragments)
                         if direct and len(fields(physical_transport, 'sctp.assoc_index')) == 1:
                             association = _sctp_association(physical_transport, locators)
                             if association:
@@ -1463,6 +1483,70 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
             return {MTP3_JAPAN_PROFILE: digest}
     trial.unlink(missing_ok=True)
     return {}
+
+
+def _diameter_fragment_path(packet, transport, carrier, location):
+    if carrier['transport'] != 'SCTP' or transport not in list(packet):
+        return None
+    if len(fields(transport, 'sctp.assoc_index')) != 1:
+        return None
+    association = _sctp_association(transport, location)
+    transport_layers = list(packet)[:list(packet).index(transport)]
+    networks = [layer for layer in transport_layers if layer.get('name') in ('ip', 'ipv6')]
+    if (not association or len(networks) != 1
+            or any(layer.get('name') in ('udp', 'tcp', 'sctp') for layer in transport_layers)):
+        return None
+    network, = networks
+    fields_by_layer = (
+        (network, [f'{network.get("name")}.{side}' for side in ('src', 'dst')]),
+        (transport, ['sctp.srcport', 'sctp.dstport', 'sctp.verification_tag']),
+    )
+    if any(len(fields(layer, name)) != 1 for layer, names in fields_by_layer for name in names):
+        return None
+    tags = tuple(field(layer, 'vlan.id') for layer in transport_layers if layer.get('name') == 'vlan')
+    return (association['scope'], tags, carrier['src'], carrier['dst'], carrier['src_port'],
+            carrier['dst_port'], field(transport, 'sctp.verification_tag'))
+
+
+def _diameter_data_fragment(chunk):
+    size, tsn = (field(chunk, f'sctp.{name}') for name in ('chunk_length', 'data_tsn_raw'))
+    ppid = field(chunk, 'sctp.data_payload_proto_id')
+    if (field(chunk, 'sctp.chunk_type') != '0' or ppid not in ('0', '46')
+            or not re.fullmatch(r'[0-9]{1,5}', size) or not 16 < int(size) <= 65535
+            or not re.fullmatch(r'[0-9]{1,10}', tsn) or not 0 <= int(tsn) < 2**32):
+        return None
+    stream = tuple(field(chunk, f'sctp.data_{name}') for name in ('sid', 'ssn', 'u_bit'))
+    first, last = (field(chunk, f'sctp.data_{side}_bit') for side in ('b', 'e'))
+    if not all(stream) or first not in ('True', 'False') or last not in ('True', 'False'):
+        return None
+    return (int(size) - 16, int(tsn), (ppid, *stream), first == 'True', last == 'True')
+
+
+def _diameter_sctp_reassembly(proto, transport, frame, path, prior_fragments):
+    groups = transport.findall('.//field[@name="sctp.fragments"]')
+    if len(groups) != 1:
+        return False
+    group, = groups
+    owners = [chunk for chunk in transport.findall('field[@name="sctp.chunk"]') if group in list(chunk)]
+    if len(owners) != 1 or not (final := _diameter_data_fragment(owners[0])):
+        return False
+    fragments = group.findall('field[@name="sctp.fragment"]')
+    references = [node.get('show', '') for node in fragments]
+    if (len(references) < 2 or references[-1] != str(frame) or len(set(references)) != len(references)
+            or any(not re.fullmatch(r'[0-9]{1,9}', ref) or not 0 < int(ref) < frame for ref in references[:-1])):
+        return False
+    previous = [prior_fragments.get(int(ref), ()) for ref in references[:-1]]
+    if any(len(items) != 1 or items[0][0] != path for items in previous):
+        return False
+    parts = [items[0][1] for items in previous] + [final]
+    total = sum(part[0] for part in parts)
+    if str(total) != proto.get('size') or str(total) != field(proto, 'diameter.length'):
+        return False
+    return all(
+        node.get('size') == str(size) and tsn == (parts[0][1] + index) % 2**32
+        and stream == final[2] and first == (index == 0) and last == (index == len(parts) - 1)
+        for index, (node, (size, tsn, stream, first, last)) in enumerate(zip(fragments, parts))
+    )
 
 
 def _diameter_sctp_payload(proto, transport):
