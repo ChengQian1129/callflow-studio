@@ -762,6 +762,9 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             key = _endpoint_key(message, side, selectors)
             keys[side] = key
             if key not in cache:
+                socket_field = message.get('_peerSocketFields', {}).get(side) if selectors else None
+                socket_evidence = {'basis': 'SCTP socket in observed association', 'messageId': message['id'],
+                                   'frame': message['packetLocations'][0]['frame'], 'fieldId': socket_field} if socket_field else None
                 wire = votes.get(key, {})
                 roles = _specific_roles(wire)
                 role = next(iter(roles)) if len(roles) == 1 else None
@@ -785,7 +788,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                                  or 'pointCode' in rule for rule in matching_rules)
                     lane = ('node', identity) if node_config['kind'] == 'topology' and scoped else key
                     if (node_config['kind'] == 'hosts' and 'port' in matching_rules[0]
-                            and 'pointCode' not in selectors):
+                            and 'pointCode' not in selectors and not socket_evidence):
                         # The declaration names this local socket. Other addresses,
                         # ports, transports and capture interfaces stay distinct.
                         lane = ('hosts-port', identity, selectors['sectionNumber'], selectors['interfaceId'],
@@ -793,12 +796,17 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     resolved_role = next(iter(combined_roles), None)
                     if lane != key and resolved_role:
                         instance_roles[lane].add(resolved_role)
-                    cache[key] = (lane, name, {'status': 'observed' if evidence and role == resolved_role else 'declared',
-                        'role': resolved_role, 'evidence': evidence,
+                    observed = evidence and role == resolved_role or socket_evidence and resolved_role is None
+                    cache[key] = (lane, name, {'status': 'observed' if observed else 'declared',
+                        'role': resolved_role, 'evidence': evidence or socket_evidence,
                         'declaration': {'filename': node_config['filename'], 'sha256': node_config['sha256'],
                                         'id': identity}})
                 elif evidence:
                     cache[key] = (key, role, {'status': 'observed', 'role': role, 'evidence': evidence})
+                elif socket_evidence:
+                    address = selectors['address']
+                    host = f'[{address}]' if ':' in address else address
+                    cache[key] = (key, f'{host}:{selectors["port"]}', {'status': 'observed', 'evidence': socket_evidence})
                 else:
                     point_code = selectors.get('pointCode') if selectors else None
                     label = f'Point code {point_code}' if point_code is not None else None
@@ -832,6 +840,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_ss7PointCodes', None)
         message.pop('_s1Association', None)
         message.pop('_splitRanAssociation', None)
+        message.pop('_peerSocketFields', None)
         message['nodeParticipants'] = projected
         roles = [projected[side].get('role') for side in ('source', 'target')]
         if message['protocol'] in ('NGAP', 'NAS-5GS'):

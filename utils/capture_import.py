@@ -114,6 +114,7 @@ DECODER_PROFILES = {
     's1ap-dlt150': ('s1ap', ('-o', 'uat:user_dlts:"User 3 (DLT=150)","s1ap","0","","0",""')),
     'e1ap-dlt153': ('e1ap', ('-o', 'uat:user_dlts:"User 6 (DLT=153)","e1ap","0","","0",""')),
     'f1ap-dlt154': ('f1ap', ('-o', 'uat:user_dlts:"User 7 (DLT=154)","f1ap","0","","0",""')),
+    'x2ap-sctp-ppi0': ('x2ap', ('-d', 'sctp.ppi==0,x2ap')),
     F1U_PROFILE: ('gtp', ('-o', 'uat:user_dlts:"User 9 (DLT=156)","gtp","0","","0",""')),
 }
 BARE_SPLIT_RAN_ENCAPSULATIONS = {'e1ap': USER6_ENCAPSULATION, 'f1ap': USER7_ENCAPSULATION}
@@ -706,6 +707,21 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 meta['_s1Association'] = association
                 if roles := s1ap_roles(proto):
                     access_witnesses[identity] = roles
+            if name in ('x2ap', 'xnap') and parents.get(proto) is packet and physical_transport is not None:
+                layers = protos[:index]
+                networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
+                transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
+                if (len(networks) == 1 and transports == [physical_transport]
+                        and layers.index(networks[0]) < layers.index(physical_transport)
+                        and physical_transport.get('name') == 'sctp'):
+                    association = _sctp_association(physical_transport, locators)
+                    port_fields = [fields(physical_transport, f'sctp.{side}port') for side in ('src', 'dst')]
+                    addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
+                    if (association and all(len(items) == 1 for items in port_fields + addresses)
+                            and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
+                                    and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
+                        meta['_splitRanAssociation'] = association
+                        meta['_peerSocketFields'] = dict(zip(('source', 'target'), (node_ids[items[0]] for items in port_fields)))
             if name in ('f1ap', 'e1ap'):
                 association = _sctp_association(physical_transport, locators)
                 if association:

@@ -39,6 +39,7 @@ const DECODER_OPTIONS = [
   { id: 'e1ap-dlt153', label: 'Bare E1AP (DLT 153)' },
   { id: 'f1ap-dlt154', label: 'Bare F1AP (DLT 154)' },
   { id: 'f1u-dlt156', label: 'Bare F1-U (DLT 156)' },
+  { id: 'x2ap-sctp-ppi0', label: 'X2AP over SCTP (PPID 0)' },
 ];
 
 function requireReady(job: CaptureImportJob) {
