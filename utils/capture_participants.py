@@ -199,9 +199,23 @@ def ngap_roles(proto):
 
     # TS 38.413 clauses 8.6.1-8.6.3 and 8.7.1 define the directed procedures.
     if matches('NGSetupRequest'):
-        ran = 'gNB' if fields(body, 'ngap.globalGNB_ID_element') else 'NG-RAN'
-        if fields(body, 'ngap.globalNgENB_ID_element'):
-            ran = 'ng-eNB'
+        # TS 38.413 V17.9.0 §9.3.1.5 defines a single identity choice.
+        choices = {'ngap.globalGNB_ID_element': ('0', 'gNB'),
+                   'ngap.globalNgENB_ID_element': ('1', 'ng-eNB')}
+        ran = 'NG-RAN'
+        if message_name is None:
+            types = [role for name, (_, role) in choices.items() for _ in fields(body, name)]
+            if len(types) == 1:
+                ran, = types
+        else:
+            identities = fields(body, 'ngap.GlobalRANNodeID')
+            if len(identities) == 1:
+                identity, = identities
+                branches = [child for child in identity if child.get('name', '').startswith('ngap.')
+                            and child.get('name', '').endswith('_element')]
+                if len(branches) == 1 and (choice := choices.get(branches[0].get('name'))):
+                    if identity.get('show') == choice[0] and body.find('.//proto[@name="_ws.malformed"]') is None:
+                        ran = choice[1]
         return ran, 'AMF', 'NG Setup request'
     if matches('NGSetupResponse') or matches('NGSetupFailure'):
         return 'AMF', 'NG-RAN', 'NG Setup outcome'
