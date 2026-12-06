@@ -9,6 +9,7 @@ from lab_capture import fields
 
 
 CONFIG_LIMIT = 64 * 1024
+MAC48 = re.compile(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', re.IGNORECASE | re.ASCII)
 NODE_ROLES = {
     'AMF', 'gNB', 'ng-eNB', 'NG-RAN', 'UE', 'SMF', 'UPF', 'NRF', 'NSSF',
     'AUSF', 'UDM', 'UDR', 'PCF', 'BSF', 'SCP', 'SEPP', 'AF', 'SC', 'SMSF',
@@ -134,7 +135,8 @@ def _hosts(text):
         try:
             endpoint, name = line.split(maxsplit=1)
             try:
-                selector = {'address': _address(endpoint, allow_special=True)}
+                address = endpoint.lower() if MAC48.fullmatch(endpoint) else _address(endpoint, allow_special=True)
+                selector = {'address': address}
             except ValueError:
                 scoped = re.fullmatch(r'(?:\[([^\]]+)\]|([^:]+)):([0-9]{1,5})', endpoint)
                 if not scoped:
@@ -337,6 +339,36 @@ def icmpv6_participants(proto, protos, node_ids):
     return _header_participants(network, 'IPv6', node_ids)
 
 
+def discovery_participants(proto, protos, node_ids):
+    """Use the transmitting Ethernet header and its link-layer destination."""
+    layers = protos[:protos.index(proto)]
+    headers = [layer for layer in layers if layer.get('name') == 'eth']
+    namespace = ('Ethernet discovery',)
+    if len(headers) != 1:
+        return namespace, (None, None)
+    ethernet, = headers
+    vlan_stack = []
+    for layer in layers[layers.index(ethernet) + 1:]:
+        if layer.get('name') in ('ethertype', 'llc'):
+            continue
+        tags = [node.get('show', '') for node in layer if node.get('name') == 'vlan.id']
+        if layer.get('name') != 'vlan' or len(tags) != 1 or not tags[0].isdecimal():
+            return namespace, (None, None)
+        vlan_stack.append(tags[0])
+    namespace += tuple(vlan_stack)
+    _, (source, target) = _header_participants(ethernet, namespace, node_ids) or (namespace, (None, None))
+    if source and (source[0] == '00:00:00:00:00:00' or _group_mac(source[0])):
+        source = None
+    if target and _group_mac(target[0]):
+        address, label, witness, field_id = target
+        target = (address, 'Multicast ' + label, witness, field_id)
+    return namespace, (source, target)
+
+
+def _group_mac(address):
+    return bool(int(address[:2], 16) & 1)
+
+
 def _header_participants(network, namespace, node_ids):
     sides = []
     for side in ('src', 'dst'):
@@ -347,7 +379,7 @@ def _header_participants(network, namespace, node_ids):
             node, = candidates
             if network.get('name') == 'eth':
                 mac = node.get('show', '').lower()
-                if re.fullmatch(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', mac):
+                if MAC48.fullmatch(mac):
                     endpoint = (mac, mac, name, node_ids[node])
                 sides.append(endpoint)
                 continue
@@ -560,11 +592,13 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {'status': 'observed', 'evidence': {
                     'basis': witness, 'messageId': message['id'], 'frame': location['frame'], 'fieldId': field_id,
                 }}
-                if hosts and witness in ('ip.src', 'ip.dst', 'ipv6.src', 'ipv6.dst'):
-                    port = message['src_port' if side == 'source' else 'dst_port']
+                if hosts and witness in ('ip.src', 'ip.dst', 'ipv6.src', 'ipv6.dst', 'eth.src', 'eth.dst'):
+                    is_ethernet = witness.startswith('eth.')
+                    port = None if is_ethernet else message['src_port' if side == 'source' else 'dst_port']
                     alias = _observed_host_alias(declarations.get(identity, ()), port)
                     if alias:
-                        prefix = 'Multicast ' if ip_address(identity).is_multicast else ''
+                        multicast = _group_mac(identity) if is_ethernet else ip_address(identity).is_multicast
+                        prefix = 'Multicast ' if multicast else ''
                         label = prefix + alias['label']
                         if 'port' in alias:
                             lane = (*lane, message['transport'], port)

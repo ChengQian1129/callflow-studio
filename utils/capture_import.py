@@ -55,7 +55,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    discovery_participants, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
 )
 from utils.capture_rotation import (
@@ -74,7 +74,7 @@ PROTOCOLS = {
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
     'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
-    'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN',
+    'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
 }
 SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
@@ -639,6 +639,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
             elif name == 'icmpv6':
                 if endpoints := icmpv6_participants(proto, protos, node_ids):
                     meta['analysisParticipants'] = endpoints
+            if name in ('lldp', 'cdp'):
+                meta['analysisParticipants'] = discovery_participants(proto, protos, node_ids)
             if name in ('wpan', 'zbee_nwk', 'zbee_aps'):
                 if endpoints := zigbee_participants(proto, protos, node_ids):
                     meta['analysisParticipants'] = endpoints
