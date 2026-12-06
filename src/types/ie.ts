@@ -293,6 +293,7 @@ export interface MessageStep extends StepBase {
             reason?: string;
             evidence?: { basis: string; messageId: string; frame: number; peerFrame?: number } | null;
             roleEvidence?: { basis: string; messageId: string; frame: number; peerFrame?: number };
+            observedIdentity?: { host: string; realm: string };
             procedureRole?: { name: string; fieldId: string };
             declaration?: { filename: string; sha256: string; id: string };
         }>;

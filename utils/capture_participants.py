@@ -1142,6 +1142,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     control_socket_paths = {}
     bindings = []
     instance_roles = defaultdict(set)
+    logical_bindings = {}
     for message in messages:
         carrier = message.get('ngap') if message['protocol'] == 'NGAP' else None
         carrier_id = message['decoderOccurrence'].get('carrierId')
@@ -1157,7 +1158,11 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                         'basis': roles[2], 'messageId': message['id'], 'fieldId': field_id,
                         'frame': message['packetLocations'][0]['frame'],
                     }})
+            logical_bindings[message['id']] = keys
             bindings.append((message, keys, None))
+            continue
+        if message.pop('_nasBoundToCarrier', False) and carrier_id in logical_bindings:
+            bindings.append((message, logical_bindings[carrier_id], None))
             continue
         if observed := message.pop('analysisParticipants', None):
             namespace, sides = observed
@@ -1336,6 +1341,13 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if lane in conflicts:
                 lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
+            identity_claims = diameter_peers.get(key, {})
+            if len(identity_claims) == 1:
+                ((host, realm), identity_evidence), = identity_claims.items()
+                proof = {**proof, 'status': 'observed', 'evidence': identity_evidence,
+                         'observedIdentity': {'host': host, 'realm': realm}}
+                if wire_role_evidence := votes.get(key, {}).get(proof.get('role')):
+                    proof['roleEvidence'] = wire_role_evidence
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:
