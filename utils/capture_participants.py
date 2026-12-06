@@ -513,15 +513,16 @@ def vxlan_participants(proto, protos, context, node_ids):
     return _header_participants(network, namespace, node_ids)
 
 
-def icmpv6_participants(proto, protos, node_ids):
-    # RFC 4861 section 4 distinguishes the IPv6 destination from the NDP target.
-    # Quoted IPv6 headers in errors or redirects do not supply endpoints.
+def icmp_participants(proto, protos, node_ids):
+    # RFC 792 and RFC 4443 section 2.4 distinguish the outer message from
+    # the original packet quoted by an error. RFC 4861 also defines NDP targets.
+    expected = 'ipv6' if proto.get('name') == 'icmpv6' else 'ip'
     network_headers = [layer for layer in protos[:protos.index(proto)]
                        if layer.get('name') in ('ip', 'ipv6')]
-    if len(network_headers) != 1 or network_headers[0].get('name') != 'ipv6':
+    if len(network_headers) != 1 or network_headers[0].get('name') != expected:
         return None
     network, = network_headers
-    return _header_participants(network, 'IPv6', node_ids)
+    return _header_participants(network, 'IPv6' if expected == 'ipv6' else 'IPv4', node_ids)
 
 
 def ethernet_participants(proto, protos, node_ids, layer_scope):

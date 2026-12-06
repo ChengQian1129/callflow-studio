@@ -58,7 +58,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    ethernet_participants, f1u_observation, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    ethernet_participants, f1u_observation, icmp_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
@@ -78,7 +78,7 @@ PROTOCOLS = {
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
     'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
-    'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
+    'icmp': 'ICMP', 'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
 }
 BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
@@ -501,10 +501,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         packet_start = len(messages)
         overlay = vxlan_context(protos)
         bluetooth_packet = None
-        outer_icmpv6 = next((layer for layer in protos if layer.get('name') == 'icmpv6'), None)
+        outer_icmp = next((layer for layer in protos if layer.get('name') in ('icmp', 'icmpv6')), None)
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
-            if name == 'icmpv6' and (proto is not outer_icmpv6 or parents.get(proto) is not packet):
+            if name in ('icmp', 'icmpv6') and (proto is not outer_icmp or parents.get(proto) is not packet):
                 continue
             ancestor = parents.get(proto)
             nested_nas = False
@@ -533,7 +533,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             native_sctp = name != 'sctp' or bool(_label(proto))
             bearer = recorded_radio and is_bearer_pdu(proto)
             native = (name in PROTOCOLS and not (name == 'arp' and arp_sessions) or bearer
-                      or (overlay and name in ('icmp', 'arp')) or (name in BLUETOOTH_PROTOCOLS and not bluetooth_sessions))
+                      or (overlay and name == 'arp') or (name in BLUETOOTH_PROTOCOLS and not bluetooth_sessions))
             fxt_only = excluded or not native_ss7 or not native_sctp or not native
             if fxt_only:
                 unknown[name] = unknown.get(name, 0) + 1
@@ -688,9 +688,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if overlay and name in ('vxlan', 'icmp', 'icmpv6', 'arp', 'http'):
                 if endpoints := vxlan_participants(proto, protos, overlay, node_ids):
                     meta['analysisParticipants'] = endpoints
-            elif name == 'icmpv6':
-                if endpoints := icmpv6_participants(proto, protos, node_ids):
-                    meta['analysisParticipants'] = endpoints
+            elif name in ('icmp', 'icmpv6'):
+                meta['analysisParticipants'] = icmp_participants(proto, protos, node_ids) or (name, (None, None))
             if name in ('lldp', 'cdp'):
                 meta['analysisParticipants'] = ethernet_participants(proto, protos, node_ids, 'Ethernet discovery')
             if name == 'arp' and not overlay:
