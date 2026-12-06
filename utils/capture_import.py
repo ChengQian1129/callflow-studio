@@ -81,7 +81,7 @@ PROTOCOLS = {
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
     'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
-    'm2pa': 'M2PA', 'm2ua': 'M2UA',
+    'm2pa': 'M2PA', 'm2ua': 'M2UA', 'm3ua': 'M3UA',
     'icmp': 'ICMP', 'icmpv6': 'ICMPv6', 'igmp': 'IGMP', 'pim': 'PIM', 'vrrp': 'VRRP',
     'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
@@ -89,6 +89,15 @@ PROTOCOLS = {
 BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
                        'bthci_acl': 'BTHCI_ACL', 'btl2cap': 'BTL2CAP'}
 SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
+SCTP_ADAPTATION_PPIDS = {'m2pa': '5', 'm2ua': '2', 'm3ua': '3'}
+M3UA_MESSAGE_NAMES = {
+    '0': ('ERR', 'NTFY'),
+    '1': ('', 'DATA'),
+    '2': ('', 'DUNA', 'DAVA', 'DAUD', 'SCON', 'DUPU', 'DRST'),
+    '3': ('', 'ASP UP', 'ASP DOWN', 'HEARTBEAT', 'ASP UP ACK', 'ASP DOWN ACK', 'HEARTBEAT ACK'),
+    '4': ('', 'ASP ACTIVE', 'ASP INACTIVE', 'ASP ACTIVE ACK', 'ASP INACTIVE ACK'),
+    '9': ('', 'REG REQ', 'REG RSP', 'DEREG REQ', 'DEREG RSP'),
+}
 SCTP_ADDRESS_CHUNKS = {'193': 'SCTP ASCONF', '128': 'SCTP ASCONF ACK'}
 SCTP_CONTROL_CHUNKS = {
     '1': 'SCTP INIT', '2': 'SCTP INIT ACK', '4': 'SCTP HEARTBEAT', '5': 'SCTP HEARTBEAT ACK',
@@ -211,6 +220,12 @@ def _label(proto):
         return f'M2PA Link Status · {status}' if status else 'M2PA Link Status'
     if name == 'm2ua':
         return 'M2UA DATA'
+    if name == 'm3ua':
+        names = M3UA_MESSAGE_NAMES.get(field(proto, 'm3ua.message_class'), ())
+        kind = field(proto, 'm3ua.message_type')
+        if re.fullmatch(r'[0-9]{1,3}', kind) and int(kind) < len(names) and names[int(kind)]:
+            return 'M3UA ' + names[int(kind)]
+        return ''
     if name == 'pim':
         version = field(proto, 'pim.version')
         heading = f'PIMv{version}' if version in ('1', '2') else 'PIM'
@@ -547,7 +562,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         overlay = vxlan_context(protos)
         bluetooth_packet = None
         outer_icmp = next((layer for layer in protos if layer.get('name') in ('icmp', 'icmpv6')), None)
-        adaptation_messages = (_mtp2_adaptation_layers(packet) if outer_icmp is None and physical_transport is not None
+        adaptation_messages = (_sctp_adaptation_layers(packet) if outer_icmp is None and physical_transport is not None
                                and physical_transport.get('name') == 'sctp' else set())
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
@@ -579,7 +594,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if excluded and proto not in template_matches:
                 continue
             native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
-            native_adaptation = name not in ('m2pa', 'm2ua') or proto in adaptation_messages
+            native_adaptation = name not in SCTP_ADAPTATION_PPIDS or proto in adaptation_messages
             native_sctp = name != 'sctp' or (
                 proto is physical_transport and parents.get(proto) is packet and outer_icmp is None
                 and bool(_label(proto))
@@ -977,17 +992,17 @@ def _ngap_observation(proto, transport, location):
     return result
 
 
-def _mtp2_adaptation_layers(packet):
-    candidates = [proto for proto in packet.findall('proto') if proto.get('name') in ('m2pa', 'm2ua')]
+def _sctp_adaptation_layers(packet):
+    candidates = [proto for proto in packet.findall('proto') if proto.get('name') in SCTP_ADAPTATION_PPIDS]
     if not candidates:
         return set()
-    # RFC 3331 and RFC 4165 assign PPIDs 2 and 5 respectively.
+    # RFC 3331, RFC 4165 and RFC 4666 assign the SCTP adaptation PPIDs.
     # Bind each decoded adaptation layer to its complete DATA payload.
     payloads = {}
     for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]'):
         length, pos = field(chunk, 'sctp.chunk_length'), chunk.get('pos', '')
         ppid = field(chunk, 'sctp.data_payload_proto_id')
-        if (field(chunk, 'sctp.chunk_type') == '0' and ppid in ('2', '5')
+        if (field(chunk, 'sctp.chunk_type') == '0' and ppid in SCTP_ADAPTATION_PPIDS.values()
                 and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
                 and re.fullmatch(r'[0-9]{1,5}', length) and 24 <= int(length) <= 65535
                 and re.fullmatch(r'[0-9]{1,9}', pos)):
@@ -995,12 +1010,16 @@ def _mtp2_adaptation_layers(packet):
     messages = set()
     for proto in candidates:
         name = proto.get('name')
-        m2ua = name == 'm2ua'
-        ppid, length_field = ('2', 'm2ua.message_length') if m2ua else ('5', 'm2pa.length')
+        ppid = SCTP_ADAPTATION_PPIDS[name]
+        length_field = name + ('.length' if name == 'm2pa' else '.message_length')
         size = field(proto, length_field)
         if payloads.get(proto.get('pos')) != [(ppid, size)] or field(proto, name + '.version') != '1':
             continue
-        if m2ua:
+        if name == 'm3ua':
+            if _label(proto):
+                messages.add(proto)
+            continue
+        if name == 'm2ua':
             if int(size) > 8 and field(proto, 'm2ua.message_class') == '6' and field(proto, 'm2ua.message_type') == '1':
                 messages.add(proto)
             continue
