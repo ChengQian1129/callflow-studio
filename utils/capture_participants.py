@@ -377,7 +377,7 @@ def s1ap_roles(proto):
 
 SPLIT_RAN_DIRECTIONS = {
     # TS 38.473 V19.3.0 sections 8.2.3–8.2.5, 8.3.1–8.3.5, 8.4.1–8.4.3, 8.5.1 and 8.7.1.
-    # Also 8.2.7, 8.3.6, 8.4.4 and 8.8.1–8.8.2.
+    # Also 8.2.7, 8.3.6, 8.4.4 and 8.8–8.9.
     # Section 8.2.8 permits either end to initiate F1 Removal.
     'f1ap': (('gNB-DU', 'gNB-CU'), {
         'F1SetupRequest', 'InitialULRRCMessageTransfer', 'ULRRCMessageTransfer',
@@ -386,15 +386,16 @@ SPLIT_RAN_DIRECTIONS = {
         'UEContextModificationFailure', 'UEContextModificationRequired', 'WriteReplaceWarningResponse',
         'GNBDUConfigurationUpdate', 'GNBCUConfigurationUpdateAcknowledge', 'GNBCUConfigurationUpdateFailure',
         'GNBDUStatusIndication', 'UEInactivityNotification', 'RRCDeliveryReport',
+        'CellTrafficTrace', 'DUCURadioInformationTransfer',
     }, {
         'F1SetupResponse', 'F1SetupFailure', 'DLRRCMessageTransfer',
         'UEContextSetupRequest', 'UEContextReleaseCommand', 'UEContextModificationRequest',
         'UEContextModificationConfirm', 'UEContextModificationRefuse', 'WriteReplaceWarningRequest',
         'GNBCUConfigurationUpdate', 'GNBDUConfigurationUpdateAcknowledge', 'GNBDUConfigurationUpdateFailure', 'Paging',
-        'TraceStart', 'DeactivateTrace',
+        'TraceStart', 'DeactivateTrace', 'CUDURadioInformationTransfer',
     }),
     # TS 38.463 V16.9.0 sections 8.2.3–8.2.6, 8.2.8–8.2.10, 8.3.1–8.3.8,
-    # 8.3.10–8.3.11 and 8.4.1–8.4.2. Section 8.2.7 permits either end to initiate E1 Release.
+    # 8.3.10–8.3.11, 8.4 and 8.5.1. Section 8.2.7 permits either end to initiate E1 Release.
     'e1ap': (('gNB-CU-UP', 'gNB-CU-CP'), {
         'GNB_CU_UP_E1SetupRequest', 'GNB_CU_CP_E1SetupResponse', 'GNB_CU_CP_E1SetupFailure',
         'BearerContextSetupResponse', 'BearerContextSetupFailure', 'BearerContextModificationResponse',
@@ -404,14 +405,15 @@ SPLIT_RAN_DIRECTIONS = {
         'GNB_CU_CP_ConfigurationUpdateFailure',
         'GNB_CU_UP_StatusIndication', 'ResourceStatusResponse', 'ResourceStatusFailure', 'ResourceStatusUpdate',
         'BearerContextInactivityNotification', 'DLDataNotification', 'ULDataNotification',
-        'DataUsageReport', 'MRDC_DataUsageReport',
+        'DataUsageReport', 'MRDC_DataUsageReport', 'CellTrafficTrace',
+        'IAB_UPTNLAddressUpdateAcknowledge', 'IAB_UPTNLAddressUpdateFailure',
     }, {
         'GNB_CU_CP_E1SetupRequest', 'GNB_CU_UP_E1SetupResponse', 'GNB_CU_UP_E1SetupFailure',
         'BearerContextSetupRequest', 'BearerContextModificationRequest',
         'BearerContextModificationConfirm', 'BearerContextReleaseCommand',
         'GNB_CU_CP_ConfigurationUpdate', 'GNB_CU_UP_ConfigurationUpdateAcknowledge',
         'GNB_CU_UP_ConfigurationUpdateFailure',
-        'ResourceStatusRequest', 'TraceStart', 'DeactivateTrace',
+        'ResourceStatusRequest', 'TraceStart', 'DeactivateTrace', 'IAB_UPTNLAddressUpdate',
     }),
 }
 
