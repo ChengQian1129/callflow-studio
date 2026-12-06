@@ -586,13 +586,16 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             radio_marker = name in ('nr-rrc', 'lte-rrc') and proto.get('hide') == 'yes' and not len(proto)
             access_payload = False
             nested_access_pdu = False
+            access_layers = {name} if name in ('ngap', 's1ap') else set()
             rls_subtree = simulated_radio and name == 'nr-rrc' and radio_marker
             carrier_id = None
             carrier_proto = None
             while ancestor is not None:
                 ancestor_name = ancestor.get('name')
-                if name in ('ngap', 's1ap') and ancestor.tag == 'proto' and ancestor_name == name:
-                    nested_access_pdu = True
+                if ancestor.tag == 'proto' and ancestor_name in ('ngap', 's1ap'):
+                    if ancestor_name in access_layers:
+                        nested_access_pdu = True
+                    access_layers.add(ancestor_name)
                 if name in ('nas-5gs', 'nas-eps') and ancestor_name in ('nas-5gs', 'nas-eps'):
                     nested_nas = True
                 if simulated_radio and name == 'nr-rrc' and ancestor.tag == 'proto' and ancestor_name == name:
