@@ -302,6 +302,7 @@ export interface MessageStep extends StepBase {
             responseReceiver?: CaptureParticipantWitness & { socket: CaptureObservedSocket };
             cancelledRequest?: { messageId: string; frame: number };
             cancelHop?: { source: CaptureObservedSocket; target: CaptureObservedSocket };
+            requestHop?: { source: CaptureObservedSocket; target: CaptureObservedSocket };
         };
         /** Load decoded fields when this message is opened, keeping long traces light. */
         detailUrl?: string;
