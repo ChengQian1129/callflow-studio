@@ -212,6 +212,17 @@ def ngap_roles(proto):
             return 'AMF', 'NG-RAN', message
     if fields(proto, 'ngap.UplinkRANConfigurationTransfer_element'):
         return 'NG-RAN', 'AMF', 'UplinkRANConfigurationTransfer'
+    # TS 38.413 V17.9.0 §§8.10.2, 8.11, 8.12, 8.15 and 8.16.
+    for source, target, messages in (
+        ('AMF', 'NG-RAN', ('DownlinkUEAssociatedNRPPaTransport', 'DownlinkNonUEAssociatedNRPPaTransport',
+                           'TraceStart', 'DeactivateTrace', 'LocationReportingControl', 'DownlinkRIMInformationTransfer')),
+        ('NG-RAN', 'AMF', ('UplinkUEAssociatedNRPPaTransport', 'UplinkNonUEAssociatedNRPPaTransport',
+                           'TraceFailureIndication', 'CellTrafficTrace', 'LocationReportingFailureIndication',
+                           'LocationReport', 'SecondaryRATDataUsageReport', 'UplinkRIMInformationTransfer')),
+    ):
+        for message in messages:
+            if fields(proto, 'ngap.' + message + '_element'):
+                return source, target, message
     # TS 38.413 sections 8.3.2–8.3.3 and 8.6.2.2.
     for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete', 'UERadioCapabilityInfoIndication'):
         if fields(proto, 'ngap.' + message + '_element'):
