@@ -375,17 +375,17 @@ def s1ap_roles(proto):
 
 
 SPLIT_RAN_DIRECTIONS = {
-    # TS 38.473 V19.3.0 sections 8.2.3, 8.3.1–8.3.4, 8.4.1–8.4.3 and 8.5.1.
+    # TS 38.473 V19.3.0 sections 8.2.3, 8.3.1–8.3.5, 8.4.1–8.4.3 and 8.5.1.
     # Section 8.2.8 permits either end to initiate F1 Removal.
     'f1ap': (('gNB-DU', 'gNB-CU'), {
         'F1SetupRequest', 'InitialULRRCMessageTransfer', 'ULRRCMessageTransfer',
         'UEContextSetupResponse', 'UEContextSetupFailure', 'UEContextReleaseRequest',
         'UEContextReleaseComplete', 'UEContextModificationResponse',
-        'UEContextModificationFailure', 'WriteReplaceWarningResponse',
+        'UEContextModificationFailure', 'UEContextModificationRequired', 'WriteReplaceWarningResponse',
     }, {
         'F1SetupResponse', 'F1SetupFailure', 'DLRRCMessageTransfer',
         'UEContextSetupRequest', 'UEContextReleaseCommand', 'UEContextModificationRequest',
-        'WriteReplaceWarningRequest',
+        'UEContextModificationConfirm', 'UEContextModificationRefuse', 'WriteReplaceWarningRequest',
     }),
     # TS 38.463 V16.9.0 sections 8.2.3–8.2.4 and 8.3.1–8.3.5.
     'e1ap': (('gNB-CU-UP', 'gNB-CU-CP'), {
@@ -516,7 +516,7 @@ def split_ran_roles(proto):
     if name not in upstream and name not in downstream:
         return None
     expected = ('successfulOutcome' if name.endswith(('Response', 'Complete', 'Confirm')) else
-                'unsuccessfulOutcome' if name.endswith('Failure') else 'initiatingMessage')
+                'unsuccessfulOutcome' if name.endswith(('Failure', 'Refuse')) else 'initiatingMessage')
     if kind != expected:
         return None
     roles = direction if name in upstream else direction[::-1]
@@ -1022,7 +1022,8 @@ def _selectors(message, direction, carrier):
             'sectionNumber': location.get('sectionNumber') or '0',
             'interfaceId': location.get('interfaceId') or '0', 'connection': connection,
             **({'sctpPathVlans': message['_sctpPathVlans']}
-               if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'SCTP') and message.get('_sctpPathVlans') else {}),
+               if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'F1AP', 'E1AP', 'SCTP')
+               and message.get('_sctpPathVlans') else {}),
             **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
                 'networkAppearance': point_codes.get('networkAppearance', ''),
                 'pointCodeVlans': message.get('_ss7Vlans', ())}
