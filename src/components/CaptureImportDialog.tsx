@@ -36,6 +36,7 @@ const DECODER_OPTIONS = [
   { id: 'nas-eps-dlt148', label: 'Bare NAS-EPS (DLT 148)' },
   { id: 'lte-radio-dlt149', label: 'LTE radio (DLT 149)' },
   { id: 's1ap-dlt150', label: 'Bare S1AP (DLT 150)' },
+  { id: 'e1ap-dlt153', label: 'Bare E1AP (DLT 153)' },
 ];
 
 function requireReady(job: CaptureImportJob) {

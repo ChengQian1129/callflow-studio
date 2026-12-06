@@ -55,8 +55,8 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    discovery_participants, f1ap_roles, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
-    ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
+    discovery_participants, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
 )
 from utils.capture_rotation import (
     MAX_CAPTURE_PACKETS, MAX_ROTATION_PARTS, capture_name, mergecap_path,
@@ -69,7 +69,7 @@ logger = logging.getLogger(__name__)
 
 PROTOCOLS = {
     'ngap': 'NGAP', 's1ap': 'S1AP', 'xnap': 'XNAP', 'x2ap': 'X2AP',
-    'f1ap': 'F1AP', 'nr-rrc': 'RRC', 'lte-rrc': 'RRC',
+    'f1ap': 'F1AP', 'e1ap': 'E1AP', 'nr-rrc': 'RRC', 'lte-rrc': 'RRC',
     'nas-5gs': 'NAS-5GS', 'nas-eps': 'NAS-EPS', 'pfcp': 'PFCP',
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
@@ -93,6 +93,7 @@ RAW_NGAP_PROFILE = 'ngap-dlt152'
 RAW_NGAP_PREFERENCE = 'uat:user_dlts:"User 5 (DLT=152)","ngap","0","","0",""'
 # Wireshark reports WTAP_ENCAP_USER5 as 50 in the decoded frame metadata.
 USER5_ENCAPSULATION = '50'
+USER6_ENCAPSULATION = '51'
 DECODER_PROFILES = {
     RLS_PROFILE: ('ueransim_rls', ['-X', f'lua_script:{RLS_DISSECTOR}']),
     RAW_NGAP_PROFILE: ('ngap', ['-o', RAW_NGAP_PREFERENCE]),
@@ -103,6 +104,7 @@ DECODER_PROFILES = {
         '--enable-heuristic', 'mac_lte_udp', '--enable-heuristic', 'rlc_lte_udp',
         '--enable-heuristic', 'pdcp_lte_udp')),
     's1ap-dlt150': ('s1ap', ('-o', 'uat:user_dlts:"User 3 (DLT=150)","s1ap","0","","0",""')),
+    'e1ap-dlt153': ('e1ap', ('-o', 'uat:user_dlts:"User 6 (DLT=153)","e1ap","0","","0",""')),
 }
 BASE_PREFERENCES = ('tcp.desegment_tcp_streams:TRUE', 'sctp.reassembly:TRUE')
 SCTP_ASSOCIATION_PREFERENCE = 'sctp.association_index:TRUE'
@@ -207,7 +209,7 @@ def _label(proto):
                'initiatingMessage', 'successfulOutcome', 'unsuccessfulOutcome', 'value',
                'protocolIEs', 'ProtocolIE_Field', 'privateIEs', 'criticality'}
     ignored_normalized = {item.replace('_', '').lower() for item in ignored} | {
-        'initiatingmessagevalue', 'successfuloutcomevalue', 'unsuccessfuloutcomevalue'}
+               'initiatingmessagevalue', 'successfuloutcomevalue', 'unsuccessfuloutcomevalue', 'e1appdu'}
     return next((node.get('name')[len(name) + 1:-8] for node in proto.iter('field')
                  if node.get('name', '').startswith(name + '.') and node.get('name', '').endswith('_element')
                  and node.get('name')[len(name) + 1:-8].replace('_', '').lower() not in ignored_normalized),
@@ -656,17 +658,19 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
                 meta['_s1Association'] = association
                 if roles := s1ap_roles(proto):
                     access_witnesses[identity] = roles
-            if name == 'f1ap':
+            if name in ('f1ap', 'e1ap'):
                 association = _sctp_association(physical_transport, locators)
                 if association:
-                    meta['_f1Association'] = association
-                if observed := f1ap_roles(proto):
+                    meta['_splitRanAssociation'] = association
+                if observed := split_ran_roles(proto):
                     roles, witness = observed
                     if association:
                         access_witnesses[identity] = roles
-                    elif (physical_transport is None and not (meta['src'] or meta['dst'])
-                          and [node.get('show') for node in fields(packet, 'exported_pdu.prot_name')] == ['f1ap']):
-                        meta['_f1LogicalRoles'] = (roles, node_ids[witness])
+                    elif physical_transport is None and not (meta['src'] or meta['dst']):
+                        exported = fields(packet, 'exported_pdu.prot_name')
+                        bare_e1 = name == 'e1ap' and locators['encapsulationType'] == USER6_ENCAPSULATION
+                        if bare_e1 or [node.get('show') for node in exported] == [name]:
+                            meta['_splitRanLogicalRoles'] = (roles, node_ids[witness])
             if recorded_radio and name == 'nr-rrc':
                 radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
                 if radio:
