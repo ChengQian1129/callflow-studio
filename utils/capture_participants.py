@@ -1,5 +1,5 @@
 """Capture-local endpoint identity, declarations and wire observations."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 from ipaddress import ip_address
 import json
@@ -755,20 +755,78 @@ def zigbee_participants(proto, protos, node_ids):
     return (namespace, sides) if any(sides) else None
 
 
-def ss7_point_codes(protos):
-    carriers = [proto for proto in protos if proto.get('name') in ('m3ua', 'mtp3')]
-    if len(carriers) != 1:
-        return {}
-    carrier, = carriers
+def bundled_ss7_carriers(packet, carriers):
+    """Associate routing headers with unique complete SCTP DATA ranges."""
+    chunks = {}
+    for sctp in packet.findall('proto[@name="sctp"]'):
+        for chunk in sctp.findall('field[@name="sctp.chunk"]'):
+            if ([node.get('show') for node in fields(chunk, 'sctp.chunk_type')] != ['0']
+                    or any([node.get('show') for node in fields(chunk, 'sctp.data_' + flag + '_bit')]
+                           != ['True'] for flag in ('b', 'e'))):
+                continue
+            lengths = fields(chunk, 'sctp.chunk_length')
+            ppids = fields(chunk, 'sctp.data_payload_proto_id')
+            if len(lengths) != 1 or len(ppids) != 1:
+                continue
+            ppid = ppids[0].get('show')
+            if ppid not in ('2', '3', '5'):
+                continue
+            try:
+                start = int(chunk.get('pos', ''))
+                length = int(lengths[0].get('show', ''))
+            except ValueError:
+                continue
+            if start >= 0 and length > 16:
+                span = (start + 16, start + length)
+                chunks.setdefault(span, []).append('m3ua' if ppid == '3' else 'mtp3')
+
+    roots = set(packet.findall('proto'))
+    bounded = []
+    for carrier in carriers:
+        if carrier not in roots or not (span := _ss7_span(carrier)):
+            continue
+        start, end = span
+        ranges = [extent for extent in chunks if extent[0] <= start < end <= extent[1]]
+        if len(ranges) == 1:
+            bounded.append((carrier, end, ranges[0]))
+    counts = Counter(extent for _, _, extent in bounded)
+    return [(carrier, end, extent[1]) for carrier, end, extent in bounded
+            if counts[extent] == 1 and chunks[extent] == [carrier.get('name')]]
+
+
+def _ss7_span(proto):
+    try:
+        start, size = int(proto.get('pos', '')), int(proto.get('size', ''))
+    except ValueError:
+        return None
+    if start >= 0 and size > 0 and not any(node.get('lab-data-source') for node in proto.iter()):
+        return start, start + size
+    return None
+
+
+def ss7_message_carrier(proto, carriers, bounded, *, direct):
+    if len(carriers) == 1:
+        return carriers[0]
+    if direct and (span := _ss7_span(proto)):
+        start, end = span
+        candidates = [carrier for carrier, payload_start, chunk_end in bounded
+                      if payload_start <= start < end <= chunk_end]
+        if len(candidates) == 1:
+            return candidates[0]
+    return None
+
+
+def ss7_point_codes(carrier, node_ids):
     name = carrier.get('name')
     prefix = 'm3ua.protocol_data_' if name == 'm3ua' else 'mtp3.'
-    codes = {}
+    codes = {'fields': {}}
     for side, suffix in (('source', 'opc'), ('target', 'dpc')):
         values = fields(carrier, prefix + suffix)
         value = values[0].get('show', '') if len(values) == 1 else ''
         if not re.fullmatch(r'[0-9]{1,8}', value) or int(value) > 0xffffff:
             return {}
         codes[side] = str(int(value))
+        codes['fields'][side] = (prefix + suffix, node_ids[values[0]])
     indicator = fields(carrier, prefix + ('ni' if name == 'm3ua' else 'network_indicator'))
     if len(indicator) > 1:
         return {}
@@ -1053,6 +1111,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     for message, keys, radio_witness in bindings:
         projected = {}
         procedure_roles = message.pop('_ranPeerProcedureRoles', {})
+        point_codes = message.pop('_ss7PointCodes', {})
         for side, key in keys.items():
             lane, label, proof = cache[key]
             if lane in conflicts:
@@ -1062,6 +1121,13 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:
                 proof = {**proof, 'procedureRole': procedure_roles[side]}
+            if (side in point_codes and proof['status'] == 'unresolved' and label and label.startswith('Point code ')
+                    and proof.get('reason') != 'Conflicting node evidence'):
+                basis, field_id = point_codes['fields'][side]
+                proof = {'status': 'observed', 'evidence': {
+                    'basis': basis, 'fieldId': field_id, 'messageId': message['id'],
+                    'frame': message['packetLocations'][0]['frame'],
+                }}
             if lane not in endpoint_labels:
                 if label is None:
                     unknown += 1
@@ -1075,7 +1141,6 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             node_id, label = endpoint_labels[lane]
             message[side] = label
             projected[side] = {'id': node_id, 'label': label, **proof}
-        message.pop('_ss7PointCodes', None)
         message.pop('_s1Association', None)
         message.pop('_splitRanAssociation', None)
         message.pop('_peerSocketFields', None)

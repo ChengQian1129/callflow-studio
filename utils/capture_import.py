@@ -58,10 +58,11 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
+    bundled_ss7_carriers,
     ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries,
     ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
-    ran_peer_procedure_roles, split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants,
+    ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
 from utils.capture_rotation import (
@@ -483,7 +484,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         carrier, physical_transport = physical_carrier(packet)
         protos = list(packet.iter('proto'))
         ss7_layers = {proto.get('name') for proto in protos} & SS7_MESSAGES
-        ss7_codes = ss7_point_codes(protos) if ss7_layers else {}
+        ss7_carriers = [proto for proto in protos if proto.get('name') in ('m3ua', 'mtp3')] if ss7_layers else []
+        ss7_bundled = bundled_ss7_carriers(packet, ss7_carriers) if len(ss7_carriers) > 1 else []
         rls_envelopes = packet.findall('proto[@name="ueransim_rls"]')
         simulated_radio = bool(rls_envelopes)
         parents = {child: parent for parent in packet.iter() for child in parent}
@@ -736,8 +738,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name in ('wpan', 'zbee_nwk', 'zbee_aps'):
                 if endpoints := zigbee_participants(proto, protos, node_ids):
                     meta['analysisParticipants'] = endpoints
-            if name in SS7_MESSAGES and ss7_codes:
-                meta['_ss7PointCodes'] = ss7_codes
+            if name in SS7_MESSAGES and (routing := ss7_message_carrier(
+                    proto, ss7_carriers, ss7_bundled, direct=parents.get(proto) is packet)) is not None:
+                if codes := ss7_point_codes(routing, node_ids):
+                    meta['_ss7PointCodes'] = codes
             if name == 'ngap':
                 meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
                 if physical_transport is not None and physical_transport.get('name') == 'sctp':
