@@ -25,6 +25,7 @@ RESPONSE_TO_REQUEST = {response: request for request, (response, _, _, _) in DIR
 NODE_ID_FIELDS = {'0': 'pfcp.node_id_ipv4', '1': 'pfcp.node_id_ipv6', '2': 'pfcp.node_id_fqdn'}
 NODE_ID_MESSAGE_TYPES = {
     '5': ('association-node-id', True), '6': ('association-node-id', False),
+    '9': ('release-node-id', True), '10': ('release-node-id', False),
     '50': ('session-node-id', True), '51': ('session-node-id', False),
 }
 
@@ -65,7 +66,7 @@ def _top_level_ies(proto, ie_type):
 
 
 def _sender_node_id(group, message, node_ids):
-    # TS 29.244 V17.9.0 7.4.4.1.1, 7.4.4.2, 7.5.2.1, 7.5.3.1 and 8.2.38.
+    # TS 29.244 V17.9.0 7.4.4.1.1, 7.4.4.2, 7.4.4.5–6, 7.5.2.1, 7.5.3.1 and 8.2.38.
     id_types = group.findall('field[@name="pfcp.node_id_type"]')
     if len(id_types) != 1:
         return None
@@ -200,7 +201,7 @@ def pfcp_role_witnesses(pending):
         response = min((message for message, _ in responses), key=lambda message: message['order'])
         if any(request['order'] >= response['order'] for request, _ in requests):
             continue
-        if method in ('association-node-id', 'session-node-id'):
+        if method in ('association-node-id', 'release-node-id', 'session-node-id'):
             if not response.get('_pfcpIdentityAccepted') or any(
                     message.get('_pfcpInvalidNodeId') for message, _ in requests + responses):
                 continue
