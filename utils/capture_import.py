@@ -381,6 +381,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
     HTTP/2 HEADERS/DATA are grouped by connection, stream and directed peer;
     transport control frames are not invented as application messages.
     """
+    decoder_profiles = (decoder_profile,) if isinstance(decoder_profile, str) else decoder_profile
     messages, http_groups, sip_groups, unknown = [], {}, {}, {}
     access_witnesses, pfcp_exchanges, pfcp_associations = {}, {}, {}
     template_fields = frozenset(fxt['fields']) if fxt else frozenset()
@@ -517,7 +518,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         protos = list(packet.iter('proto'))
         ss7_layers = {proto.get('name') for proto in protos} & SS7_MESSAGES
         ss7_carriers = [proto for proto in protos if proto.get('name') in ('m3ua', 'mtp3')] if ss7_layers else []
-        ss7_bundled = (bundled_ss7_carriers(packet, ss7_carriers, m3ua_ppid0=decoder_profile == M3UA_PPID0_PROFILE)
+        ss7_bundled = (bundled_ss7_carriers(packet, ss7_carriers, m3ua_ppid0=M3UA_PPID0_PROFILE in decoder_profiles)
                        if len(ss7_carriers) > 1 else [])
         ss7_vlans = tuple(
             tuple(node.get('show', '') for node in fields(layer, 'vlan.id'))
@@ -567,7 +568,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         outer_icmp = next((layer for layer in protos if layer.get('name') in ('icmp', 'icmpv6')), None)
         adaptation_messages = set()
         if outer_icmp is None and physical_transport is not None and physical_transport.get('name') == 'sctp':
-            adaptation_messages = _sctp_adaptation_layers(packet, decoder_profile, frame)
+            adaptation_messages = _sctp_adaptation_layers(packet, M3UA_PPID0_PROFILE in decoder_profiles, frame)
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
             if name in ('icmp', 'icmpv6') and (proto is not outer_icmp or parents.get(proto) is not packet):
@@ -628,7 +629,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 source, target = control_endpoints[1]
                 observation_carrier = {**carrier_metadata(None, None),
                     'src': source[0] if source else '', 'dst': target[0] if target else ''}
-            bare_f1u = (decoder_profile == F1U_PROFILE and locators['encapsulationType'] == USER9_ENCAPSULATION
+            bare_f1u = (F1U_PROFILE in decoder_profiles and locators['encapsulationType'] == USER9_ENCAPSULATION
                         and name == 'gtp' and proto.get('pos') == '0' and parents.get(proto) is packet)
             if bare_f1u:
                 observation_carrier = carrier_metadata(None, None)
@@ -996,7 +997,7 @@ def _ngap_observation(proto, transport, location):
     return result
 
 
-def _sctp_adaptation_layers(packet, decoder_profile, frame):
+def _sctp_adaptation_layers(packet, allow_m3ua_ppid0, frame):
     candidates = [proto for proto in packet.findall('proto') if proto.get('name') in SCTP_ADAPTATION_PPIDS]
     if not candidates:
         return set()
@@ -1004,7 +1005,6 @@ def _sctp_adaptation_layers(packet, decoder_profile, frame):
     # Bind each decoded adaptation layer to its complete DATA payload.
     payloads = {}
     reassemblies = []
-    allow_m3ua_ppid0 = decoder_profile == M3UA_PPID0_PROFILE
     for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]'):
         length, pos = field(chunk, 'sctp.chunk_length'), chunk.get('pos', '')
         ppid = field(chunk, 'sctp.data_payload_proto_id')
@@ -1093,10 +1093,12 @@ _AUTO_LINK_PROFILES = {
     USER7_ENCAPSULATION: ('f1ap-dlt154',),
     USER9_ENCAPSULATION: (F1U_PROFILE,),
 }
+_AUTO_SCTP_PROFILES = (M3UA_PPID0_PROFILE, 'x2ap-sctp-ppi0')
+_AUTO_PROFILE_GROUPS = (*_AUTO_LINK_PROFILES.values(), _AUTO_SCTP_PROFILES, (RLS_PROFILE,))
 _RLS_CHANNEL_BYTES = frozenset(f'{channel:08x}' for channel in range(8))
 
 
-def _auto_decoder_probe(pdml, cancelled, profile=None):
+def _auto_decoder_probe(pdml, cancelled, profiles=()):
     """Count eligible frames and the subset confirmed by a candidate decode."""
     counts = {}
     parser = ET.iterparse(pdml, events=('start', 'end'))
@@ -1115,7 +1117,7 @@ def _auto_decoder_probe(pdml, cancelled, profile=None):
                   if field(chunk, 'sctp.chunk_type') == '0' and field(chunk, 'sctp.data_e_bit') == 'True'
                   and field(chunk, 'sctp.data_payload_proto_id') == '0']
         if chunks:
-            eligible.extend((M3UA_PPID0_PROFILE, 'x2ap-sctp-ppi0'))
+            eligible.extend(_AUTO_SCTP_PROFILES)
         udp = packet.find('proto[@name="udp"]')
         payload = udp.find('field[@name="udp.payload"]') if udp is not None else None
         raw = payload.get('value', '') if payload is not None else ''
@@ -1129,12 +1131,14 @@ def _auto_decoder_probe(pdml, cancelled, profile=None):
             counts.setdefault(name, [0, 0])[0] += 1
         # NR framing is checked from its outer UDP bytes, independently of
         # malformed or unsupported messages inside the radio payload.
-        if profile in eligible and (profile == NR_RADIO_PROFILE
-                                    or packet.find('.//proto[@name="_ws.malformed"]') is None):
+        for profile in profiles:
+            if profile not in eligible or (profile != NR_RADIO_PROFILE
+                                           and packet.find('.//proto[@name="_ws.malformed"]') is not None):
+                continue
             protocol = DECODER_PROFILES[profile][0]
             layers = packet.findall(f'proto[@name="{protocol}"]')
             if profile == M3UA_PPID0_PROFILE:
-                valid = len(chunks) == len(layers) == 1 and layers[0] in _sctp_adaptation_layers(packet, profile, frame)
+                valid = len(chunks) == len(layers) == 1 and layers[0] in _sctp_adaptation_layers(packet, True, frame)
                 valid = valid and field(layers[0], 'm3ua.reserved') == '0x00' and _label(layers[0]) == 'M3UA DATA'
             elif profile == RLS_PROFILE:
                 carrier, transport = physical_carrier(packet)
@@ -1162,6 +1166,46 @@ def _auto_decoder_probe(pdml, cancelled, profile=None):
             counts[profile][1] += bool(valid)
         root.clear()
     return counts
+
+
+def _auto_decode(decoded, available, run_decoder, cancelled):
+    eligible = _auto_decoder_probe(decoded, cancelled)
+    trial = decoded.with_name('candidate.pdml')
+    first_output = decoded.with_name('confirmed.pdml')
+    first_profile = None
+    selected = {}
+    for group in _AUTO_PROFILE_GROUPS:
+        confirmed = {}
+        for candidate in group:
+            if candidate not in available or candidate not in eligible:
+                continue
+            digest = _profile_digest(candidate)
+            if run_decoder(trial, candidate, DECODER_PROFILES[candidate][1]):
+                check = _auto_decoder_probe(trial, cancelled, (candidate,)).get(candidate)
+                count = eligible[candidate][0]
+                if check == [count, count]:
+                    confirmed[candidate] = digest
+                    if first_profile is None:
+                        first_profile = candidate
+                        trial.replace(first_output)
+            trial.unlink(missing_ok=True)
+        if len(confirmed) == 1:
+            selected.update(confirmed)
+
+    if len(selected) == 1 and first_profile in selected:
+        first_output.replace(decoded)
+        return selected
+    first_output.unlink(missing_ok=True)
+    if not selected:
+        return {}
+    arguments = [flag for name in selected for flag in DECODER_PROFILES[name][1]]
+    if run_decoder(trial, 'combined', arguments):
+        check = _auto_decoder_probe(trial, cancelled, selected)
+        if all(check.get(name) == [eligible[name][0]] * 2 for name in selected):
+            trial.replace(decoded)
+            return selected
+    trial.unlink(missing_ok=True)
+    return {}
 
 
 def _sctp_association(transport, location):
@@ -1690,43 +1734,24 @@ class CaptureImportStore:
             timing_mark('decoderStarted')
             if not run_decoder(decoded, profile, DECODER_PROFILES.get(profile, (None, ()))[1]):
                 raise CaptureImportError('The capture could not be decoded. Check that the file is intact.')
+            selected_profiles = {}
             if requested == 'auto':
                 try:
-                    eligible = _auto_decoder_probe(decoded, projection_cancelled)
-                    available = set(self.preflight()['profiles'])
-                    selected = None
-                    for candidate, (count, _) in eligible.items():
-                        if candidate not in available:
-                            continue
-                        trial = result_directory / 'candidate.pdml'
-                        digest = _profile_digest(candidate)
-                        if not run_decoder(trial, candidate, DECODER_PROFILES[candidate][1]):
-                            trial.unlink()
-                            continue
-                        confirmed = _auto_decoder_probe(trial, projection_cancelled, candidate).get(candidate)
-                        if confirmed == [count, count]:
-                            if selected is not None:
-                                trial.unlink()
-                                selected.unlink()
-                                profile, profile_digest = 'default', None
-                                break
-                            selected = result_directory / 'confirmed.pdml'
-                            trial.replace(selected)
-                            profile, profile_digest = candidate, digest
-                        else:
-                            trial.unlink()
-                    else:
-                        if selected is not None:
-                            selected.replace(decoded)
+                    selected_profiles = _auto_decode(decoded, self.preflight()['profiles'],
+                                                     run_decoder, projection_cancelled)
                 except ET.ParseError:
                     raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None
+                if len(selected_profiles) == 1:
+                    (profile, profile_digest), = selected_profiles.items()
+            elif profile in DECODER_PROFILES:
+                selected_profiles[profile] = profile_digest
             timing_mark('decoderFinished')
-            if profile in DECODER_PROFILES and _profile_digest(profile) != profile_digest:
+            if any(_profile_digest(name) != digest for name, digest in selected_profiles.items()):
                 raise CaptureImportError('The decoder configuration changed. Retry importing the capture.')
             timing_mark('projectionStarted')
             try:
                 summary = decode_pdml(decoded, result_directory, projection_cancelled,
-                                      decoder_profile=profile,
+                                      decoder_profile=tuple(selected_profiles),
                                       max_details=self.max_output, compress_details=True, timing_mark=timing_mark,
                                       unpublished_details=True,  # This attempt is hidden until the job is ready.
                                       node_config=data.get('nodeConfig'), fxt=data.get('fxt'),
@@ -1765,7 +1790,9 @@ class CaptureImportStore:
                                 resultDirectory=result_directory.name)
                     if requested == 'auto':
                         data['decoderProfile'] = profile
-                        if profile_digest:
+                        if len(selected_profiles) > 1:
+                            data.update(decoderProfile='auto', decoderProfiles=selected_profiles)
+                        elif profile_digest:
                             data['decoderProfileSha256'] = profile_digest
                     _json_write(directory / 'job.json', data)
         except Exception as exc:
