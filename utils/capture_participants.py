@@ -357,6 +357,59 @@ def ran_peer_procedure_roles(proto):
     return None
 
 
+def xn_handover_observation(proto, node_ids):
+    if not (message := _ran_pdu_message(proto)):
+        return None
+    kind, name, witness = message
+    if (kind, name) not in {
+        ('initiatingMessage', 'HandoverRequest'), ('successfulOutcome', 'HandoverRequestAcknowledge'),
+        ('unsuccessfulOutcome', 'HandoverPreparationFailure'), ('initiatingMessage', 'HandoverCancel'),
+        ('initiatingMessage', 'UEContextRelease'),
+    }:
+        return None
+    ids = {}
+    for item in witness.findall('./field[@name="xnap.protocolIEs"]/field/field[@name="xnap.ProtocolIE_Field_element"]'):
+        selector = item.find('./field[@name="xnap.id"]')
+        key = selector.get('show') if selector is not None else None
+        if key not in ('73', '79'):
+            continue
+        values = item.findall('./field[@name="xnap.protocolIE_Field_value_element"]/field[@name="xnap.NG_RANnodeUEXnAPID"]')
+        value = values[0].get('show', '') if len(values) == 1 else ''
+        ids[key] = value if key not in ids and re.fullmatch(r'[0-9]{1,10}', value) else None
+    return name, ids.get('73'), ids.get('79'), node_ids[witness]
+
+
+def _link_xn_handover_releases(messages):
+    # TS 38.423 V18.9.0 sections 8.2.1, 8.2.3 and 8.2.7. A release alone can
+    # also be for dual connectivity or retrieval, so require this handover's exchange.
+    pending = {}
+    for message in messages:
+        if not (observation := message.pop('_xnHandover', None)):
+            continue
+        name, source_id, target_id, field_id = observation
+        source = _selectors(message, 'source', None)
+        target = _selectors(message, 'target', None)
+        if not (source and target and source_id):
+            continue
+        endpoints = (_endpoint_key(message, 'source', source), _endpoint_key(message, 'target', target))
+        forward = name in ('HandoverRequest', 'HandoverCancel')
+        key = (*(endpoints if forward else endpoints[::-1]), source_id)
+        if name == 'HandoverRequest':
+            pending[key] = (None, key in pending)
+        elif name in ('HandoverCancel', 'HandoverPreparationFailure'):
+            pending.pop(key, None)
+        elif name == 'HandoverRequestAcknowledge' and key in pending:
+            previous, ambiguous = pending[key]
+            pending[key] = (target_id, ambiguous or not target_id or previous not in (None, target_id))
+        elif name == 'UEContextRelease':
+            bound, ambiguous = pending.pop(key, (None, True))
+            if target_id and bound == target_id and not ambiguous:
+                message['_ranPeerProcedureRoles'] = {
+                    'source': {'name': 'Target NG-RAN node', 'fieldId': field_id},
+                    'target': {'name': 'Source NG-RAN node', 'fieldId': field_id},
+                }
+
+
 def split_ran_roles(proto):
     protocol = proto.get('name')
     direction, upstream, downstream = SPLIT_RAN_DIRECTIONS[protocol]
@@ -674,6 +727,7 @@ def _observed_host_alias(rules, port):
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
+    _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
     declarations = defaultdict(list)
     for rule in (node_config or {}).get('declarations', ()):
