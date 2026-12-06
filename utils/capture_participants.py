@@ -184,17 +184,44 @@ def parse_node_config(source):
 
 
 def ngap_roles(proto):
+    body = proto
+    message_name = None
+    if proto.find('./field[@name="ngap.NGAP_PDU"]') is not None:
+        outer = _ran_pdu_message(proto, outer_only=True)
+        if outer is None:
+            return None
+        _, message_name, body = outer
+
+    def matches(name):
+        if message_name is not None:
+            return message_name == name
+        return bool(fields(proto, 'ngap.' + name + '_element'))
+
     # TS 38.413 clauses 8.6.1-8.6.3 and 8.7.1 define the directed procedures.
-    if fields(proto, 'ngap.NGSetupRequest_element'):
-        ran = 'gNB' if fields(proto, 'ngap.globalGNB_ID_element') else 'NG-RAN'
-        if fields(proto, 'ngap.globalNgENB_ID_element'):
-            ran = 'ng-eNB'
+    if matches('NGSetupRequest'):
+        # TS 38.413 V17.9.0 §9.3.1.5 defines a single identity choice.
+        choices = {'ngap.globalGNB_ID_element': ('0', 'gNB'),
+                   'ngap.globalNgENB_ID_element': ('1', 'ng-eNB')}
+        ran = 'NG-RAN'
+        if message_name is None:
+            types = [role for name, (_, role) in choices.items() for _ in fields(body, name)]
+            if len(types) == 1:
+                ran, = types
+        else:
+            identities = fields(body, 'ngap.GlobalRANNodeID')
+            if len(identities) == 1:
+                identity, = identities
+                branches = [child for child in identity if child.get('name', '').startswith('ngap.')
+                            and child.get('name', '').endswith('_element')]
+                if len(branches) == 1 and (choice := choices.get(branches[0].get('name'))):
+                    if identity.get('show') == choice[0] and body.find('.//proto[@name="_ws.malformed"]') is None:
+                        ran = choice[1]
         return ran, 'AMF', 'NG Setup request'
-    if fields(proto, 'ngap.NGSetupResponse_element') or fields(proto, 'ngap.NGSetupFailure_element'):
+    if matches('NGSetupResponse') or matches('NGSetupFailure'):
         return 'AMF', 'NG-RAN', 'NG Setup outcome'
-    if fields(proto, 'ngap.InitialUEMessage_element') or fields(proto, 'ngap.UplinkNASTransport_element'):
+    if matches('InitialUEMessage') or matches('UplinkNASTransport'):
         return 'NG-RAN', 'AMF', 'Uplink NGAP NAS transport'
-    if fields(proto, 'ngap.DownlinkNASTransport_element'):
+    if matches('DownlinkNASTransport'):
         return 'AMF', 'NG-RAN', 'Downlink NGAP NAS transport'
     # TS 38.413 V17.9.0 §§8.3.1, 8.3.4, 8.5.1 and 8.7.2–8.7.3.
     for source, target, messages in (
@@ -206,13 +233,13 @@ def ngap_roles(proto):
                            'AMFConfigurationUpdateAcknowledge', 'AMFConfigurationUpdateFailure')),
     ):
         for message in messages:
-            if fields(proto, 'ngap.' + message + '_element'):
+            if matches(message):
                 return source, target, message
     # TS 38.413 V17.9.0 §§8.7.7–8.7.8 and 8.8.1–8.8.2.
     for message in ('OverloadStart', 'OverloadStop', 'DownlinkRANConfigurationTransfer'):
-        if fields(proto, 'ngap.' + message + '_element'):
+        if matches(message):
             return 'AMF', 'NG-RAN', message
-    if fields(proto, 'ngap.UplinkRANConfigurationTransfer_element'):
+    if matches('UplinkRANConfigurationTransfer'):
         return 'NG-RAN', 'AMF', 'UplinkRANConfigurationTransfer'
     # TS 38.413 V17.9.0 §§8.10.2, 8.11, 8.12, 8.15 and 8.16.
     for source, target, messages in (
@@ -223,7 +250,7 @@ def ngap_roles(proto):
                            'LocationReport', 'SecondaryRATDataUsageReport', 'UplinkRIMInformationTransfer')),
     ):
         for message in messages:
-            if fields(proto, 'ngap.' + message + '_element'):
+            if matches(message):
                 return source, target, message
     # TS 38.413 V17.9.0 §§9.2.13.1–9.2.13.5. Capability check and ID mapping
     # have opposite initiators.
@@ -233,13 +260,13 @@ def ngap_roles(proto):
                            'UERadioCapabilityIDMappingRequest')),
     ):
         for message in messages:
-            if fields(proto, 'ngap.' + message + '_element'):
+            if matches(message):
                 return source, target, message
     # TS 38.413 sections 8.3.2–8.3.3.
     for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete'):
-        if fields(proto, 'ngap.' + message + '_element'):
+        if matches(message):
             return 'NG-RAN', 'AMF', message
-    if fields(proto, 'ngap.UEContextReleaseCommand_element'):
+    if matches('UEContextReleaseCommand'):
         return 'AMF', 'NG-RAN', 'UEContextReleaseCommand'
     # TS 38.413 sections 8.4.1–8.4.7.
     for message in (
@@ -251,7 +278,7 @@ def ngap_roles(proto):
         'HandoverCancel',
         'UplinkRANStatusTransfer',
     ):
-        if fields(proto, 'ngap.' + message + '_element'):
+        if matches(message):
             return 'NG-RAN', 'AMF', message
     for message in (
         'HandoverCommand',
@@ -262,14 +289,14 @@ def ngap_roles(proto):
         'PathSwitchRequestFailure',
         'DownlinkRANStatusTransfer',
     ):
-        if fields(proto, 'ngap.' + message + '_element'):
+        if matches(message):
             return 'AMF', 'NG-RAN', message
     # TS 38.413 sections 8.2.1–8.2.3 define the direction of each NGAP message.
     for procedure, initiation in (('Setup', 'Request'), ('Release', 'Command'), ('Modify', 'Request')):
-        stem = 'ngap.PDUSessionResource' + procedure
-        if fields(proto, stem + initiation + '_element'):
+        stem = 'PDUSessionResource' + procedure
+        if matches(stem + initiation):
             return 'AMF', 'NG-RAN', 'PDU Session Resource ' + procedure + ' ' + initiation
-        if fields(proto, stem + 'Response_element'):
+        if matches(stem + 'Response'):
             return 'NG-RAN', 'AMF', 'PDU Session Resource ' + procedure + ' Response'
     # TS 38.413 V17.9.0 §§9.2.1.7–9.2.1.9, 9.2.2.10 and 9.2.5.4–9.2.5.5.
     for source, target, messages in (
@@ -278,7 +305,7 @@ def ngap_roles(proto):
                            'RRCInactiveTransitionReport', 'NASNonDeliveryIndication')),
     ):
         for message in messages:
-            if fields(proto, 'ngap.' + message + '_element'):
+            if matches(message):
                 return source, target, message
     return None
 
@@ -366,17 +393,18 @@ SPLIT_RAN_DIRECTIONS = {
 }
 
 
-def _ran_pdu_message(proto):
+def _ran_pdu_message(proto, *, outer_only=False):
     protocol = proto.get('name')
     pdu_name = 'XnAP' if protocol == 'xnap' else protocol.upper()
-    pdus = fields(proto, f'{protocol}.{pdu_name}_PDU')
+    field_name = f'{protocol}.{pdu_name}_PDU'
+    pdus = proto.findall(f'./field[@name="{field_name}"]') if outer_only else fields(proto, field_name)
     if len(pdus) != 1 or len(pdus[0]) != 1:
         return None
     wrapper, = pdus[0]
     kind = wrapper.get('name', '').removeprefix(protocol + '.').removesuffix('_element')
     if kind not in ('initiatingMessage', 'successfulOutcome', 'unsuccessfulOutcome'):
         return None
-    value_name = 'initiatingMessagevalue' if kind == 'initiatingMessage' and protocol in ('f1ap', 'e1ap') else kind + '_value'
+    value_name = 'initiatingMessagevalue' if kind == 'initiatingMessage' and protocol in ('f1ap', 'e1ap', 'ngap') else kind + '_value'
     values = [node for node in wrapper if node.get('name') == f'{protocol}.{value_name}_element']
     if len(values) != 1 or len(values[0]) != 1:
         return None
