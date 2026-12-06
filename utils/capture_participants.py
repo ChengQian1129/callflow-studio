@@ -330,6 +330,39 @@ def split_ran_roles(proto):
     return (*roles, protocol.upper() + ' ' + name), witness
 
 
+def f1u_observation(proto, captured_length):
+    # TS 38.425 V17.3.0 sections 5.4.1–5.4.2 and 5.5.2.1–5.5.2.2.
+    if [node.get('show') for node in proto if node.get('name') == 'gtp.message'] != ['0xff']:
+        return None
+    extensions = [node for node in proto if node.get('name') == 'gtp.ext_hdr']
+    containers = [node for extension in extensions for node in extension.iter('proto')
+                  if node.get('name') == 'nrup']
+    header_types = fields(proto, 'gtp.ext_hdr.next')
+    if len(containers) != 1 or sum(node.get('value') == '84' for node in header_types) != 1:
+        return None
+    container, = containers
+    pdu_types = fields(container, 'nrup.pdu_type')
+    if len(pdu_types) != 1:
+        return None
+    witness, = pdu_types
+    kind = witness.get('show')
+    if kind == '0':
+        discard = fields(container, 'nrup.dl_disc_blks')
+        label = 'DL User Data with Discard Blocks' if [node.get('show') for node in discard] == ['True'] else 'DL User Data'
+        return ('gNB-CU-UP', 'gNB-DU', 'NR-U DL User Data'), witness, label
+    if kind == '1':
+        label = 'DL Data Delivery Status'
+        # PDML can put the T-PDU bytes in a separate fake-field-wrapper.
+        header_length = proto.get('size', '')
+        lengths = fields(proto, 'gtp.length')
+        length = lengths[0].get('show', '') if len(lengths) == 1 else ''
+        if all(value.isdecimal() for value in (header_length, length, captured_length)) and (
+                int(header_length) < int(length) + 8 <= int(captured_length)):
+            label = 'UL User Data with DL Data Delivery Status'
+        return ('gNB-DU', 'gNB-CU-UP', 'NR-U DL Data Delivery Status'), witness, label
+    return None
+
+
 def vxlan_context(protos):
     """Bind the decoded VXLAN header and inner Ethernet to the outer UDP."""
     tunnels = [i for i, layer in enumerate(protos) if layer.get('name') == 'vxlan']
@@ -635,12 +668,13 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         carrier = message.get('ngap') if message['protocol'] == 'NGAP' else None
         carrier_id = message['decoderOccurrence'].get('carrierId')
         if logical := message.pop('_splitRanLogicalRoles', None):
-            roles, field_id = logical
+            roles, field_id, *role_scope = logical
             keys = {}
             for side, role in zip(('source', 'target'), roles[:2]):
                 key = ('split-ran-logical-observation', message['id'], side)
+                lane = (*role_scope[0], role) if role_scope else key
                 keys[side] = key
-                cache[key] = (key, role, {'status': 'observed', 'role': role,
+                cache[key] = (lane, role, {'status': 'observed', 'role': role,
                     'reason': 'Transport endpoints unavailable', 'evidence': {
                         'basis': roles[2], 'messageId': message['id'], 'fieldId': field_id,
                         'frame': message['packetLocations'][0]['frame'],

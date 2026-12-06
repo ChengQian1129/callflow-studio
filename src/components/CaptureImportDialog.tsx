@@ -38,6 +38,7 @@ const DECODER_OPTIONS = [
   { id: 's1ap-dlt150', label: 'Bare S1AP (DLT 150)' },
   { id: 'e1ap-dlt153', label: 'Bare E1AP (DLT 153)' },
   { id: 'f1ap-dlt154', label: 'Bare F1AP (DLT 154)' },
+  { id: 'f1u-dlt156', label: 'Bare F1-U (DLT 156)' },
 ];
 
 function requireReady(job: CaptureImportJob) {

@@ -55,7 +55,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    discovery_participants, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    discovery_participants, f1u_observation, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
 )
 from utils.capture_rotation import (
@@ -95,6 +95,8 @@ RAW_NGAP_PREFERENCE = 'uat:user_dlts:"User 5 (DLT=152)","ngap","0","","0",""'
 USER5_ENCAPSULATION = '50'
 USER6_ENCAPSULATION = '51'
 USER7_ENCAPSULATION = '52'
+USER9_ENCAPSULATION = '54'
+F1U_PROFILE = 'f1u-dlt156'
 DECODER_PROFILES = {
     RLS_PROFILE: ('ueransim_rls', ['-X', f'lua_script:{RLS_DISSECTOR}']),
     RAW_NGAP_PROFILE: ('ngap', ['-o', RAW_NGAP_PREFERENCE]),
@@ -107,6 +109,7 @@ DECODER_PROFILES = {
     's1ap-dlt150': ('s1ap', ('-o', 'uat:user_dlts:"User 3 (DLT=150)","s1ap","0","","0",""')),
     'e1ap-dlt153': ('e1ap', ('-o', 'uat:user_dlts:"User 6 (DLT=153)","e1ap","0","","0",""')),
     'f1ap-dlt154': ('f1ap', ('-o', 'uat:user_dlts:"User 7 (DLT=154)","f1ap","0","","0",""')),
+    F1U_PROFILE: ('gtp', ('-o', 'uat:user_dlts:"User 9 (DLT=156)","gtp","0","","0",""')),
 }
 BARE_SPLIT_RAN_ENCAPSULATIONS = {'e1ap': USER6_ENCAPSULATION, 'f1ap': USER7_ENCAPSULATION}
 BASE_PREFERENCES = ('tcp.desegment_tcp_streams:TRUE', 'sctp.reassembly:TRUE')
@@ -291,7 +294,7 @@ def _link_http2_exchanges(groups):
         response['relayEvidence'] = {'requestId': sent['id']}
 
 
-def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
+def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder_profile='default',
                 max_details=512 * 1024 * 1024, compress_details=False, timing_mark=None,
                 unpublished_details=False,
                 node_config=None, fxt=None, analysis_profile=None):
@@ -522,6 +525,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
             if carrier_id:
                 occurrence['carrierId'] = carrier_id
             observation_carrier = carrier
+            bare_f1u = (decoder_profile == F1U_PROFILE and locators['encapsulationType'] == USER9_ENCAPSULATION
+                        and name == 'gtp' and proto.get('pos') == '0' and parents.get(proto) is packet)
+            if bare_f1u:
+                observation_carrier = carrier_metadata(None, None)
             if overlay and name in ('icmp', 'icmpv6', 'arp', 'http'):
                 inner = overlay[2]
                 transport = None
@@ -638,6 +645,11 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
             if name == 'pfcp':
                 collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']),
                              pfcp_associations, physical_transport)
+            if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
+                roles, witness, label = observation
+                scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])
+                meta['_splitRanLogicalRoles'] = (roles, node_ids[witness], scope)
+                meta['messageName'] = label
             if overlay and name in ('vxlan', 'icmp', 'icmpv6', 'arp', 'http'):
                 if endpoints := vxlan_participants(proto, protos, overlay, node_ids):
                     meta['analysisParticipants'] = endpoints
@@ -1333,6 +1345,7 @@ class CaptureImportStore:
             timing_mark('projectionStarted')
             try:
                 summary = decode_pdml(decoded, result_directory, projection_cancelled,
+                                      decoder_profile=profile,
                                       max_details=self.max_output, compress_details=True, timing_mark=timing_mark,
                                       unpublished_details=True,  # This attempt is hidden until the job is ready.
                                       node_config=data.get('nodeConfig'), fxt=data.get('fxt'),
