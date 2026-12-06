@@ -91,6 +91,7 @@ BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
 SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
 SCTP_ADAPTATION_PPIDS = {'m2pa': '5', 'm2ua': '2', 'm3ua': '3'}
 M3UA_PPID0_PROFILE = 'm3ua-sctp-ppi0'
+MTP3_JAPAN_PROFILE = 'mtp3-japan'
 M3UA_MESSAGE_NAMES = {
     '0': ('ERR', 'NTFY'),
     '1': ('', 'DATA'),
@@ -137,7 +138,7 @@ DECODER_PROFILES = {
     'f1ap-dlt154': ('f1ap', ('-o', 'uat:user_dlts:"User 7 (DLT=154)","f1ap","0","","0",""')),
     'x2ap-sctp-ppi0': ('x2ap', ('-d', 'sctp.ppi==0,x2ap')),
     M3UA_PPID0_PROFILE: ('m3ua', ('-d', 'sctp.ppi==0,m3ua')),
-    'mtp3-japan': ('mtp3', ('-o', 'mtp3.standard:Japan')),
+    MTP3_JAPAN_PROFILE: ('mtp3', ('-o', 'mtp3.standard:Japan')),
     F1U_PROFILE: ('gtp', ('-o', 'uat:user_dlts:"User 9 (DLT=156)","gtp","0","","0",""')),
 }
 BARE_SPLIT_RAN_ENCAPSULATIONS = {'e1ap': USER6_ENCAPSULATION, 'f1ap': USER7_ENCAPSULATION}
@@ -1138,6 +1139,8 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
             raise CaptureImportError('Capture exceeds the supported packet count.')
         encap = field(packet, 'frame.encap_type')
         eligible = list(_AUTO_LINK_PROFILES.get(encap, ()))
+        if not profiles and packet.find('proto[@name="mtp3"]') is not None:
+            counts.setdefault(MTP3_JAPAN_PROFILE, [0, 0])[0] += 1
         chunks = [chunk for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]')
                   if field(chunk, 'sctp.chunk_type') == '0' and field(chunk, 'sctp.data_e_bit') == 'True'
                   and field(chunk, 'sctp.data_payload_proto_id') == '0']
@@ -1298,6 +1301,110 @@ def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, 
         return {}, None
     return ({profile: candidates[profile][1] for profile in _AUTO_SCTP_PROFILES if profile in used},
             {frame for frame, profile in choices.items() if profile == M3UA_PPID0_PROFILE})
+
+
+def _checked_m2pa_sccp(packet, mtp3_octets):
+    mtp3 = packet.findall('proto[@name="mtp3"]')
+    sccp = packet.findall('proto[@name="sccp"]')
+    m2pa = packet.findall('proto[@name="m2pa"]')
+    if len(mtp3) != 1 or len(sccp) != 1 or len(m2pa) != 1:
+        return None
+    carrier, = m2pa
+    frame = int(field(packet, 'frame.number', '0'))
+    # RFC 4165 §2.3.1: User Data follows the 16-byte header
+    # and one priority/spare octet, then carries the MTP3 SIO and SIF.
+    if (carrier not in _sctp_adaptation_layers(packet, False, frame)
+            or field(carrier, 'm2pa.type') != '1' or field(mtp3[0], 'mtp3.service_indicator') != '0x03'):
+        return None
+    start = int(carrier.get('pos', '-1'))
+    end = start + int(field(carrier, 'm2pa.length', '0'))
+    sccp_start = start + 17 + mtp3_octets
+    if (mtp3[0].get('pos') != str(start + 17) or mtp3[0].get('size') != str(mtp3_octets)
+            or sccp[0].get('pos') != str(sccp_start) or sccp[0].get('size') != str(end - sccp_start)):
+        return None
+    return mtp3[0], sccp[0], sccp_start, end
+
+
+def _japanese_mtp3_udt(packet):
+    parts = _checked_m2pa_sccp(packet, 6)
+    if parts is None:
+        return False
+    mtp3, sccp, start, end = parts
+    # Upper-layer MAP/TCAP warnings do not invalidate the routing label
+    # when M2PA, MTP3 and the complete SCCP envelope are confirmed.
+    if any(layer.find('.//proto[@name="_ws.malformed"]') is not None for layer in (mtp3, sccp)):
+        return False
+    if (field(mtp3, 'mtp3.sls_spare') != '0x00' or field(sccp, 'sccp.message_type') != '0x09'
+            or field(sccp, 'sccp.class') not in ('0x00', '0x01')):
+        return False
+    # Q.713 UDT: three mandatory variable parameters. Require the decoded
+    # pointers and parameter lengths to account for the complete SCCP PDU.
+    lengths = {node.get('pos'): node for node in fields(sccp, 'sccp.parameter_length')}
+    next_parameter = start + 5
+    for index in range(1, 4):
+        pointer = fields(sccp, f'sccp.variable_pointer{index}')
+        pointer_pos = start + 1 + index
+        size = lengths.get(str(next_parameter))
+        if (len(pointer) != 1 or pointer[0].get('pos') != str(pointer_pos) or size is None
+                or pointer[0].get('show') != str(next_parameter - pointer_pos)):
+            return False
+        length = int(size.get('show', '0'))
+        if length <= 0 or next_parameter + 1 + length > end:
+            return False
+        next_parameter += 1 + length
+    return next_parameter == end
+
+
+def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, count):
+    # A capture-wide preference is safe to change only when every MTP3
+    # message agrees and no other decoder yields a plausible SCCP PDU.
+    frames = set()
+    with decoded.open('rb') as stream:
+        for packet in _pdml_packets(stream):
+            if cancelled():
+                raise CaptureImportError('Import cancelled.')
+            if packet.find('proto[@name="mtp3"]') is None:
+                continue
+            parts = _checked_m2pa_sccp(packet, 5)
+            if parts is None or field(parts[1], 'sccp.message_type') != '0x00':
+                return {}
+            frames.add(field(packet, 'frame.number'))
+    if len(frames) != count:
+        return {}
+
+    trial = decoded.with_name('mtp3.pdml')
+    options = [flag for name in selected for flag in DECODER_PROFILES[name][1]]
+    for standard in ('ANSI', 'Chinese ITU'):
+        if not run_decoder(trial, standard, [*options, '-o', 'mtp3.standard:' + standard]):
+            trial.unlink(missing_ok=True)
+            return {}
+        with trial.open('rb') as stream:
+            for packet in _pdml_packets(stream):
+                if cancelled():
+                    raise CaptureImportError('Import cancelled.')
+                if field(packet, 'frame.number') in frames and (
+                        packet.find('proto[@name="sccp"]') is not None
+                        and packet.find('.//proto[@name="_ws.malformed"]') is None):
+                    break
+            else:
+                continue
+        trial.unlink()
+        return {}
+
+    digest = _profile_digest(MTP3_JAPAN_PROFILE)
+    if run_decoder(trial, MTP3_JAPAN_PROFILE, [*options, *DECODER_PROFILES[MTP3_JAPAN_PROFILE][1]]):
+        validated = set()
+        with trial.open('rb') as stream:
+            for packet in _pdml_packets(stream):
+                if cancelled():
+                    raise CaptureImportError('Import cancelled.')
+                if packet.find('proto[@name="mtp3"]') is not None and _japanese_mtp3_udt(packet):
+                    validated.add(field(packet, 'frame.number'))
+        if validated == frames:
+            trial.replace(decoded)
+            return {MTP3_JAPAN_PROFILE: digest}
+    trial.unlink(missing_ok=True)
+    return {}
 
 
 def _sctp_association(transport, location):
@@ -1833,6 +1940,10 @@ class CaptureImportStore:
                     available = self.preflight()['profiles']
                     eligible = _auto_decoder_probe(decoded, projection_cancelled)
                     selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible)
+                    if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
+                        selected_profiles.update(_try_japanese_mtp3(
+                            decoded, selected_profiles, run_decoder, projection_cancelled,
+                            eligible[MTP3_JAPAN_PROFILE][0]))
                     if M3UA_PPID0_PROFILE in eligible and not selected_profiles.keys() & set(_AUTO_SCTP_PROFILES):
                         recovered, m3ua_ppid0_frames = _combine_sctp_decodes(
                             decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output)
