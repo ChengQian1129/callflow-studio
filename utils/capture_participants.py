@@ -969,7 +969,7 @@ def ss7_point_codes(carrier, node_ids):
     return codes
 
 
-GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '171': '170', '177': '176'}
+GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '96': '95', '171': '170', '177': '176'}
 GTPV2_EXCHANGED_MESSAGES = set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())
 GTPV2_SCOPED_MESSAGES = (GTPV2_EXCHANGED_MESSAGES - {'32', '33'}) | {'70'}
 
@@ -1104,7 +1104,7 @@ def _endpoint_key(message, side, selectors):
 
 
 def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_senders):
-    """Track bearer and session deletion against observed control tunnels."""
+    """Track bearer procedures and session deletion against observed control tunnels."""
     # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1, 7.2.10.1 and 7.2.11.1–3.
     # §§7.2.21–22 release access bearers on S11 while retaining control tunnels.
     exchanges = defaultdict(lambda: ([], []))
@@ -1160,7 +1160,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
         if kind == '33' and accepted and prior:
             request = prior[0][0]
             if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
-                established[frozenset((local, tunnel))] = order
+                established[frozenset((local, tunnel))] = (order, tunnel)
                 requester_role = witnesses[request['id']][0][0]
                 if requester_role in ('MME', 'SGSN') and witnesses[message['id']][0][0] == 'SGW':
                     origin_type = '0' if requester_role == 'MME' else '1'
@@ -1179,6 +1179,10 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
             known_target = (target_direction == expected_kind
                             and (kind not in ('170', '171') or origin_type == '0')
                             and last_retired < opened < order and retired.get(peer, [0]) < opened)
+        if kind in ('95', '96'):
+            # TS 29.274 V17.9.0 §§7.2.3–4. The established session's responder
+            # initiates Create Bearer towards the original session requester.
+            known_target = False
         if known_target:
             message['_gtpv2UnboundSides'].discard('target')
             # Failure Indication is independent of the notification transaction.
@@ -1192,10 +1196,18 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
             continue
         request, _, request_tunnel, _, _ = prior[0]
         pair = frozenset((request_tunnel, tunnel))
+        opened, session_requester = established.get(pair, (order, None))
+        if kind == '96':
+            if (request_tunnel == session_requester
+                    and retired.get(request_tunnel, [0]) < opened < request['order']
+                    and last_retired < opened):
+                for item, *_ in prior:
+                    item['_gtpv2UnboundSides'].clear()
+                message['_gtpv2UnboundSides'].clear()
+            continue
         missing_target = ('target' in message['_gtpv2UnboundSides']
                           or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior))
-        missing_pair = ((kind in ('37', '171', '177') or reused)
-                        and established.get(pair, order) >= request['order'])
+        missing_pair = (kind in ('37', '171', '177') or reused) and opened >= request['order']
         if missing_target or missing_pair:
             sender = delete_senders.get(request['id'])
             if (kind == '37' and accepted and not reused and request_tunnel[1] != '00000000' and sender
