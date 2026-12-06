@@ -969,7 +969,10 @@ def ss7_point_codes(carrier, node_ids):
     return codes
 
 
-GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '96': '95', '171': '170', '177': '176'}
+GTPV2_INDIRECT_FORWARDING_RESPONSES = {'167': '166', '169': '168'}
+GTPV2_PATH_RESPONSES = {'96': '95', **GTPV2_INDIRECT_FORWARDING_RESPONSES}
+GTPV2_PATH_MESSAGES = set(GTPV2_PATH_RESPONSES) | set(GTPV2_PATH_RESPONSES.values())
+GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '171': '170', '177': '176', **GTPV2_PATH_RESPONSES}
 GTPV2_EXCHANGED_MESSAGES = set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())
 GTPV2_SCOPED_MESSAGES = (GTPV2_EXCHANGED_MESSAGES - {'32', '33'}) | {'70'}
 
@@ -1160,9 +1163,10 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
         if kind == '33' and accepted and prior:
             request = prior[0][0]
             if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
-                established[frozenset((local, tunnel))] = (order, tunnel)
                 requester_role = witnesses[request['id']][0][0]
-                if requester_role in ('MME', 'SGSN') and witnesses[message['id']][0][0] == 'SGW':
+                s4_or_s11 = requester_role in ('MME', 'SGSN') and witnesses[message['id']][0][0] == 'SGW'
+                established[frozenset((local, tunnel))] = (order, tunnel, s4_or_s11)
+                if s4_or_s11:
                     origin_type = '0' if requester_role == 'MME' else '1'
                     notification_targets[tunnel] = ('176', order, local, origin_type)
                     notification_targets[local] = ('177', order, tunnel, origin_type)
@@ -1179,9 +1183,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
             known_target = (target_direction == expected_kind
                             and (kind not in ('170', '171') or origin_type == '0')
                             and last_retired < opened < order and retired.get(peer, [0]) < opened)
-        if kind in ('95', '96'):
-            # TS 29.274 V17.9.0 §§7.2.3–4. The established session's responder
-            # initiates Create Bearer towards the original session requester.
+        if kind in GTPV2_PATH_MESSAGES:
             known_target = False
         if known_target:
             message['_gtpv2UnboundSides'].discard('target')
@@ -1196,9 +1198,15 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
             continue
         request, _, request_tunnel, _, _ = prior[0]
         pair = frozenset((request_tunnel, tunnel))
-        opened, session_requester = established.get(pair, (order, None))
-        if kind == '96':
-            if (request_tunnel == session_requester
+        opened, session_requester, s4_or_s11 = established.get(pair, (order, None, False))
+        if kind in GTPV2_PATH_RESPONSES:
+            # TS 29.274 V17.9.0 §§7.2.3–4, 7.2.12–13 and 7.2.18–19.
+            # Create Bearer runs towards the session requester. Indirect forwarding
+            # runs from the session requester towards the SGW on S4/S11 only.
+            correct_direction = (s4_or_s11 and tunnel == session_requester
+                                 if kind in GTPV2_INDIRECT_FORWARDING_RESPONSES
+                                 else request_tunnel == session_requester)
+            if (correct_direction
                     and retired.get(request_tunnel, [0]) < opened < request['order']
                     and last_retired < opened):
                 for item, *_ in prior:
