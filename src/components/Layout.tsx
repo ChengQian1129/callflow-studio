@@ -24,6 +24,8 @@ import { createChatSessionStore } from './ai-chat/chatSessionStore';
 import { defaultQueueSnapshot, useReliablePersistQueue } from '../hooks/useReliablePersistQueue';
 import type { InstanceRoleMapV1 } from '../utils/roles';
 import { compiledContextRefsFromSteps } from '../utils/compiledContextCase';
+import { isEditableCaseSequence, projectGuiCase } from '../utils/guiCaseProjection';
+import { downloadCaseJson } from '../utils/downloadCaseJson';
 import { clearMessageLibraryCache } from '../utils/dataLoader';
 import LocalDraftsModal from './LocalDraftsModal';
 import { createBrowserCaseDraftStore, CASE_DRAFT_STORAGE_PREFIX, LEGACY_CASE_DRAFT_STORAGE_KEY,
@@ -35,12 +37,6 @@ const QUEUE_BEACON_RETRY_DELAY_MS = 350;
 const QUEUE_SUCCESS_VISIBILITY_MS = 4000;
 
 const generateTempConversationId = () => `temp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-
-const exportDraftText = (text: string, filename: string) => {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const link = document.createElement('a'); link.href = url; link.download = filename; link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
 
 interface SaveCaseOptions {
   resetConversation?: boolean;
@@ -583,9 +579,16 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
       const record = await store.read();
       if (!isCurrent()) return;
       if (!record || record.observation) return;
-      if (!record.payload) throw new Error('Invalid stored draft');
-      const parsed = record.payload;
-      savedCaseLink.current = parsed.serverCase ?? null;
+      if (!record.payload || !isEditableCaseSequence(record.payload.sequence)) {
+        throw new Error('This draft uses an unsupported format. Export the original from Local drafts.');
+      }
+      const parsed = projectGuiCase(record.payload);
+      const recoveredCopy = parsed !== record.payload;
+      if (recoveredCopy && parsed.pendingSaveId) {
+        throw new Error('This older draft has a pending save. Open a separate copy or export the original from Local drafts.');
+      }
+      savedCaseLink.current = recoveredCopy ? null : parsed.serverCase ?? null;
+      if (recoveredCopy) setCasePersistenceNotice('Opened an editable copy of an older draft. The original is in Local drafts.');
       if (parsed.pendingSaveId) {
         try {
           if (draftOwnerId === null) throw new Error('Sign in to the original account to confirm the pending save.');
@@ -618,7 +621,8 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
         if (typeof parsed.caseDescription === 'string') {
           setCaseDescription(parsed.caseDescription);
         }
-        let storedConversationId = typeof parsed.conversationId === 'string' ? parsed.conversationId : null;
+        const storedConversationId = recoveredCopy ? generateTempConversationId()
+          : typeof parsed.conversationId === 'string' ? parsed.conversationId : null;
         restoredConversationRef.current = storedConversationId;
         // A global legacy chat cache is not an account-owned continuation source.
         const storedSessionIds: string[] = [];
@@ -636,12 +640,15 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
           setConversationId(storedConversationId);
         }
         if (typeof parsed.isPublicCase === 'boolean') {
-          setIsPublicCase(parsed.isPublicCase);
+          setIsPublicCase(!recoveredCopy && parsed.isPublicCase);
         }
       }
     } catch (error) {
       console.warn('Failed to restore case draft', error);
-      if (isCurrent()) setDraftRestoreError(true);
+      if (isCurrent()) {
+        setDraftRestoreError(true);
+        if (error instanceof Error) setCasePersistenceNotice(error.message);
+      }
     } finally {
       if (isCurrent()) setHasLoadedDraft(true);
     } };
@@ -768,7 +775,7 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
         const shouldCreate = Boolean(options?.forceNew) || !currentCaseId || !isCaseOwner;
         const chosenConversationId = options?.resetConversation || options?.forceNew ? generateTempConversationId() : input.conversationId;
         const refs = compiledContextRefsFromSteps(input.sequence);
-        const content = { sequence: input.sequence, useInstanceLanes: input.useInstanceLanes,
+        const content = { sequence: projectGuiCase(input.sequence), useInstanceLanes: input.useInstanceLanes,
           instanceRoleMap: input.instanceRoleMap, description: input.caseDescription,
           ...(input.walkthroughs.length ? { walkthroughs: input.walkthroughs } : {}),
           ...(input.walkthroughSource ? { walkthroughSource: input.walkthroughSource } : {}),
@@ -924,13 +931,17 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
       const parsed =
           content && typeof content === 'object' && !Array.isArray(content) ? (content as Record<string, unknown>) : {};
        const parsedSequence = parsed.sequence;
-       if (!Array.isArray(parsedSequence)) throw new Error('This case has no readable flow. Your current draft is kept.');
+       if (!isEditableCaseSequence(parsedSequence)) throw new Error('This Case uses an unsupported flow format. You can export the original from My Cases.');
+       const editableSequence = projectGuiCase(parsedSequence);
+       const legacyCopy = editableSequence !== parsedSequence;
+       const editOriginal = resolvedRecord.is_owner && !legacyCopy;
        const parsedWalkthroughs = parsed.walkthroughs === undefined ? [] : readWalkthroughs(parsed.walkthroughs);
        if (!parsedWalkthroughs) throw new Error('This case has unreadable walkthroughs.');
        if (!isCurrent()) return false;
        if (!(await preserveCurrentDraft()) || !isCurrent()) return false;
        resetPersistence();
-       if (resolvedRecord.is_owner && draftOwnerId !== null) {
+       if (legacyCopy) setCasePersistenceNotice('Opened an editable copy of an older Case. Save creates a separate Case.');
+       if (editOriginal && draftOwnerId !== null) {
          if (Number.isSafeInteger(resolvedRecord.revision) && resolvedRecord.revision! > 0) {
            savedCaseLink.current = { ownerId: draftOwnerId, caseId: resolvedRecord.id, revision: resolvedRecord.revision! };
          } else {
@@ -939,7 +950,7 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
          }
        }
        setDraftRestoreError(false);
-       setSequence(parsedSequence as TestStep[]);
+       setSequence(editableSequence);
        setWalkthroughs(parsedWalkthroughs);
        setWalkthroughSource(readWalkthroughBinding(parsed.walkthroughSource));
        setUseInstanceLanes(parsed.useInstanceLanes === true);
@@ -956,7 +967,7 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
        setCaseDescription(typeof parsed.description === 'string' ? parsed.description : '');
        const contentConversationId = typeof parsed.conversationId === 'string' ? parsed.conversationId : undefined;
       const baseConversationId = resolvedRecord.conversation_id || contentConversationId;
-      const shouldFork = options?.forkConversation ?? !resolvedRecord?.is_owner;
+      const shouldFork = legacyCopy || (options?.forkConversation ?? !resolvedRecord.is_owner);
        const nextConversationId = shouldFork ? generateTempConversationId() : baseConversationId || generateTempConversationId();
        // Commit the flow and its identity together, before asynchronous chat work.
        setConversationId(nextConversationId);
@@ -968,10 +979,10 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
            setConversations(prev => [ensured, ...prev.filter(item => item.conversationId !== ensured.conversationId)]);
          });
        }
-       setIsPublicCase(Boolean(resolvedRecord.is_owner && resolvedRecord.is_public));
+       setIsPublicCase(Boolean(editOriginal && resolvedRecord.is_public));
        setCaseName(resolvedRecord.name || '');
-       setCurrentCaseId(resolvedRecord?.is_owner ? resolvedRecord.id ?? null : null);
-       setIsCaseOwner(Boolean(resolvedRecord?.is_owner));
+       setCurrentCaseId(editOriginal ? resolvedRecord.id : null);
+       setIsCaseOwner(Boolean(editOriginal));
       return true;
   };
 
@@ -1068,9 +1079,9 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
       if (!source || source.raw !== record.raw) {
         refreshLocalDrafts(); toast.error('This local draft changed. Review its latest entry and open it again.'); return;
       }
-      if (!source.payload || !(await preserveCurrentDraft()) || !isCurrent()) return;
+      if (!source.payload || !isEditableCaseSequence(source.payload.sequence) || !(await preserveCurrentDraft()) || !isCurrent()) return;
       resetPersistence();
-      const payload = source.payload;
+      const payload = projectGuiCase(source.payload);
       setSequence(payload.sequence);
       setWalkthroughs(payload.walkthroughs ?? []);
       setWalkthroughSource(payload.walkthroughSource);
@@ -1169,7 +1180,7 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
       {draftSaveError && <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
         <span>{draftSaveError}</span>
         <button type="button" className="underline" onClick={() => setDraftSaveAttempt(value => value + 1)}>Retry save</button>
-        <button type="button" className="underline" onClick={() => exportDraftText(JSON.stringify(latestDraftInput.current, null, 2), 'studio-draft.json')}>Export current draft</button>
+        <button type="button" className="underline" onClick={() => downloadCaseJson(JSON.stringify(projectGuiCase(latestDraftInput.current), null, 2), 'studio-draft.json')}>Export current draft</button>
       </div>}
       {queueNeedsAttention && (
         <div
@@ -1275,7 +1286,7 @@ export default function Layout({ sourceRead = false, operationDetailRead = false
       </div>
       {localDraftsOpen && <LocalDraftsModal records={localDrafts} error={localDraftListError}
         onClose={() => setLocalDraftsOpen(false)} onRecover={handleRecoverLocalDraft}
-        onExport={record => exportDraftText(record.raw, 'studio-draft-original.json')} />}
+        onExport={record => downloadCaseJson(record.raw, 'studio-draft-original.json')} />}
       {token && (
         <AnimatePresence>
           {isConversationDrawerOpen && (

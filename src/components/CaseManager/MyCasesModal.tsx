@@ -2,9 +2,10 @@ import WorkspaceDialog from '../WorkspaceDialog';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../../contexts/useAuth';
-import { Trash2, Upload, Loader2, Sparkles } from 'lucide-react';
+import { Download, Trash2, Upload, Loader2, Sparkles } from 'lucide-react';
 import type { CaseRecord, CasesResponse } from '../../types/case';
 import { useConfirm } from '../../contexts/useConfirm';
+import { downloadCaseJson } from '../../utils/downloadCaseJson';
 
 interface MyCasesModalProps {
   isOpen: boolean;
@@ -97,6 +98,17 @@ export default function MyCasesModal({ isOpen, onClose, onLoad }: MyCasesModalPr
     }
   };
 
+  const exportOriginal = async (id: number) => {
+    try {
+      const response = await fetch(`/api/cases/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error('Could not export this Case.');
+      const original = await response.json() as CaseRecord;
+      if (!original.is_owner || typeof original.content !== 'string') throw new Error('Could not export the original Case.');
+      downloadCaseJson(original.content, `case-${id}-original.json`);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not export this Case.');
+    }
+  };
 
   return (
     <WorkspaceDialog open={isOpen} labelledBy="my-cases-modal-title" onEscape={onClose} onBackdropPress={onClose}
@@ -153,6 +165,11 @@ export default function MyCasesModal({ isOpen, onClose, onLoad }: MyCasesModalPr
                                 <Sparkles className="w-4 h-4" />
                               </button>
                             </div>
+                            <button type="button" aria-label="Export original Case JSON" title="Export original Case JSON"
+                              onClick={() => void exportOriginal(c.id)}
+                              className="p-2 text-gray-500 hover:bg-gray-100 rounded-md">
+                              <Download className="w-4 h-4" />
+                            </button>
                             <button
                               onClick={() => handleDelete(c.id)}
                               className="p-2 text-red-600 hover:bg-red-50 rounded-md"

@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import type { LocalCaseDraftRecord } from '../utils/localCaseDraft';
+import { isEditableCaseSequence } from '../utils/guiCaseProjection';
 
 export default function LocalDraftsModal({ records, error, onClose, onRecover, onExport }: {
   records: LocalCaseDraftRecord[];
@@ -36,7 +37,7 @@ export default function LocalDraftsModal({ records, error, onClose, onRecover, o
           </div>
           <button type="button" disabled={busy} onClick={() => onExport(record)}
             className="rounded px-2 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50">Export original</button>
-          {record.payload && <button type="button" disabled={busy} onClick={async () => {
+          {isEditableCaseSequence(record.payload?.sequence) && <button type="button" disabled={busy} onClick={async () => {
             setBusy(true);
             try { await onRecover(record); } finally { setBusy(false); }
           }} className="rounded border border-gray-300 px-2 py-1 text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50">Open copy</button>}
