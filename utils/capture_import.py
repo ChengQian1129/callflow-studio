@@ -90,6 +90,7 @@ BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
                        'bthci_acl': 'BTHCI_ACL', 'btl2cap': 'BTL2CAP'}
 SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
 SCTP_ADAPTATION_PPIDS = {'m2pa': '5', 'm2ua': '2', 'm3ua': '3'}
+M3UA_PPID0_PROFILE = 'm3ua-sctp-ppi0'
 M3UA_MESSAGE_NAMES = {
     '0': ('ERR', 'NTFY'),
     '1': ('', 'DATA'),
@@ -135,6 +136,7 @@ DECODER_PROFILES = {
     'e1ap-dlt153': ('e1ap', ('-o', 'uat:user_dlts:"User 6 (DLT=153)","e1ap","0","","0",""')),
     'f1ap-dlt154': ('f1ap', ('-o', 'uat:user_dlts:"User 7 (DLT=154)","f1ap","0","","0",""')),
     'x2ap-sctp-ppi0': ('x2ap', ('-d', 'sctp.ppi==0,x2ap')),
+    M3UA_PPID0_PROFILE: ('m3ua', ('-d', 'sctp.ppi==0,m3ua')),
     'mtp3-japan': ('mtp3', ('-o', 'mtp3.standard:Japan')),
     F1U_PROFILE: ('gtp', ('-o', 'uat:user_dlts:"User 9 (DLT=156)","gtp","0","","0",""')),
 }
@@ -515,7 +517,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         protos = list(packet.iter('proto'))
         ss7_layers = {proto.get('name') for proto in protos} & SS7_MESSAGES
         ss7_carriers = [proto for proto in protos if proto.get('name') in ('m3ua', 'mtp3')] if ss7_layers else []
-        ss7_bundled = bundled_ss7_carriers(packet, ss7_carriers) if len(ss7_carriers) > 1 else []
+        ss7_bundled = (bundled_ss7_carriers(packet, ss7_carriers, m3ua_ppid0=decoder_profile == M3UA_PPID0_PROFILE)
+                       if len(ss7_carriers) > 1 else [])
         ss7_vlans = tuple(
             tuple(node.get('show', '') for node in fields(layer, 'vlan.id'))
             for layer in packet.findall('proto[@name="vlan"]')
@@ -562,8 +565,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         overlay = vxlan_context(protos)
         bluetooth_packet = None
         outer_icmp = next((layer for layer in protos if layer.get('name') in ('icmp', 'icmpv6')), None)
-        adaptation_messages = (_sctp_adaptation_layers(packet) if outer_icmp is None and physical_transport is not None
-                               and physical_transport.get('name') == 'sctp' else set())
+        adaptation_messages = set()
+        if outer_icmp is None and physical_transport is not None and physical_transport.get('name') == 'sctp':
+            adaptation_messages = _sctp_adaptation_layers(packet, decoder_profile)
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
             if name in ('icmp', 'icmpv6') and (proto is not outer_icmp or parents.get(proto) is not packet):
@@ -992,17 +996,19 @@ def _ngap_observation(proto, transport, location):
     return result
 
 
-def _sctp_adaptation_layers(packet):
+def _sctp_adaptation_layers(packet, decoder_profile):
     candidates = [proto for proto in packet.findall('proto') if proto.get('name') in SCTP_ADAPTATION_PPIDS]
     if not candidates:
         return set()
     # RFC 3331, RFC 4165 and RFC 4666 assign the SCTP adaptation PPIDs.
     # Bind each decoded adaptation layer to its complete DATA payload.
     payloads = {}
+    allow_m3ua_ppid0 = decoder_profile == M3UA_PPID0_PROFILE
     for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]'):
         length, pos = field(chunk, 'sctp.chunk_length'), chunk.get('pos', '')
         ppid = field(chunk, 'sctp.data_payload_proto_id')
-        if (field(chunk, 'sctp.chunk_type') == '0' and ppid in SCTP_ADAPTATION_PPIDS.values()
+        if (field(chunk, 'sctp.chunk_type') == '0'
+                and (ppid in SCTP_ADAPTATION_PPIDS.values() or ppid == '0' and allow_m3ua_ppid0)
                 and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
                 and re.fullmatch(r'[0-9]{1,5}', length) and 24 <= int(length) <= 65535
                 and re.fullmatch(r'[0-9]{1,9}', pos)):
@@ -1013,7 +1019,10 @@ def _sctp_adaptation_layers(packet):
         ppid = SCTP_ADAPTATION_PPIDS[name]
         length_field = name + ('.length' if name == 'm2pa' else '.message_length')
         size = field(proto, length_field)
-        if payloads.get(proto.get('pos')) != [(ppid, size)] or field(proto, name + '.version') != '1':
+        accepted = ([(ppid, size)],)
+        if name == 'm3ua' and allow_m3ua_ppid0:
+            accepted += ([('0', size)],)
+        if payloads.get(proto.get('pos')) not in accepted or field(proto, name + '.version') != '1':
             continue
         if name == 'm3ua':
             if _label(proto):

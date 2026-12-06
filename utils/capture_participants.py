@@ -778,7 +778,7 @@ def zigbee_participants(proto, protos, node_ids):
     return (namespace, sides) if any(sides) else None
 
 
-def bundled_ss7_carriers(packet, carriers):
+def bundled_ss7_carriers(packet, carriers, *, m3ua_ppid0=False):
     """Associate routing headers with unique complete SCTP DATA ranges."""
     chunks = {}
     for sctp in packet.findall('proto[@name="sctp"]'):
@@ -792,7 +792,7 @@ def bundled_ss7_carriers(packet, carriers):
             if len(lengths) != 1 or len(ppids) != 1:
                 continue
             ppid = ppids[0].get('show')
-            if ppid not in ('2', '3', '5'):
+            if ppid not in ('2', '3', '5') and not (ppid == '0' and m3ua_ppid0):
                 continue
             try:
                 start = int(chunk.get('pos', ''))
@@ -801,7 +801,7 @@ def bundled_ss7_carriers(packet, carriers):
                 continue
             if start >= 0 and length > 16:
                 span = (start + 16, start + length)
-                chunks.setdefault(span, []).append('m3ua' if ppid == '3' else 'mtp3')
+                chunks.setdefault(span, []).append('m3ua' if ppid in ('0', '3') else 'mtp3')
 
     roots = set(packet.findall('proto'))
     bounded = []
