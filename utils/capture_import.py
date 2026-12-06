@@ -821,19 +821,25 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 preceding = protos[:index]
                 networks = [layer for layer in preceding if layer.get('name') in ('ip', 'ipv6')]
                 transports = [layer for layer in preceding if layer.get('name') in ('tcp', 'udp', 'sctp')]
+                sctp_chunks = None
+                if transports and transports[0] is physical_transport and physical_transport.get('name') == 'sctp':
+                    sctp_chunks = _diameter_sctp_chunks(transports, packet, parents)
+                    if sctp_chunks:
+                        preceding = [layer for layer in preceding if layer not in transports[1:]]
+                        transports = [physical_transport]
                 if (len(networks) == 1 and transports == [physical_transport]
                         and preceding.index(networks[0]) < preceding.index(physical_transport)):
                     transport_name = physical_transport.get('name')
                     association = None
                     direct = bool(carrier['tcp_stream'])
                     if transport_name == 'sctp':
-                        direct = _diameter_sctp_payload(proto, physical_transport)
+                        direct = bool(sctp_chunks) and _diameter_sctp_payload(proto, sctp_chunks)
                         if not direct and proto.get('pos') == '0' and sum(
                             layer.get('name') == 'diameter' and layer.get('pos') == '0' for layer in packet
                         ) == 1:
                             path = _diameter_fragment_path(packet, physical_transport, carrier, locators)
-                            if path:
-                                direct = _diameter_sctp_reassembly(proto, physical_transport, frame,
+                            if path and sctp_chunks:
+                                direct = _diameter_sctp_reassembly(proto, sctp_chunks, frame,
                                                                    path, prior_diameter_fragments)
                         if direct and len(fields(physical_transport, 'sctp.assoc_index')) == 1:
                             association = _sctp_association(physical_transport, locators)
@@ -1614,34 +1620,69 @@ def _diameter_data_fragment(chunk):
     return (int(size) - 16, int(tsn), (ppid, *stream), first == 'True', last == 'True')
 
 
-def _diameter_sctp_reassembly(proto, transport, frame, path, prior_fragments):
-    groups = transport.findall('.//field[@name="sctp.fragments"]')
+def _diameter_sctp_chunks(transports, packet, parents):
+    chunks = transports[0].findall('field[@name="sctp.chunk"]')
+    for continuation in transports[1:]:
+        # PDML may put later chunks under another SCTP element, with no
+        # common header. Require contiguous byte positions and an exact owner.
+        if not chunks or parents.get(continuation) is not packet:
+            return None
+        last_position = chunks[-1].get('pos', '')
+        last_length = field(chunks[-1], 'sctp.chunk_length')
+        if (not re.fullmatch(r'[0-9]{1,9}', last_position)
+                or not re.fullmatch(r'[0-9]{1,5}', last_length) or not 4 <= int(last_length) <= 65535):
+            return None
+        next_position = str(int(last_position) + (int(last_length) + 3) // 4 * 4)
+        if continuation.get('pos') != next_position or not len(continuation):
+            return None
+        if (continuation[0].get('pos') != next_position
+                or any(child.get('name') != 'sctp.chunk' for child in continuation)):
+            return None
+        chunks.extend(continuation)
+    return chunks
+
+
+def _diameter_sctp_reassembly(proto, chunks, frame, path, prior_fragments):
+    groups = [(chunk, group) for chunk in chunks for group in chunk.findall('field[@name="sctp.fragments"]')]
     if len(groups) != 1:
         return False
-    group, = groups
-    owners = [chunk for chunk in transport.findall('field[@name="sctp.chunk"]') if group in list(chunk)]
-    if len(owners) != 1 or not (final := _diameter_data_fragment(owners[0])):
+    (owner, group), = groups
+    if not (final := _diameter_data_fragment(owner)):
         return False
     fragments = group.findall('field[@name="sctp.fragment"]')
-    references = [node.get('show', '') for node in fragments]
-    if (len(references) < 2 or references[-1] != str(frame) or len(set(references)) != len(references)
-            or any(not re.fullmatch(r'[0-9]{1,9}', ref) or not 0 < int(ref) < frame for ref in references[:-1])):
+    frame_labels = [node.get('show', '') for node in fragments]
+    if len(frame_labels) < 2 or any(not re.fullmatch(r'[1-9][0-9]{0,8}', ref) for ref in frame_labels):
         return False
-    previous = [prior_fragments.get(int(ref), ()) for ref in references[:-1]]
-    if any(len(items) != 1 or items[0][0] != path for items in previous):
+    references = list(map(int, frame_labels))
+    if references[-1] != frame or references != sorted(references):
         return False
-    parts = [items[0][1] for items in previous] + [final]
+    # Several DATA chunks can share a capture frame. Match each fragment to
+    # its expected TSN and require its own packet to prove the same path.
+    current = [(path, fragment) for chunk in chunks[:chunks.index(owner)]
+               if (fragment := _diameter_data_fragment(chunk))]
+    if any(fragment[1] == final[1] for _, fragment in current):
+        return False
+    first_tsn = (final[1] - len(references) + 1) % 2**32
+    parts = []
+    for index, reference in enumerate(references[:-1]):
+        observations = current if reference == frame else prior_fragments.get(reference, ())
+        tsn = (first_tsn + index) % 2**32
+        matches = [(scope, part) for scope, part in observations if part[1] == tsn]
+        if len(matches) != 1 or matches[0][0] != path:
+            return False
+        parts.append(matches[0][1])
+    parts.append(final)
     total = sum(part[0] for part in parts)
     if str(total) != proto.get('size') or str(total) != field(proto, 'diameter.length'):
         return False
     return all(
-        node.get('size') == str(size) and tsn == (parts[0][1] + index) % 2**32
+        node.get('size') == str(size)
         and stream == final[2] and first == (index == 0) and last == (index == len(parts) - 1)
-        for index, (node, (size, tsn, stream, first, last)) in enumerate(zip(fragments, parts))
+        for index, (node, (size, _, stream, first, last)) in enumerate(zip(fragments, parts))
     )
 
 
-def _diameter_sctp_payload(proto, transport):
+def _diameter_sctp_payload(proto, chunks):
     # RFC 6733 assigns PPID 46 to cleartext. A decoded message on PPID 0
     # can also supply evidence when it owns the entire observed DATA chunk.
     position = proto.get('pos', '')
@@ -1655,7 +1696,7 @@ def _diameter_sctp_payload(proto, transport):
         and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
         and chunk.get('pos') == str(int(position) - 16)
         and field(chunk, 'sctp.chunk_length') == str(int(length) + 16)
-        for chunk in transport.findall('field[@name="sctp.chunk"]')
+        for chunk in chunks
     ) == 1
 
 
