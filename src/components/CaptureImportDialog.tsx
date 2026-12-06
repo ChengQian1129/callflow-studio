@@ -956,7 +956,7 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
           <Suspense fallback={<p role="status" className="p-4 text-xs text-gray-600">Loading Preview…</p>}>
             <PreviewMode steps={reviewSteps} initialSelectedStepId={review.focusId} useInstanceLanes={false}
               readingEntry={reviewEntry}
-              compactRecordedDetails allowDialogShortcuts />
+              compactRecordedDetails allowDialogShortcuts showObservedAddresses />
           </Suspense>
         </div>
       </>}

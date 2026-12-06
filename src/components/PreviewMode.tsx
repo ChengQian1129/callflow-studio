@@ -30,7 +30,7 @@ import { scpPresentationCounts } from '../utils/scpRelay';
 import { usePreviewTransition } from './usePreviewTransition';
 import { applyPreviewScenario, DEFAULT_PREVIEW_SCENARIO, isSbiMessage, type PreviewScenarioOptions } from '../utils/previewScenario';
 import { derivePreviewPerspectiveOptions, previewMessageEndpoints, projectPreviewPerspective } from '../utils/previewPerspective';
-import { previewNodeLabels } from '../utils/previewNodeLabels';
+import { previewNodeLabels, previewRoleOnlyLanes } from '../utils/previewNodeLabels';
 import { previewDiscoveryPairs } from '../utils/previewDiscovery';
 import { projectAuthoredReadingGroups, resolvePreviewMessageGroups, type PreviewMessageGroup } from '../utils/previewMessageGroups';
 import { createDescriptionPresenter, descriptionBindingKey, descriptionPreviewStatus, inlineMessageNoteKeys, type DescriptionEntry, type DescriptionPresentation, type DescriptionPreviewFeedback } from '../utils/descriptionPresentation';
@@ -64,6 +64,7 @@ const MessageDocumentation = lazy(() => import('./MessageDocumentation'));
 interface PreviewModeProps {
     steps: TestStep[];
     nodeLabelSteps?: readonly TestStep[];
+    showObservedAddresses?: boolean;
     declaredNodes?: readonly string[];
     useInstanceLanes: boolean;
     startWithDetailsCollapsed?: boolean;
@@ -156,8 +157,9 @@ function maxSidePanelWidth(containerWidth: number, siblingWidth: number, separat
     return Math.max(minimum, Math.min(containerWidth * 0.8 - siblingWidth, spaceForPanel));
 }
 
-const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSteps, declaredNodes, useInstanceLanes, startWithDetailsCollapsed = false, compactRecordedDetails = false, allowDialogShortcuts = false, displayOptions, variantControls, recordedScenario, preferredLaneOrder, initialSelectedStepId, readingEntry, readingViewRef, restoreReadingView, walkthroughHighlightIds, controlledSelectedStepId, onSelectStep, onSelectSourceStep, selectionRevealEnabled = true, companionReaderOpen = false, onResumeMessageReading, onSelectDescription, onDescriptionPreviewFeedback, draftPreview = false, activeDescriptionId, scenarioOptions: controlledOptions, onScenarioOptionsChange, sourceOperationAccess, publicCaseId, onCopyRecording, onCopyWalkthroughOutlines, onCopyMessageLink, notesOpen: controlledNotesOpen, onNotesOpenChange, notesOwnerId, notesOwnerTitle, notesTriggerRef }: PreviewModeProps) {
-    const nodeLabels = useMemo(() => previewNodeLabels(nodeLabelSteps ?? sourceSteps), [nodeLabelSteps, sourceSteps]);
+const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSteps, showObservedAddresses, declaredNodes, useInstanceLanes, startWithDetailsCollapsed = false, compactRecordedDetails = false, allowDialogShortcuts = false, displayOptions, variantControls, recordedScenario, preferredLaneOrder, initialSelectedStepId, readingEntry, readingViewRef, restoreReadingView, walkthroughHighlightIds, controlledSelectedStepId, onSelectStep, onSelectSourceStep, selectionRevealEnabled = true, companionReaderOpen = false, onResumeMessageReading, onSelectDescription, onDescriptionPreviewFeedback, draftPreview = false, activeDescriptionId, scenarioOptions: controlledOptions, onScenarioOptionsChange, sourceOperationAccess, publicCaseId, onCopyRecording, onCopyWalkthroughOutlines, onCopyMessageLink, notesOpen: controlledNotesOpen, onNotesOpenChange, notesOwnerId, notesOwnerTitle, notesTriggerRef }: PreviewModeProps) {
+    const nodeLabels = useMemo(() => previewNodeLabels(nodeLabelSteps ?? sourceSteps, showObservedAddresses), [nodeLabelSteps, sourceSteps, showObservedAddresses]);
+    const roleOnlyLanes = useMemo(() => previewRoleOnlyLanes(nodeLabelSteps ?? sourceSteps), [nodeLabelSteps, sourceSteps]);
     const displayNode = (node: string | undefined) => displayNodeRole(node ? nodeLabels.get(node) ?? node : node);
 
     const [localOptions, setLocalOptions] = useState(DEFAULT_PREVIEW_SCENARIO);
@@ -1845,7 +1847,8 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
                                             whiteSpace: 'nowrap',
                                         }}
                                     >
-                                        <span className="min-w-0 text-center" title={node === 'TestDriver' ? 'Local test trigger; not a 5GC network function or an Ericsson node.' : displayNode(node)}>{displayNode(node)}</span>
+                                        <span className="min-w-0 text-center" title={node === 'TestDriver' ? 'Local test trigger; not a 5GC network function or an Ericsson node.'
+                                            : roleOnlyLanes.has(node) ? displayNode(node) + ' · Device instance unknown' : displayNode(node)}>{displayNode(node)}</span>
                                     </div>
                                 </div>
                             ))}

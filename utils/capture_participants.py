@@ -5,7 +5,7 @@ from ipaddress import ip_address
 import json
 import re
 
-from lab_capture import fields
+from lab_capture import field, fields
 
 
 CONFIG_LIMIT = 64 * 1024
@@ -196,11 +196,13 @@ def ngap_roles(proto):
         return 'NG-RAN', 'AMF', 'Uplink NGAP NAS transport'
     if fields(proto, 'ngap.DownlinkNASTransport_element'):
         return 'AMF', 'NG-RAN', 'Downlink NGAP NAS transport'
-    # TS 38.413 V17.9.0 §§8.3.1, 8.5.1 and 8.7.2–8.7.3.
+    # TS 38.413 V17.9.0 §§8.3.1, 8.3.4, 8.5.1 and 8.7.2–8.7.3.
     for source, target, messages in (
-        ('AMF', 'NG-RAN', ('InitialContextSetupRequest', 'Paging', 'AMFConfigurationUpdate',
+        ('AMF', 'NG-RAN', ('InitialContextSetupRequest', 'UEContextModificationRequest',
+                           'Paging', 'AMFConfigurationUpdate',
                            'RANConfigurationUpdateAcknowledge', 'RANConfigurationUpdateFailure')),
-        ('NG-RAN', 'AMF', ('InitialContextSetupResponse', 'InitialContextSetupFailure', 'RANConfigurationUpdate',
+        ('NG-RAN', 'AMF', ('InitialContextSetupResponse', 'InitialContextSetupFailure',
+                           'UEContextModificationResponse', 'UEContextModificationFailure', 'RANConfigurationUpdate',
                            'AMFConfigurationUpdateAcknowledge', 'AMFConfigurationUpdateFailure')),
     ):
         for message in messages:
@@ -223,8 +225,18 @@ def ngap_roles(proto):
         for message in messages:
             if fields(proto, 'ngap.' + message + '_element'):
                 return source, target, message
-    # TS 38.413 sections 8.3.2–8.3.3 and 8.6.2.2.
-    for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete', 'UERadioCapabilityInfoIndication'):
+    # TS 38.413 V17.9.0 §§9.2.13.1–9.2.13.5. Capability check and ID mapping
+    # have opposite initiators.
+    for source, target, messages in (
+        ('AMF', 'NG-RAN', ('UERadioCapabilityCheckRequest', 'UERadioCapabilityIDMappingResponse')),
+        ('NG-RAN', 'AMF', ('UERadioCapabilityInfoIndication', 'UERadioCapabilityCheckResponse',
+                           'UERadioCapabilityIDMappingRequest')),
+    ):
+        for message in messages:
+            if fields(proto, 'ngap.' + message + '_element'):
+                return source, target, message
+    # TS 38.413 sections 8.3.2–8.3.3.
+    for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete'):
         if fields(proto, 'ngap.' + message + '_element'):
             return 'NG-RAN', 'AMF', message
     if fields(proto, 'ngap.UEContextReleaseCommand_element'):
@@ -259,6 +271,15 @@ def ngap_roles(proto):
             return 'AMF', 'NG-RAN', 'PDU Session Resource ' + procedure + ' ' + initiation
         if fields(proto, stem + 'Response_element'):
             return 'NG-RAN', 'AMF', 'PDU Session Resource ' + procedure + ' Response'
+    # TS 38.413 V17.9.0 §§9.2.1.7–9.2.1.9, 9.2.2.10 and 9.2.5.4–9.2.5.5.
+    for source, target, messages in (
+        ('AMF', 'NG-RAN', ('PDUSessionResourceModifyConfirm', 'RerouteNASRequest')),
+        ('NG-RAN', 'AMF', ('PDUSessionResourceModifyIndication', 'PDUSessionResourceNotify',
+                           'RRCInactiveTransitionReport', 'NASNonDeliveryIndication')),
+    ):
+        for message in messages:
+            if fields(proto, 'ngap.' + message + '_element'):
+                return source, target, message
     return None
 
 
@@ -990,11 +1011,13 @@ DIAMETER_PEER_PURPOSES = {
     ('16777251', '318'): 'Authentication',
     ('16777216', '301'): 'ServerAssignment',
     ('16777216', '302'): 'LocationQuery',
+    ('16777216', '303'): 'MultimediaAuthentication',
 }
 DIAMETER_ROLE_EVIDENCE = {
     'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
     'ServerAssignment': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
     'LocationQuery': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
+    'MultimediaAuthentication': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
 }
 
 
@@ -1042,6 +1065,17 @@ def diameter_peer_message(proto, node_ids):
             matching = fields(proto, 'diameter.E-UTRAN-Vector')
             if not matching or fields(proto, 'diameter.UTRAN-Vector') or fields(proto, 'diameter.GERAN-Vector'):
                 return None
+        field_id = node_ids[matching[0]]
+    elif purpose == 'MultimediaAuthentication':
+        # TS 29.228 clause 6.3. Require the IMS authentication data at
+        # the upper AVP level on both sides of the successful exchange.
+        if fields(proto, 'diameter.Experimental-Result-Code'):
+            return None
+        matching = [avp for avp in proto.findall('field[@name="diameter.avp"]')
+                    if field(avp, 'diameter.avp.code') == '612'
+                    and field(avp, 'diameter.avp.vendorId') == '10415']
+        if not matching or (request == 'True' and not unique('Server-Name')):
+            return None
         field_id = node_ids[matching[0]]
     elif purpose in ('ServerAssignment', 'LocationQuery'):
         # TS 29.228 clauses 6.1.2 and 6.1.4. Successful location responses
@@ -1113,7 +1147,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     votes = defaultdict(dict)
     for purpose in DIAMETER_ROLE_EVIDENCE:
         for key, roles in _diameter_peer_evidence(messages, purpose, diameter_peers).items():
-            votes[key].update(roles)
+            for role, witness in roles.items():
+                votes[key].setdefault(role, witness)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')

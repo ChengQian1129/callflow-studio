@@ -4622,6 +4622,7 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                 <LazyPreviewMode
                   steps={sequence}
                   useInstanceLanes={useInstanceLanes}
+                  showObservedAddresses={Boolean(token) && currentCaseVisibility === 'private'}
                   compactRecordedDetails={observationMode || Boolean(draftGuidePage)}
                   startWithDetailsCollapsed
                   draftPreview={!draftGuidePage}
@@ -4646,6 +4647,7 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                 key={`reading:${conversationId}:${currentCaseId ?? 'draft'}`}
                 steps={sequence}
                 useInstanceLanes={useInstanceLanes}
+                showObservedAddresses={Boolean(token) && currentCaseVisibility === 'private'}
                 compactRecordedDetails={observationMode}
                 notesOpen={previewNotesOpen}
                 onNotesOpenChange={setPreviewNotesOpen}
