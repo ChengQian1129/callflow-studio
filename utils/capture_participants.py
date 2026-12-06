@@ -985,11 +985,14 @@ def _selectors(message, direction, carrier):
     if ((address, local_port) == (remote, peer_port)
             and point_codes.get('source') == point_codes.get('target')):
         return None
+    protocol = 'NGAP' if carrier is not None else message['protocol']
     return {'address': address, 'peerAddress': remote, 'port': local_port,
             'peerPort': peer_port, 'transport': transport,
-            'protocol': 'NGAP' if carrier is not None else message['protocol'],
+            'protocol': protocol,
             'sectionNumber': location.get('sectionNumber') or '0',
             'interfaceId': location.get('interfaceId') or '0', 'connection': connection,
+            **({'accessVlans': message['_sctpPathVlans']}
+               if protocol in ('NGAP', 'S1AP') and message.get('_sctpPathVlans') else {}),
             **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
                 'networkAppearance': point_codes.get('networkAppearance', ''),
                 'pointCodeVlans': message.get('_ss7Vlans', ())}
@@ -1180,7 +1183,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             message['direction'] = rls['direction']
             radio_witness = {'basis': 'UERANSIM RLS ' + rls['direction'] + ' channel and UDP endpoints',
                              'messageId': radio_carrier['id'], 'frame': radio_carrier['packetLocations'][0]['frame']}
-        endpoint_message = radio_carrier if rls else s1_carrier or message
+        endpoint_message = radio_carrier if rls or carrier is not None else s1_carrier or message
         for side in ('source', 'target'):
             if rls and 'unresolved' in rls:
                 key = ('rls-observation', message['id'], side)
