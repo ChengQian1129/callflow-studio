@@ -61,7 +61,8 @@ from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
     bundled_ss7_carriers,
-    ethernet_participants, f1u_observation, gtpv2_control_role, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
+    ethernet_participants, f1u_observation, gtpv2_control_header, gtpv2_control_role,
+    icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
     ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
@@ -797,13 +798,18 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 scope = (section or '', locators['interfaceId'], meta.get('_udpTcpPathVlans', ()))
                 collect_pfcp(proto, meta, pfcp_exchanges, scope,
                              pfcp_associations, physical_transport)
-            if (name == 'gtpv2' and parents.get(proto) is packet and meta['transport'] == 'UDP'
-                    and [layer.get('name') for layer in protos[:index]
-                         if layer.get('name') in ('ip', 'ipv6', 'udp', 'tcp', 'sctp')]
-                    in (['ip', 'udp'], ['ipv6', 'udp'])
-                    and (evidence := gtpv2_control_role(proto, meta['src']))):
-                role, witness, sequence, kind = evidence
-                meta['_gtpv2ControlRole'] = (role, node_ids[witness], sequence, kind)
+            if name == 'gtpv2':
+                transports = [layer.get('name') for layer in protos[:index]
+                              if layer.get('name') in ('ip', 'ipv6', 'udp', 'tcp', 'sctp')]
+                if (parents.get(proto) is packet and meta['transport'] == 'UDP'
+                        and transports in (['ip', 'udp'], ['ipv6', 'udp'])
+                        and (header := gtpv2_control_header(proto))):
+                    meta['_gtpv2ControlHeader'] = header
+                    if evidence := gtpv2_control_role(proto, meta['src'], header):
+                        role, witness, sequence, kind, teid = evidence
+                        meta['_gtpv2ControlRole'] = (role, node_ids[witness], sequence, kind, teid)
+                elif field(proto, 'gtpv2.message_type') in ('34', '35'):
+                    meta['_gtpv2UnboundSides'] = ('source', 'target')
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
                 scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])
