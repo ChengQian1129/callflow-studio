@@ -218,6 +218,7 @@ def summarize(root, group, attempts, by_transaction, cancellations, origins_by_f
     # The result at the beginning of the observed transaction chain is the
     # caller-facing result. Results on fork legs remain independently readable.
     finals = [item for invite in attempts for item in final_responses(by_transaction[invite['id']])]
+    group_finals = final_responses(group)
     answers = [item for item in finals if item['sip']['status'].startswith('2') and dialog(item)]
     answer_dialogs = {dialog(item) for item in answers}
     releases = defaultdict(list)
@@ -237,7 +238,11 @@ def summarize(root, group, attempts, by_transaction, cancellations, origins_by_f
         # Link the first subsequent ACK observed on the response's reverse hop.
         # The same ACK may follow retransmissions of a single INVITE response.
         ack = next((item for item in acknowledgements.get(hop, ()) if item['order'] > answers[0]['order']), None)
-        if ack:
+        # A final failure on this hop can also produce an ACK with these identifiers.
+        if ack and not any(
+                response['sip']['method'] == 'INVITE' and response['order'] < ack['order']
+                and not response['sip']['status'].startswith('2')
+                and invite_answer_hop(response, response=True) == hop for response in group_finals):
             ack_evidence = witness(ack)
             results['connected']['acknowledgement'] = {key: ack_evidence[key] for key in ('messageId', 'frame', 'sender', 'recipient')}
         if all(key in releases for key in answer_dialogs):
@@ -261,7 +266,7 @@ def summarize(root, group, attempts, by_transaction, cancellations, origins_by_f
 
     branches = {}
     group_by_id = {item['id']: item for item in group}
-    for item in final_responses(group):
+    for item in group_finals:
         sip = item['sip']
         if sip['method'] != 'INVITE' or not sip.get('transactionId'):
             continue

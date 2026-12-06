@@ -27,6 +27,7 @@ def message(frame, method, *, status=None, scope=('1', '0'), cseq='1', call='tes
             'from': (from_tag, 'sip:caller@example.test'), 'to': (to_tag, 'sip:callee@example.test'),
             'uri': 'sip:callee@example.test', 'vias': ((branch, 'example.test', '5060'),),
             'credentials': False,
+            'statusFieldId': f'frame-{frame}.sip.status' if status else None,
         },
     }
 
@@ -65,3 +66,17 @@ class SipAcknowledgementEvidenceTest(unittest.TestCase):
         result = connected_result(message(2, 'INVITE', status='200'), message(3, 'INVITE', status='200'), message(4, 'ACK'))
         self.assertEqual(result['frame'], 2)
         self.assertEqual(result['acknowledgement']['frame'], 4)
+
+    def test_ack_after_conflicting_final_response_is_ambiguous(self):
+        result = connected_result(message(2, 'INVITE', status='200'), message(3, 'INVITE', status='486'), message(4, 'ACK'))
+        self.assertEqual(result['frame'], 2)
+        self.assertNotIn('acknowledgement', result)
+
+    def test_different_fork_does_not_hide_ack_evidence(self):
+        result = connected_result(message(2, 'INVITE', status='200'),
+                                  message(3, 'INVITE', status='486', to_tag='rejected-fork'), message(4, 'ACK'))
+        self.assertEqual(result['acknowledgement']['frame'], 4)
+
+    def test_ack_before_conflicting_response_remains_observed(self):
+        result = connected_result(message(2, 'INVITE', status='200'), message(3, 'ACK'), message(4, 'INVITE', status='486'))
+        self.assertEqual(result['acknowledgement']['frame'], 3)
