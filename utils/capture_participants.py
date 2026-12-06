@@ -969,8 +969,12 @@ def ss7_point_codes(carrier, node_ids):
     return codes
 
 
+GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '177': '176'}
+GTPV2_SCOPED_MESSAGES = (set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())) - {'32', '33'}
+
+
 def _gtpv2_control_digest(proto, udp, kind, seq, teid):
-    if kind not in ('32', '33', '34', '35', '36', '37'):
+    if kind not in GTPV2_SCOPED_MESSAGES and kind not in ('32', '33'):
         return None
     payloads = fields(udp, 'udp.payload')
     if len(payloads) != 1:
@@ -1095,15 +1099,14 @@ def _endpoint_key(message, side, selectors):
     return (*key, 'unbound GTPv2-C') if side in message.get('_gtpv2UnboundSides', ()) else key
 
 
-def _scope_gtpv2_sessions(messages, advertised, allocations):
+def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses):
     """Track bearer and session deletion against observed control tunnels."""
-    # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1 and 7.2.10.1.
-    response_to_request = {'33': '32', '35': '34', '37': '36'}
+    # TS 29.274 V17.9.0 §§7.2.1–2, 7.2.7–8, 7.2.9.1, 7.2.10.1 and 7.2.11.1–2.
     exchanges = defaultdict(lambda: ([], []))
     events = []
     for message in messages:
         header = message.pop('_gtpv2ControlHeader', None)
-        if not header or header[0] not in ('32', '33', '34', '35', '36', '37'):
+        if not header or (header[0] not in GTPV2_SCOPED_MESSAGES and header[0] not in ('32', '33')):
             continue
         kind, seq, teid, accepted, digest = header
         source = _selectors(message, 'source', None)
@@ -1111,13 +1114,13 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
         if source and target:
             sender = _endpoint_key(message, 'source', source)
             recipient = _endpoint_key(message, 'target', target)
-            request = kind not in response_to_request
+            request = kind not in GTPV2_CONTROL_RESPONSES
             peers = (sender, recipient) if request else (recipient, sender)
-            transaction = (peers, response_to_request.get(kind, kind), seq)
+            transaction = (peers, GTPV2_CONTROL_RESPONSES.get(kind, kind), seq)
             event = (message, kind, (recipient, teid), accepted, digest)
             exchanges[transaction][0 if request else 1].append(event)
             events.append(event)
-        if kind in ('34', '35', '36', '37'):
+        if kind in GTPV2_SCOPED_MESSAGES:
             message['_gtpv2UnboundSides'] = {'source', 'target'}
 
     partners, repeated_responses = {}, {}
@@ -1142,7 +1145,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
                 repeated_responses[repeated['id']] = primary
                 if allocation := allocations.get(repeated['id']):
                     advertised[allocation].remove(repeated['order'])
-    established, retired = {}, {}
+    established, retired, notification_targets = {}, {}, {}
     for message, kind, tunnel, accepted, _ in events:
         order = message['order']
         prior, reused = partners.get(message['id'], ((), False))
@@ -1150,12 +1153,20 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
             request = prior[0][0]
             if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
                 established[frozenset((local, tunnel))] = order
-        if kind not in ('34', '35', '36', '37'):
+                if witnesses[request['id']][0][0] == 'MME':
+                    notification_targets[tunnel] = ('176', order)
+                    notification_targets[local] = ('177', order)
+        if kind not in GTPV2_SCOPED_MESSAGES:
             continue
         if primary := repeated_responses.get(message['id']):
             message['_gtpv2UnboundSides'] = primary['_gtpv2UnboundSides'].copy()
             continue
-        if any(retired.get(tunnel, [0]) < start < order for start in advertised.get(tunnel, ())):
+        last_retired = retired.get(tunnel, [0])
+        known_target = any(last_retired < start < order for start in advertised.get(tunnel, ()))
+        if kind in ('176', '177'):
+            expected_kind, opened = notification_targets.get(tunnel, (None, order))
+            known_target = kind == expected_kind and last_retired < opened < order
+        if known_target:
             message['_gtpv2UnboundSides'].discard('target')
         if not prior:
             continue
@@ -1164,7 +1175,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
                 or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior)):
             continue
         pair = frozenset((request_tunnel, tunnel))
-        if (kind == '37' or reused) and not (established.get(pair, order) < request['order']):
+        if (kind in ('37', '177') or reused) and established.get(pair, order) >= request['order']:
             continue
         for repeated_request, *_ in prior:
             repeated_request['_gtpv2UnboundSides'].discard('source')
@@ -1274,7 +1285,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         gtp_advertised[tunnel].append(message['order'])
         gtp_allocations[message['id']] = tunnel
         gtp_witnesses[message['id']] = roles, field_id
-    _scope_gtpv2_sessions(messages, gtp_advertised, gtp_allocations)
+    _scope_gtpv2_sessions(messages, gtp_advertised, gtp_allocations, gtp_witnesses)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
