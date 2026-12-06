@@ -1183,13 +1183,14 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         carrier_id = message['decoderOccurrence'].get('carrierId')
         if logical := message.pop('_logicalRoles', None):
             roles, field_id, *role_scope = logical
+            reason = message.pop('_logicalRoleReason', 'Transport endpoints unavailable')
             keys = {}
             for side, role in zip(('source', 'target'), roles[:2]):
                 key = ('split-ran-logical-observation', message['id'], side)
                 lane = (*role_scope[0], role) if role_scope else key
                 keys[side] = key
                 cache[key] = (lane, role, {'status': 'observed', 'role': role,
-                    'reason': 'Transport endpoints unavailable', 'evidence': {
+                    'reason': reason, 'evidence': {
                         'basis': roles[2], 'messageId': message['id'], 'fieldId': field_id,
                         'frame': message['packetLocations'][0]['frame'],
                     }})
