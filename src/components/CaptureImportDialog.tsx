@@ -12,7 +12,7 @@ import {
 import { loadPreviewMode } from '../utils/workspaceModules';
 import IERenderer from './ie-renderer/IERenderer';
 
-type Capabilities = { available: boolean; reason?: string; maxBytes: number; maxParts?: number; profiles?: string[]; descriptionScopeLimit?: number;
+type Capabilities = { available: boolean; reason?: string; maxBytes: number; maxParts?: number; descriptionScopeLimit?: number;
   analysisProfiles?: Array<{ id: string; label: string }> };
 type CaptureReview = { steps: CaptureImportDraft['steps']; focusId: string; exchangeIds: string[]; transactionSize?: number; fieldId?: string };
 type ListResult = { url: string; page: CaptureImportPage; error?: never } | { url: string; error: string; page?: never };
@@ -29,21 +29,6 @@ const FXT_OUTCOMES: Record<FxtSessionOutcome, string> = {
   success: 'Success', failure: 'Failure', late: 'Late', timeout: 'Timeout', incomplete: 'Incomplete',
 };
 const SESSION_OUTCOMES = { ...IMS_OUTCOMES, ...FXT_OUTCOMES };
-const DECODER_OPTIONS = [
-  { id: 'ueransim-rls', label: 'UERANSIM radio (RLS)' },
-  { id: 'ngap-dlt152', label: 'Bare NGAP (DLT 152)' },
-  { id: 'nr-radio-dlt149', label: 'NR radio (DLT 149)' },
-  { id: 'nas-eps-dlt148', label: 'Bare NAS-EPS (DLT 148)' },
-  { id: 'lte-radio-dlt149', label: 'LTE radio (DLT 149)' },
-  { id: 's1ap-dlt150', label: 'Bare S1AP (DLT 150)' },
-  { id: 'e1ap-dlt153', label: 'Bare E1AP (DLT 153)' },
-  { id: 'f1ap-dlt154', label: 'Bare F1AP (DLT 154)' },
-  { id: 'f1u-dlt156', label: 'Bare F1-U (DLT 156)' },
-  { id: 'x2ap-sctp-ppi0', label: 'X2AP over SCTP (PPID 0)' },
-  { id: 'm3ua-sctp-ppi0', label: 'M3UA over SCTP (PPID 0)' },
-  { id: 'mtp3-japan', label: 'SS7 MTP3 (Japan)' },
-];
-
 function requireReady(job: CaptureImportJob) {
   if (job.state !== 'ready') throw new Error(job.error || 'This capture is unavailable for review.');
 }
@@ -107,7 +92,6 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
   const [analysisProfile, setAnalysisProfile] = useState('');
   const [ftpControlPort, setFtpControlPort] = useState('');
   const fxtInput = useRef<HTMLInputElement | null>(null);
-  const [decoderProfile, setDecoderProfile] = useState('default');
   const [job, setJob] = useState<CaptureImportJob | null>(null);
   const [mcpAccess, setMcpAccess] = useState<'idle' | 'working' | 'copied'>('idle');
   const [listed, setListed] = useState<ListResult | null>(null);
@@ -193,7 +177,6 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
   const visible = listResult?.page?.messages ?? [];
   const total = listResult?.page?.matchedCount ?? 0;
   const pageCount = listResult?.page ? Math.ceil(total / listResult.page.pageSize) : 0;
-  const decoderOptions = DECODER_OPTIONS.filter(option => capabilities?.profiles?.includes(option.id));
   const retryDecode = job?.state === 'failed' && Boolean(job.sha256);
   const needsFile = !ready && !statusUnknown && !isDecoding(job) && !retryDecode;
 
@@ -234,7 +217,6 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
     while (!signal.aborted) {
       setJob(next);
       if (!isDecoding(next)) {
-        setDecoderProfile(next.decoderProfile ?? 'default');
         if (next.state === 'failed') setError(next.error || 'Decoding failed.');
         if (next.state === 'awaiting_upload' && next.error) setError(next.error);
         if (next.state === 'cancelled') completeTask(next.id);
@@ -369,8 +351,7 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
     if (retryDecode && job) {
       void runTask(async signal => {
         const next = await captureImportJson<CaptureImportJob>(`/api/capture-imports/${job.id}/retry`, token, {
-          method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ decoderProfile }),
+          method: 'POST', signal,
         });
         await followTask(next, signal);
       });
@@ -396,7 +377,7 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
       const fxt = fxtFile && !job?.fxt ? await readCaptureConfig(fxtFile, 'FXT template') : undefined;
       const reserved = await captureImportJson<CaptureImportJob>('/api/capture-imports/intent', token, {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, filename: isRotation ? 'Capture rotation.pcapng' : file.name, size, decoderProfile, nodeConfig, fxt,
+        body: JSON.stringify({ id, filename: isRotation ? 'Capture rotation.pcapng' : file.name, size, nodeConfig, fxt,
           parts: isRotation ? files.map(item => ({ filename: item.name, size: item.size })) : undefined,
           analysisProfile: !job && analysisProfile ? analysisProfile : undefined, ftpControlPort: ftpPort }),
       });
@@ -409,7 +390,6 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
       const body = new FormData();
       for (const item of files) body.append('file', item);
       body.append('importId', id);
-      if (decoderProfile !== 'default') body.append('decoderProfile', decoderProfile);
       // The server may have retained the capture before the reply was lost.
       const next = await captureImportJson<CaptureImportJob>('/api/capture-imports', token, { method: 'POST', body, signal })
         .catch(cause => {
@@ -630,54 +610,49 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
                 }}>{offset < 0 ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</button>)}
             </li>)}
           </ol>}
-          {job?.analysisProfile ? <p>Analysis profile · {job.analysisProfile.label}</p>
-            : !job && !!capabilities?.analysisProfiles?.length &&
-            <label className="flex w-fit max-w-full flex-wrap items-center gap-2 text-gray-700">
-              <span className="font-medium">Analysis profile</span>
-              <select value={analysisProfile} disabled={busy} onChange={event => setAnalysisProfile(event.target.value)}
-                className="max-w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-blue-500">
-                <option value="">None</option>
-                {capabilities.analysisProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
-              </select>
+          {job?.analysisProfile && <p>Analysis profile · {job.analysisProfile.label}</p>}
+          {job?.nodeConfig && <p className="break-words">Node mapping · {job.nodeConfig.filename}</p>}
+          {job?.fxt && <p className="break-words">FXT fields · {job.fxt.filename}</p>}
+          {needsFile && file && !job && <details className="space-y-2 text-gray-700">
+            <summary className="cursor-pointer">Optional analysis settings</summary>
+            {!!capabilities?.analysisProfiles?.length &&
+              <label className="flex w-fit max-w-full flex-wrap items-center gap-2 text-gray-700">
+                <span className="font-medium">Analysis profile</span>
+                <select value={analysisProfile} disabled={busy} onChange={event => setAnalysisProfile(event.target.value)}
+                  className="max-w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-blue-500">
+                  <option value="">None</option>
+                  {capabilities.analysisProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
+                </select>
+              </label>}
+            {analysisProfile === 'ftp-control' && <label className="flex w-fit flex-wrap items-center gap-2 text-gray-700">
+              <span className="font-medium">FTP control port</span>
+              <input type="text" inputMode="numeric" value={ftpControlPort} placeholder="21" disabled={busy}
+                onChange={event => { setFtpControlPort(event.target.value); setError(''); }}
+                className="w-20 rounded-md border border-gray-300 bg-white px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-blue-500" />
             </label>}
-          {!job && analysisProfile === 'ftp-control' && <label className="flex w-fit flex-wrap items-center gap-2 text-gray-700">
-            <span className="font-medium">FTP control port</span>
-            <input type="text" inputMode="numeric" value={ftpControlPort} placeholder="21" disabled={busy}
-              onChange={event => { setFtpControlPort(event.target.value); setError(''); }}
-              className="w-20 rounded-md border border-gray-300 bg-white px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-blue-500" />
-          </label>}
-          {job?.nodeConfig ? <p className="break-words">Node mapping · {job.nodeConfig.filename}</p>
-            : needsFile && file && !job && <div className="flex items-end gap-2">
-              <label className="block min-w-0 flex-1 font-medium text-gray-700">
-                Node mapping (optional)
-                <input type="file" ref={mappingInput} disabled={busy}
-                  onChange={event => { setMappingFile(event.target.files?.[0] || null); setError(''); }}
-                  className="mt-2 block w-full rounded-md border border-gray-300 p-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-gray-700" />
-              </label>
-              {mappingFile && <button type="button" className={BUTTON} disabled={busy}
-                onClick={() => { setMappingFile(null); if (mappingInput.current) mappingInput.current.value = ''; }}>
-                Clear
-              </button>}
-            </div>}
-          {job?.fxt ? <p className="break-words">FXT fields · {job.fxt.filename}</p>
-            : needsFile && file && !job && <div className="flex items-end gap-2">
-              <label className="block min-w-0 flex-1 font-medium text-gray-700">
-                FXT field selection (optional)
-                <input type="file" ref={fxtInput} disabled={busy} onChange={event => {
-                  setFxtFile(event.target.files?.[0] || null); setError('');
-                }} className="mt-2 block w-full rounded-md border border-gray-300 p-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-gray-700" />
-              </label>
-              {fxtFile && <button type="button" className={BUTTON} disabled={busy} aria-label="Clear FXT selection"
-                onClick={() => { setFxtFile(null); if (fxtInput.current) fxtInput.current.value = ''; }}>Clear</button>}
-            </div>}
-          {!!decoderOptions.length && <label className="flex w-fit max-w-full flex-wrap items-center gap-2 text-gray-700">
-            <span className="font-medium">Decoder profile</span>
-            <select value={decoderProfile} disabled={busy || job?.state === 'awaiting_upload'} onChange={event => setDecoderProfile(event.target.value)}
-              className="max-w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-blue-500">
-              <option value="default">Standard capture</option>
-              {decoderOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-            </select>
-          </label>}
+            <div className="flex items-end gap-2">
+                <label className="block min-w-0 flex-1 font-medium text-gray-700">
+                  Node mapping (optional)
+                  <input type="file" ref={mappingInput} disabled={busy}
+                    onChange={event => { setMappingFile(event.target.files?.[0] || null); setError(''); }}
+                    className="mt-2 block w-full rounded-md border border-gray-300 p-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-gray-700" />
+                </label>
+                {mappingFile && <button type="button" className={BUTTON} disabled={busy}
+                  onClick={() => { setMappingFile(null); if (mappingInput.current) mappingInput.current.value = ''; }}>
+                  Clear
+                </button>}
+            </div>
+            <div className="flex items-end gap-2">
+                <label className="block min-w-0 flex-1 font-medium text-gray-700">
+                  FXT field selection (optional)
+                  <input type="file" ref={fxtInput} disabled={busy} onChange={event => {
+                    setFxtFile(event.target.files?.[0] || null); setError('');
+                  }} className="mt-2 block w-full rounded-md border border-gray-300 p-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-gray-700" />
+                </label>
+                {fxtFile && <button type="button" className={BUTTON} disabled={busy} aria-label="Clear FXT selection"
+                  onClick={() => { setFxtFile(null); if (fxtInput.current) fxtInput.current.value = ''; }}>Clear</button>}
+            </div>
+          </details>}
           {capabilities && <p>{capabilities.available ? `Upload limit: ${Math.floor(capabilities.maxBytes / 1024 / 1024)} MB.` : capabilities.reason}</p>}
           {job?.state === 'awaiting_upload' && !job.error && !busy && <p role="status">Upload incomplete: {job.filename}.</p>}
           {!capabilities && !error && <p role="status">Checking decoder availability…</p>}
@@ -709,7 +684,6 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
           {job.analysisProfile && <p className="break-words">{job.analysisProfile.label} · {job.summary?.templateMatchCount ?? 0} rule matches</p>}
           {job.analysisProfile?.ftpControlPort !== undefined && <p>FTP control port · {job.analysisProfile.ftpControlPort}</p>}
           {!!job.rotationParts?.length && <p>{job.rotationParts.length} original capture parts</p>}
-          {job.decoderProfile === 'ueransim-rls' && !job.summary?.protocols?.includes('RRC') && <p>No radio messages were decoded.</p>}
           {!!job.summary?.undecodedDlt152Packets && <p>{job.summary.undecodedDlt152Packets} undecoded DLT 152 packets.</p>}
           {!!job.summary?.undecodedDlt149Packets && <p>{job.summary.undecodedDlt149Packets} undecoded DLT 149 packets.</p>}
           {!!job?.summary?.unrepresentedPacketCount && <p>{job.summary.unrepresentedPacketCount} packets outside the decoded messages remain in the original capture.</p>}
