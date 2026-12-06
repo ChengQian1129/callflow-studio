@@ -94,6 +94,7 @@ RAW_NGAP_PREFERENCE = 'uat:user_dlts:"User 5 (DLT=152)","ngap","0","","0",""'
 # Wireshark reports WTAP_ENCAP_USER5 as 50 in the decoded frame metadata.
 USER5_ENCAPSULATION = '50'
 USER6_ENCAPSULATION = '51'
+USER7_ENCAPSULATION = '52'
 DECODER_PROFILES = {
     RLS_PROFILE: ('ueransim_rls', ['-X', f'lua_script:{RLS_DISSECTOR}']),
     RAW_NGAP_PROFILE: ('ngap', ['-o', RAW_NGAP_PREFERENCE]),
@@ -105,7 +106,9 @@ DECODER_PROFILES = {
         '--enable-heuristic', 'pdcp_lte_udp')),
     's1ap-dlt150': ('s1ap', ('-o', 'uat:user_dlts:"User 3 (DLT=150)","s1ap","0","","0",""')),
     'e1ap-dlt153': ('e1ap', ('-o', 'uat:user_dlts:"User 6 (DLT=153)","e1ap","0","","0",""')),
+    'f1ap-dlt154': ('f1ap', ('-o', 'uat:user_dlts:"User 7 (DLT=154)","f1ap","0","","0",""')),
 }
+BARE_SPLIT_RAN_ENCAPSULATIONS = {'e1ap': USER6_ENCAPSULATION, 'f1ap': USER7_ENCAPSULATION}
 BASE_PREFERENCES = ('tcp.desegment_tcp_streams:TRUE', 'sctp.reassembly:TRUE')
 SCTP_ASSOCIATION_PREFERENCE = 'sctp.association_index:TRUE'
 
@@ -668,8 +671,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
                         access_witnesses[identity] = roles
                     elif physical_transport is None and not (meta['src'] or meta['dst']):
                         exported = fields(packet, 'exported_pdu.prot_name')
-                        bare_e1 = name == 'e1ap' and locators['encapsulationType'] == USER6_ENCAPSULATION
-                        if bare_e1 or [node.get('show') for node in exported] == [name]:
+                        bare = locators['encapsulationType'] == BARE_SPLIT_RAN_ENCAPSULATIONS[name]
+                        if bare or [node.get('show') for node in exported] == [name]:
                             meta['_splitRanLogicalRoles'] = (roles, node_ids[witness])
             if recorded_radio and name == 'nr-rrc':
                 radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
