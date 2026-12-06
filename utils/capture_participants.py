@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 import hashlib
 from ipaddress import ip_address
+from itertools import groupby
 import json
 import re
 
@@ -1152,20 +1153,30 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
 
     partners, repeated_responses = {}, {}
     for requests, responses in exchanges.values():
-        if not (_same_gtpv2_pdu([item[4] for item in requests])
-                and _same_gtpv2_pdu([item[4] for item in responses])):
+        if not requests or not responses:
             continue
-        primary = responses[0][0]
-        if requests[-1][0]['order'] < primary['order']:
-            partners[primary['id']] = requests
-            for repeated, *_ in responses[1:]:
+        ordered = sorted(requests + responses, key=lambda item: item[0]['order'])
+        request_kind = requests[0][1]
+        runs = [list(run) for _, run in groupby(ordered, key=lambda item: item[1] == request_kind)]
+        if (len(runs) % 2 or runs[0][0][1] != request_kind
+                or not all(_same_gtpv2_pdu([item[4] for item in run]) for run in runs)):
+            continue
+        reused = len(runs) > 2
+        # A PDU appearing in two runs could be a delayed retransmission.
+        digests = {run[0][4] for run in runs}
+        if reused and (None in digests or len(digests) != len(runs)):
+            continue
+        for request_run, response_run in zip(runs[::2], runs[1::2]):
+            primary = response_run[0][0]
+            partners[primary['id']] = request_run, reused
+            for repeated, *_ in response_run[1:]:
                 repeated_responses[repeated['id']] = primary
                 if allocation := allocations.get(repeated['id']):
                     advertised[allocation].remove(repeated['order'])
     established, retired = {}, {}
     for message, kind, tunnel, accepted, _ in events:
         order = message['order']
-        prior = partners.get(message['id'], ())
+        prior, reused = partners.get(message['id'], ((), False))
         if kind == '33' and accepted and prior:
             request = prior[0][0]
             if allocations.get(request['id']) == tunnel and (local := allocations.get(message['id'])):
@@ -1184,7 +1195,7 @@ def _scope_gtpv2_sessions(messages, advertised, allocations):
                 or any('target' in seen[0]['_gtpv2UnboundSides'] for seen in prior)):
             continue
         pair = frozenset((request_tunnel, tunnel))
-        if kind == '37' and not (established.get(pair, order) < request['order']):
+        if (kind == '37' or reused) and not (established.get(pair, order) < request['order']):
             continue
         for repeated_request, *_ in prior:
             repeated_request['_gtpv2UnboundSides'].discard('source')
@@ -1403,7 +1414,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             selectors = _selectors(message, 'source', None)
             if selectors:
                 digest = message['_gtpv2ControlHeader'][4]
-                s5_requests[(_endpoint_key(message, 'source', selectors), evidence[2])].append((message['order'], digest))
+                s5_requests[(_endpoint_key(message, 'source', selectors), evidence[2], evidence[4])].append(
+                    (message['order'], digest))
     for message in messages:
         if not (gtp := message.pop('_gtpv2ControlRole', None)):
             continue
@@ -1414,7 +1426,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         roles = (role, None, 'GTPv2-C control F-TEID')
         if role == 'PGW':
             target = _selectors(message, 'target', None)
-            requests = s5_requests.get((_endpoint_key(message, 'target', target), seq), ())
+            remote_teid = message['_gtpv2ControlHeader'][2]
+            requests = s5_requests.get((_endpoint_key(message, 'target', target), seq, remote_teid), ())
             if not (_same_gtpv2_pdu([digest for _, digest in requests]) and requests[-1][0] < message['order']):
                 continue
             roles = (role, None, 'GTPv2-C control F-TEID and S5/S8 request', requests[0][0][0])
