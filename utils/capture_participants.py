@@ -1028,7 +1028,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     for message in messages:
         carrier = message.get('ngap') if message['protocol'] == 'NGAP' else None
         carrier_id = message['decoderOccurrence'].get('carrierId')
-        if logical := message.pop('_splitRanLogicalRoles', None):
+        if logical := message.pop('_logicalRoles', None):
             roles, field_id, *role_scope = logical
             keys = {}
             for side, role in zip(('source', 'target'), roles[:2]):

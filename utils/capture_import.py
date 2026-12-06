@@ -768,7 +768,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
                 scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])
-                meta['_splitRanLogicalRoles'] = (roles, node_ids[witness], scope)
+                meta['_logicalRoles'] = (roles, node_ids[witness], scope)
                 meta['messageName'] = label
             if overlay and name in ('vxlan', 'icmp', 'icmpv6', 'arp', 'http'):
                 if endpoints := vxlan_participants(proto, protos, overlay, node_ids):
@@ -800,10 +800,15 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             meta['_ss7Vlans'] = ss7_vlans
             if name == 'ngap':
                 meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
-                if physical_transport is not None and physical_transport.get('name') == 'sctp':
-                    roles = ngap_roles(proto)
-                    if roles:
+                if roles := ngap_roles(proto):
+                    if physical_transport is not None and physical_transport.get('name') == 'sctp':
                         access_witnesses[identity] = roles
+                    elif (RAW_NGAP_PROFILE in decoder_profiles and locators['encapsulationType'] == USER5_ENCAPSULATION
+                          and physical_transport is None and not (meta['src'] or meta['dst'])
+                          and parents.get(proto) is packet and proto.get('pos') == '0'
+                          and proto.get('size') == field(packet, 'frame.cap_len')
+                          and proto.find('.//proto[@name="_ws.malformed"]') is None):
+                        meta['_logicalRoles'] = (roles, node_ids[proto])
             if name == 's1ap' and (association := _sctp_association(physical_transport, locators)):
                 meta['_s1Association'] = association
                 if roles := s1ap_roles(proto):
@@ -868,7 +873,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         exported = fields(packet, 'exported_pdu.prot_name')
                         bare = locators['encapsulationType'] == BARE_SPLIT_RAN_ENCAPSULATIONS[name]
                         if bare or [node.get('show') for node in exported] == [name]:
-                            meta['_splitRanLogicalRoles'] = (roles, node_ids[witness])
+                            meta['_logicalRoles'] = (roles, node_ids[witness])
             if recorded_radio and name == 'nr-rrc':
                 radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
                 if radio:
