@@ -25,7 +25,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 from lab_capture import field, fields, message_label, RRC_MESSAGE_NAMES, LTE_RRC_MESSAGE_NAMES
-from scripts.pdml_carrier import carrier_metadata, physical_carrier, gtpu_payload_layers
+from scripts.pdml_carrier import carrier_metadata, physical_carrier, gtpu_payload_layers, without_ipv4_decode_stub
 from utils.capture_analysis_profiles import (
     analysis_decoder_arguments, bluetooth_participants, observed_participants, profile_program, snapshot_analysis_profile,
 )
@@ -800,7 +800,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 collect_pfcp(proto, meta, pfcp_exchanges, scope,
                              pfcp_associations, physical_transport)
             if name == 'gtpv2':
-                transports = [layer.get('name') for layer in protos[:index]
+                transports = [layer.get('name') for layer in without_ipv4_decode_stub(protos[:index])
                               if layer.get('name') in ('ip', 'ipv6', 'udp', 'tcp', 'sctp')]
                 if (parents.get(proto) is packet and meta['transport'] == 'UDP'
                         and transports in (['ip', 'udp'], ['ipv6', 'udp'])

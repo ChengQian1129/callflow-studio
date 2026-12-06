@@ -96,8 +96,25 @@ def gtpu_payload_node(packet, carrier, prefix, build_node):
         'children': [build_node(element, prefix + '.payload.' + str(index)) for index, element in layers]}
 
 
+def without_ipv4_decode_stub(protos):
+    """Skip TShark's failed IPv4 wrapper when it decodes IPv6 at the same offset."""
+    for index, proto in enumerate(protos[:-1]):
+        if proto.get('name') not in ('ip', 'ipv6'):
+            continue
+        following = protos[index + 1]
+        version = proto.find('./field[@name="ip.version"][@show="6"]')
+        if (proto.get('name') == 'ip' and following.get('name') == 'ipv6'
+                and (position := proto.get('pos')) and position == following.get('pos')
+                and version is not None and version.find('.//field[@name="ip.bogus_ip_version"]') is not None
+                and not any(node.get('name') in ('ip.src', 'ip.dst') for node in proto.iter('field'))
+                and following.find('./field[@name="ipv6.version"][@show="6"]') is not None):
+            return protos[:index] + protos[index + 1:]
+        break
+    return protos
+
+
 def _physical_layers(packet):
-    protos = list(packet.iter('proto'))
+    protos = without_ipv4_decode_stub(list(packet.iter('proto')))
     network = next((p for p in protos if p.get('name') in ('ip', 'ipv6')), None)
     start = protos.index(network) + 1 if network is not None else 0
     envelope = protos[start:]
