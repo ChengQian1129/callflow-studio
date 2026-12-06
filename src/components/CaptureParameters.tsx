@@ -616,6 +616,7 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
           {Object.values(capture.nodeParticipants).map((node, index) =>
             (node.evidence || node.declaration || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
               {node.label}{node.evidence ? ' · ' + node.evidence.basis + ' · frame ' + node.evidence.frame : ''}
+              {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
               {node.evidence?.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}
               {node.declaration ? ' · ' + node.declaration.filename : ''}{node.reason ? ' · ' + node.reason : ''}
             </div>)}

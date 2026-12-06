@@ -290,6 +290,7 @@ export interface MessageStep extends StepBase {
             id: string; label: string; role?: string | null; status: 'observed' | 'declared' | 'unresolved';
             reason?: string;
             evidence?: { basis: string; messageId: string; frame: number; peerFrame?: number } | null;
+            procedureRole?: { name: string; fieldId: string };
             declaration?: { filename: string; sha256: string; id: string };
         }>;
         sipParticipants?: {

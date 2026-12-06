@@ -59,7 +59,7 @@ from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
     ethernet_participants, f1u_observation, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
-    split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
+    split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants, x2ap_procedure_roles, zigbee_participants,
 )
 from utils.capture_rotation import (
     MAX_CAPTURE_PACKETS, MAX_ROTATION_PARTS, capture_name, mergecap_path,
@@ -722,6 +722,12 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
                         meta['_splitRanAssociation'] = association
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'), (node_ids[items[0]] for items in port_fields)))
+                        if name == 'x2ap' and (observed := x2ap_procedure_roles(proto)):
+                            roles, witness = observed
+                            meta['_x2apProcedureRoles'] = {
+                                side: {'name': role, 'fieldId': node_ids[witness]}
+                                for side, role in zip(('source', 'target'), roles)
+                            }
             if name in ('f1ap', 'e1ap'):
                 association = _sctp_association(physical_transport, locators)
                 if association:

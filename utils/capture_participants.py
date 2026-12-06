@@ -306,9 +306,8 @@ SPLIT_RAN_DIRECTIONS = {
 }
 
 
-def split_ran_roles(proto):
+def _ran_pdu_message(proto):
     protocol = proto.get('name')
-    direction, upstream, downstream = SPLIT_RAN_DIRECTIONS[protocol]
     pdus = fields(proto, f'{protocol}.{protocol.upper()}_PDU')
     if len(pdus) != 1 or len(pdus[0]) != 1:
         return None
@@ -316,15 +315,39 @@ def split_ran_roles(proto):
     kind = wrapper.get('name', '').removeprefix(protocol + '.').removesuffix('_element')
     if kind not in ('initiatingMessage', 'successfulOutcome', 'unsuccessfulOutcome'):
         return None
-    value_name = 'initiatingMessagevalue' if kind == 'initiatingMessage' else kind + '_value'
+    value_name = 'initiatingMessagevalue' if kind == 'initiatingMessage' and protocol in ('f1ap', 'e1ap') else kind + '_value'
     values = [node for node in wrapper if node.get('name') == f'{protocol}.{value_name}_element']
     if len(values) != 1 or len(values[0]) != 1:
         return None
     witness, = values[0]
     name = witness.get('name', '').removeprefix(protocol + '.').removesuffix('_element')
-    if name not in upstream and name not in downstream:
-        return None
     if witness.get('name') != f'{protocol}.{name}_element':
+        return None
+    return kind, name, witness
+
+
+def x2ap_procedure_roles(proto):
+    # TS 36.423 V18.4.0 sections 8.7.4.2–8.7.4.3, SgNB Addition Preparation.
+    if not (message := _ran_pdu_message(proto)):
+        return None
+    kind, name, witness = message
+    directions = {
+        ('initiatingMessage', 'SgNBAdditionRequest'): ('MeNB', 'SgNB'),
+        ('successfulOutcome', 'SgNBAdditionRequestAcknowledge'): ('SgNB', 'MeNB'),
+        ('unsuccessfulOutcome', 'SgNBAdditionRequestReject'): ('SgNB', 'MeNB'),
+    }
+    if roles := directions.get((kind, name)):
+        return roles, witness
+    return None
+
+
+def split_ran_roles(proto):
+    protocol = proto.get('name')
+    direction, upstream, downstream = SPLIT_RAN_DIRECTIONS[protocol]
+    if not (message := _ran_pdu_message(proto)):
+        return None
+    kind, name, witness = message
+    if name not in upstream and name not in downstream:
         return None
     expected = ('successfulOutcome' if name.endswith(('Response', 'Complete', 'Confirm')) else
                 'unsuccessfulOutcome' if name.endswith('Failure') else 'initiatingMessage')
@@ -827,6 +850,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     unknown = 0
     for message, keys, radio_witness in bindings:
         projected = {}
+        procedure_roles = message.pop('_x2apProcedureRoles', {})
         for side, key in keys.items():
             lane, label, proof = cache[key]
             if lane in conflicts:
@@ -834,6 +858,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
+            if key in observed_sockets and side in procedure_roles:
+                proof = {**proof, 'procedureRole': procedure_roles[side]}
             if lane not in endpoint_labels:
                 if label is None:
                     unknown += 1
