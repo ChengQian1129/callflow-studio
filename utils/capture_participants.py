@@ -1000,7 +1000,8 @@ def observed_transport_sockets(layers, transport, node_ids):
 
 
 GTPV2_INDIRECT_FORWARDING_RESPONSES = {'167': '166', '169': '168'}
-GTPV2_PATH_RESPONSES = {'96': '95', '98': '97', '100': '99', **GTPV2_INDIRECT_FORWARDING_RESPONSES}
+GTPV2_BEARER_RESOURCE_TRIGGERS = {'95', '97', '99'}
+GTPV2_PATH_RESPONSES = {'69': '68', '96': '95', '98': '97', '100': '99', **GTPV2_INDIRECT_FORWARDING_RESPONSES}
 GTPV2_PATH_MESSAGES = set(GTPV2_PATH_RESPONSES) | set(GTPV2_PATH_RESPONSES.values())
 GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '171': '170', '177': '176', **GTPV2_PATH_RESPONSES}
 GTPV2_EXCHANGED_MESSAGES = set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())
@@ -1159,8 +1160,12 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
             event = (message, kind, (recipient, teid), accepted, digest)
             if kind == '70':
                 failure_origins[message['id']] = origin
-            else:
+            elif kind not in ('68', '69') or int(seq, 16) & 0x800000:
                 exchanges[transaction][0 if request else 1].append(event)
+            if kind in GTPV2_BEARER_RESOURCE_TRIGGERS and int(seq, 16) & 0x800000:
+                # TS 29.274 V17.9.0 §7.6. A triggered request keeps the command's
+                # sequence on this hop while also opening its own request/reply exchange.
+                exchanges[((recipient, sender), '68', seq)][1].append(event)
             events.append(event)
         if kind in GTPV2_SCOPED_MESSAGES:
             message['_gtpv2UnboundSides'] = {'source', 'target'}
@@ -1227,16 +1232,19 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
             witnesses[message['id']] = (role, None, 'GTPv2-C Delete Session sender F-TEID'), field_id
         if not prior:
             continue
-        request, _, request_tunnel, _, _ = prior[0]
+        request, request_kind, request_tunnel, _, _ = prior[0]
         pair = frozenset((request_tunnel, tunnel))
         opened, session_requester, s4_or_s11 = established.get(pair, (order, None, False))
-        if kind in GTPV2_PATH_RESPONSES:
+        if kind in GTPV2_PATH_RESPONSES or request_kind == '68':
             # TS 29.274 V17.9.0 §§7.2.3–4, 7.2.9.2, 7.2.10.2, 7.2.12–13 and 7.2.15–19.
             # Create, Update and Delete Bearer run towards the session requester.
-            # Indirect forwarding runs from the session requester towards the SGW on S4/S11 only.
-            correct_direction = (s4_or_s11 and tunnel == session_requester
-                                 if kind in GTPV2_INDIRECT_FORWARDING_RESPONSES
-                                 else request_tunnel == session_requester)
+            # Bearer Resource Command (§§7.2.5–6) and indirect forwarding run in the opposite direction.
+            if kind in GTPV2_INDIRECT_FORWARDING_RESPONSES:
+                correct_direction = s4_or_s11 and tunnel == session_requester
+            elif request_kind == '68':
+                correct_direction = tunnel == session_requester
+            else:
+                correct_direction = request_tunnel == session_requester
             if (correct_direction
                     and retired.get(request_tunnel, [0]) < opened < request['order']
                     and last_retired < opened):
