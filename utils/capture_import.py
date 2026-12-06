@@ -808,7 +808,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     if evidence := gtpv2_control_role(proto, meta['src'], header):
                         role, witness, sequence, kind, teid = evidence
                         meta['_gtpv2ControlRole'] = (role, node_ids[witness], sequence, kind, teid)
-                elif field(proto, 'gtpv2.message_type') in ('34', '35'):
+                elif field(proto, 'gtpv2.message_type') in ('34', '35', '36', '37'):
                     meta['_gtpv2UnboundSides'] = ('source', 'target')
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
