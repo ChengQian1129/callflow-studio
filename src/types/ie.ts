@@ -184,6 +184,8 @@ type CaptureParticipantWitness = {
     id: string; label: string; frame: number; messageId: string;
 };
 
+type CaptureObservedSocket = { label: string; transport: string; fieldIds: string[] };
+
 export type CapturedRadioBearer = {
     direction: 'uplink' | 'downlink' | 'unknown';
     scope?: string;
@@ -296,7 +298,8 @@ export interface MessageStep extends StepBase {
         sipParticipants?: {
             caller?: string; callee?: string;
             forwarder?: { received: CaptureParticipantWitness; sent: CaptureParticipantWitness };
-            responseSender?: CaptureParticipantWitness & { status: string };
+            responseSender?: CaptureParticipantWitness & { status: string; socket?: CaptureObservedSocket };
+            responseReceiver?: CaptureParticipantWitness & { socket: CaptureObservedSocket };
         };
         /** Load decoded fields when this message is opened, keeping long traces light. */
         detailUrl?: string;

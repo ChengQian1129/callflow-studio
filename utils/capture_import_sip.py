@@ -1,7 +1,44 @@
 """SIP transaction observations extracted from one decoded capture."""
+from ipaddress import ip_address
 import re
 
 from lab_capture import field, fields
+
+
+def sip_response_sockets(proto, layers, transport, node_ids):
+    status = fields(proto, 'sip.Status-Code')
+    if len(status) != 1 or fields(proto, 'sip.Method'):
+        return None
+    status, = status
+    if not re.fullmatch(r'[1-6][0-9]{2}', status.get('show', '')):
+        return None
+    networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
+    transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
+    if len(networks) != 1 or len(transports) != 1 or transports[0] is not transport:
+        return None
+    network, = networks
+    protocol = transport.get('name')
+    if protocol not in ('tcp', 'udp', 'sctp') or layers.index(network) >= layers.index(transport):
+        return None
+    sockets = []
+    for side in ('src', 'dst'):
+        addresses = fields(network, f'{network.get("name")}.{side}')
+        ports = fields(transport, f'{protocol}.{side}port')
+        if len(addresses) != 1 or len(ports) != 1:
+            return None
+        address_field, = addresses
+        port_field, = ports
+        try:
+            address = ip_address(address_field.get('show', ''))
+        except ValueError:
+            return None
+        port = port_field.get('show', '')
+        if address.is_unspecified or address.is_multicast or not re.fullmatch(r'[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
+            return None
+        host = f'[{address}]' if address.version == 6 else str(address)
+        sockets.append({'label': f'{host}:{port}', 'transport': protocol.upper(),
+                        'fieldIds': [node_ids[address_field], node_ids[port_field]]})
+    return status.get('show'), sockets
 
 
 def via_hops(proto):
@@ -127,11 +164,17 @@ def label_sip_participants(messages):
     requests, rewritten_candidates, responses, members = {}, {}, {}, []
     for message in messages:
         path = message.pop('_sipPath', None)
+        observed = message.pop('_sipResponseSockets', None)
         sip = message.get('sip', {})
-        if sip.get('status'):
+        status = observed[0] if observed else sip.get('status')
+        if status:
             message['sipParticipants'] = {
-                'responseSender': {**witness(message, 'source'), 'status': sip['status']},
+                'responseSender': {**witness(message, 'source'), 'status': status},
             }
+            if observed:
+                source, target = observed[1]
+                message['sipParticipants']['responseSender']['socket'] = source
+                message['sipParticipants']['responseReceiver'] = {**witness(message, 'target'), 'socket': target}
         transaction = sip.get('transactionId')
         if transaction and sip.get('method') == 'INVITE' and message.get('_sipSession'):
             if int(sip.get('status', '0')) >= 200:

@@ -54,7 +54,7 @@ from utils.capture_import_nr import (
 )
 from utils.capture_import_pfcp import collect_pfcp, pfcp_role_witnesses
 from utils.capture_import_rls import rls_observation
-from utils.capture_import_sip import collect_sip, label_sip_participants, link_sip_transactions
+from utils.capture_import_sip import collect_sip, label_sip_participants, link_sip_transactions, sip_response_sockets
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
@@ -672,6 +672,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if proto in template_matches:
                 record_template(meta, template_matches[proto], template_scope, template_packet, timestamp, node_ids, frame)
             if name == 'sip':
+                if parents.get(proto) is packet and (sockets := sip_response_sockets(proto, protos[:index], physical_transport, node_ids)):
+                    meta['_sipResponseSockets'] = sockets
                 collect_sip(proto, meta, sip_groups, (section, locators['interfaceId']))
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')

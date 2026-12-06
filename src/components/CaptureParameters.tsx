@@ -626,7 +626,9 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
             Forwarded by {capture.sipParticipants.forwarder.sent.label} · frames {capture.sipParticipants.forwarder.received.frame}, {capture.sipParticipants.forwarder.sent.frame}
           </div>}
           {capture.sipParticipants?.responseSender && <div>
-            Response sender · {capture.sipParticipants.responseSender.label} · {capture.sipParticipants.responseSender.status}
+            Response sender · {capture.sipParticipants.responseSender.socket?.label ?? capture.sipParticipants.responseSender.label} · {capture.sipParticipants.responseSender.status}
+            {capture.sipParticipants.responseSender.socket && !capture.sipParticipants.responseSender.label.startsWith('Unknown ')
+              ? ' · ' + capture.sipParticipants.responseSender.label : ''}
           </div>}
         </div>}
         {compactRecordedDetails ? <div className="capture-recorded-source">
