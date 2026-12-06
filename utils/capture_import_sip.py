@@ -83,14 +83,16 @@ def collect_sip(proto, message, groups, scope):
     vias = via_hops(proto)
     if not vias:
         return
-    branch, host, port, _ = vias[0]
+    branch, host, port, via_transport = vias[0]
     from_tag = field(proto, 'sip.from.tag')
     to_tag = field(proto, 'sip.to.tag')
     if (not branch.startswith('z9hG4bK') or not (host and call_id and from_tag)
             or not cseq.isascii() or not cseq.isdecimal() or len(cseq) > 10):
         return
     caller, callee = field(proto, 'sip.from.addr'), field(proto, 'sip.to.addr')
-    key = (scope, branch, host.lower(), port, call_id, cseq, method, from_tag)
+    # A response echoes the request's Via values (RFC 3261 §8.2.6.2).
+    # Use the advertised transport as capture evidence alongside sent-by.
+    key = (scope, branch, host, (port, via_transport), call_id, cseq, method, from_tag)
     uri = field(proto, 'sip.r-uri')
     if caller and callee:
         message['_sipSession'] = {
