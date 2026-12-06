@@ -1336,6 +1336,13 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if lane in conflicts:
                 lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
+            identity_claims = diameter_peers.get(key, {})
+            if len(identity_claims) == 1:
+                ((host, realm), identity_evidence), = identity_claims.items()
+                proof = {**proof, 'status': 'observed', 'evidence': identity_evidence,
+                         'observedIdentity': {'host': host, 'realm': realm}}
+                if wire_role_evidence := votes.get(key, {}).get(proof.get('role')):
+                    proof['roleEvidence'] = wire_role_evidence
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:
