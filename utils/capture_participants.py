@@ -206,6 +206,12 @@ def ngap_roles(proto):
         for message in messages:
             if fields(proto, 'ngap.' + message + '_element'):
                 return source, target, message
+    # TS 38.413 V17.9.0 §§8.7.7–8.7.8 and 8.8.1–8.8.2.
+    for message in ('OverloadStart', 'OverloadStop', 'DownlinkRANConfigurationTransfer'):
+        if fields(proto, 'ngap.' + message + '_element'):
+            return 'AMF', 'NG-RAN', message
+    if fields(proto, 'ngap.UplinkRANConfigurationTransfer_element'):
+        return 'NG-RAN', 'AMF', 'UplinkRANConfigurationTransfer'
     # TS 38.413 sections 8.3.2–8.3.3 and 8.6.2.2.
     for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete', 'UERadioCapabilityInfoIndication'):
         if fields(proto, 'ngap.' + message + '_element'):
