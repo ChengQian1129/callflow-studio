@@ -58,7 +58,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, link_icmp_queries,
+    ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints, link_icmp_queries,
     ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
@@ -694,6 +694,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name == 'icmp' and 'analysisParticipants' in meta:
                 if query := icmp_query_observation(proto, protos[:index], meta['analysisParticipants']):
                     meta['_icmpQuery'] = query
+            if name in ('icmp', 'icmpv6') and (quote := icmp_quoted_endpoints(proto, node_ids)):
+                meta['icmpQuotedEndpoints'] = quote
             if name in ('lldp', 'cdp'):
                 meta['analysisParticipants'] = ethernet_participants(proto, protos, node_ids, 'Ethernet discovery')
             if name == 'arp' and not overlay:
@@ -1576,7 +1578,7 @@ class CaptureImportStore:
                         'mappingStatus': 'unresolved', 'warnings': message['warnings'],
                         'packetLocations': message['packetLocations'], 'fileFormat': job['format'],
                         **({'rotationSources': rotation_frame_sources(job, message['frames'])} if job.get('rotationParts') else {}),
-                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'icmpQueryPeer', 'templateFieldIds', 'templateMatches', 'radioBearer')
+                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'icmpQueryPeer', 'icmpQuotedEndpoints', 'templateFieldIds', 'templateMatches', 'radioBearer')
                            if key in message}}})
             if not review and not job['retained']:
                 job['retained'] = True
@@ -1641,6 +1643,7 @@ def capture_binding_matches(job, asset, message, capture, revision=None):
                 'relayEvidence': message.get('relayEvidence'),
                 'nodeParticipants': message.get('nodeParticipants'), 'sipParticipants': message.get('sipParticipants'),
                 'icmpQueryPeer': message.get('icmpQueryPeer'),
+                'icmpQuotedEndpoints': message.get('icmpQuotedEndpoints'),
                 'radioBearer': message.get('radioBearer'),
                 'templateFieldIds': message.get('templateFieldIds'),
                 'templateMatches': message.get('templateMatches'),

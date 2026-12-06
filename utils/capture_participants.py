@@ -525,6 +525,31 @@ def icmp_participants(proto, protos, node_ids):
     return _header_participants(network, 'IPv6' if expected == 'ipv6' else 'IPv4', node_ids)
 
 
+def icmp_quoted_endpoints(proto, node_ids):
+    # RFC 792 and RFC 4443 sections 3.1–3.4 place the quoted IP header
+    # immediately after the eight-byte ICMP error header.
+    name = proto.get('name')
+    ipv6 = name == 'icmpv6'
+    types = ('1', '2', '3', '4') if ipv6 else ('3', '4', '5', '11', '12')
+    observed_types = [node.get('show') for node in proto if node.get('name') == name + '.type']
+    if len(observed_types) != 1 or observed_types[0] not in types:
+        return None
+    position = proto.get('pos', '')
+    if not position.isascii() or not position.isdecimal():
+        return None
+    expected = 'ipv6' if ipv6 else 'ip'
+    headers = [layer for layer in proto.iter('proto') if layer.get('name') == expected
+               and layer.get('pos') == str(int(position) + 8)]
+    if len(headers) != 1:
+        return None
+    network, = headers
+    endpoints = _header_participants(network, expected, node_ids)
+    if not endpoints or not all(endpoints[1]):
+        return None
+    return {side: {'address': endpoint[0], 'fieldId': endpoint[3]}
+            for side, endpoint in zip(('source', 'target'), endpoints[1])}
+
+
 def icmp_query_observation(proto, preceding_layers, participants):
     # RFC 792 uses the identifier and sequence number in these query pairs.
     types = {'8': ('Echo', True), '0': ('Echo', False), '13': ('Timestamp', True),

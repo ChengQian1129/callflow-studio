@@ -624,6 +624,9 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
           {capture.icmpQueryPeer && <div>
             {capture.icmpQueryPeer.kind === 'request' ? 'ICMP request' : 'ICMP reply'} · frame {capture.icmpQueryPeer.frame}
           </div>}
+          {capture.icmpQuotedEndpoints && <div>
+            Quoted IP packet · {capture.icmpQuotedEndpoints.source.address} → {capture.icmpQuotedEndpoints.target.address}
+          </div>}
           {capture.sipParticipants?.callee && <div>SIP To · {capture.sipParticipants.callee}</div>}
           {capture.sipParticipants?.requestHop && <div>
             Request endpoints · {capture.sipParticipants.requestHop.source.label} → {capture.sipParticipants.requestHop.target.label}
