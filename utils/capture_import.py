@@ -80,7 +80,7 @@ PROTOCOLS = {
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
     'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
-    'icmp': 'ICMP', 'icmpv6': 'ICMPv6', 'igmp': 'IGMP', 'pim': 'PIM',
+    'icmp': 'ICMP', 'icmpv6': 'ICMPv6', 'igmp': 'IGMP', 'pim': 'PIM', 'vrrp': 'VRRP',
     'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
 }
@@ -201,6 +201,17 @@ def _label(proto):
         discriminator = 'pim.code' if version == '1' else 'pim.type'
         label = message_label(proto, [discriminator], '')
         return f'{heading} {label.split(": ", 1)[-1]}' if label else heading
+    if name == 'vrrp':
+        version = field(proto, 'vrrp.version')
+        if version not in ('2', '3') or field(proto, 'vrrp.type') != '1':
+            return 'VRRP'
+        label = f'VRRPv{version} Advertisement'
+        router_id = field(proto, 'vrrp.virt_rtr_id')
+        if re.fullmatch(r'[0-9]{1,3}', router_id) and 1 <= int(router_id) <= 255:
+            label += f' · VRID {router_id}'
+        if field(proto, 'vrrp.prio') == '0':
+            label += ' · Priority 0'
+        return label
     if name == 'ansi_map':
         operation = next((node for node in proto if node.get('name', '').endswith('_element')), None)
         return (operation.get('showname') or 'ANSI MAP component') if operation is not None else 'ANSI MAP component'
@@ -519,7 +530,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             name = proto.get('name', '')
             if name in ('icmp', 'icmpv6') and (proto is not outer_icmp or parents.get(proto) is not packet):
                 continue
-            if name in ('igmp', 'pim') and parents.get(proto) is not packet:
+            if name in ('igmp', 'pim', 'vrrp') and parents.get(proto) is not packet:
                 continue
             ancestor = parents.get(proto)
             nested_nas = False
@@ -566,7 +577,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name in BLUETOOTH_PROTOCOLS:
                 observation_carrier = carrier_metadata(None, None)
             control_endpoints = None
-            if name in ('igmp', 'pim'):
+            if name in ('igmp', 'pim', 'vrrp'):
                 control_endpoints = ip_control_participants(proto, protos[:index], overlay, node_ids)
                 source, target = control_endpoints[1]
                 observation_carrier = {**carrier_metadata(None, None),

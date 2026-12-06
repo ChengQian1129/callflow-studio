@@ -526,9 +526,10 @@ def icmp_participants(proto, protos, node_ids):
 
 
 def ip_control_participants(proto, preceding_layers, overlay, node_ids):
-    # The immediate IP carrier owns the endpoints. IGMP group records and
-    # PIM Register's enclosed datagram can contain different addresses.
-    unresolved = (proto.get('name'), (None, None))
+    # Group records, encapsulated packets and advertised virtual addresses
+    # can differ from the actual endpoints in the immediate IP carrier.
+    name = proto.get('name')
+    unresolved = (name, (None, None))
     network_headers = [layer for layer in preceding_layers if layer.get('name') in ('ip', 'ipv6')]
     if overlay:
         inner = overlay[2]
@@ -541,13 +542,15 @@ def ip_control_participants(proto, preceding_layers, overlay, node_ids):
         return unresolved
     ipv6 = network.get('name') == 'ipv6'
     expected = '2'
-    if proto.get('name') == 'pim':
+    if name == 'pim':
         versions = proto.findall('field[@name="pim.version"]')
         version = versions[0].get('show') if len(versions) == 1 else None
         if version not in ('1', '2'):
             return unresolved
         expected = '2' if version == '1' else '103'
-    if ipv6 and expected != '103':
+    elif name == 'vrrp':
+        expected = '112'
+    if ipv6 and expected == '2':
         return unresolved
     try:
         start = int(proto.get('pos', ''))
@@ -569,6 +572,16 @@ def ip_control_participants(proto, preceding_layers, overlay, node_ids):
     except ValueError:
         return unresolved
     namespace = f'VXLAN overlay {overlay[3]}' if overlay else 'IPv6' if ipv6 else 'IPv4'
+    if name == 'vrrp':
+        # A VRRP destination is link-local. The same addresses can appear
+        # on multiple VLANs in one mirrored capture interface.
+        link_start = preceding_layers.index(overlay[0]) if overlay else 0
+        link_layers = preceding_layers[link_start:preceding_layers.index(network)]
+        tags = [layer.findall('field[@name="vlan.id"]') for layer in link_layers if layer.get('name') == 'vlan']
+        if any(len(tag) != 1 or not re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
+               or int(tag[0].get('show')) > 4095 for tag in tags):
+            return unresolved
+        namespace = (namespace, name, *(int(tag[0].get('show')) for tag in tags))
     return _header_participants(network, namespace, node_ids) or unresolved
 
 
