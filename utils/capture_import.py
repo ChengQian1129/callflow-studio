@@ -204,6 +204,8 @@ def _label(proto):
         names = SCTP_ADDRESS_CHUNKS | SCTP_CONTROL_CHUNKS
         return ' / '.join(dict.fromkeys(names[kind] for kind in types if kind in names))
     if name == 'm2pa':
+        if field(proto, 'm2pa.type') == '1':
+            return 'M2PA User Data ACK' if field(proto, 'm2pa.length') == '16' else 'M2PA User Data'
         status = message_label(proto, ['m2pa.status'], '').removeprefix('Link Status: ')
         return f'M2PA Link Status · {status}' if status else 'M2PA Link Status'
     if name == 'pim':
@@ -542,7 +544,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         overlay = vxlan_context(protos)
         bluetooth_packet = None
         outer_icmp = next((layer for layer in protos if layer.get('name') in ('icmp', 'icmpv6')), None)
-        m2pa_statuses = (_m2pa_link_status_layers(packet) if outer_icmp is None and physical_transport is not None
+        m2pa_messages = (_m2pa_message_layers(packet) if outer_icmp is None and physical_transport is not None
                         and physical_transport.get('name') == 'sctp' else set())
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
@@ -574,7 +576,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if excluded and proto not in template_matches:
                 continue
             native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
-            native_m2pa = name != 'm2pa' or proto in m2pa_statuses
+            native_m2pa = name != 'm2pa' or proto in m2pa_messages
             native_sctp = name != 'sctp' or (
                 proto is physical_transport and parents.get(proto) is packet and outer_icmp is None
                 and bool(_label(proto))
@@ -779,7 +781,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     access_witnesses[identity] = roles
             if (parents.get(proto) is packet and physical_transport is not None
                     and (name in ('x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
-                         or proto in m2pa_statuses)):
+                         or proto in m2pa_messages)):
                 layers = protos[:protos.index(physical_transport) + 1] if name == 'm2pa' else (
                     protos[:index + 1] if name == 'sctp' else protos[:index])
                 networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
@@ -971,25 +973,31 @@ def _ngap_observation(proto, transport, location):
     return result
 
 
-def _m2pa_link_status_layers(packet):
+def _m2pa_message_layers(packet):
     candidates = packet.findall('proto[@name="m2pa"]')
     if not candidates:
         return set()
-    # RFC 4165 assigns PPID 5. Link Status has a 20-byte minimum
-    # and can include filler. Bind the complete DATA payload by byte range.
+    # RFC 4165 assigns PPID 5. Empty User Data is 16 bytes and
+    # Link Status has a 20-byte minimum. Bind both to a complete DATA payload.
     payloads = {}
     for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]'):
         length, pos = field(chunk, 'sctp.chunk_length'), chunk.get('pos', '')
         if (field(chunk, 'sctp.chunk_type') == '0' and field(chunk, 'sctp.data_payload_proto_id') == '5'
                 and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
-                and re.fullmatch(r'[0-9]{1,5}', length) and 36 <= int(length) <= 65535
+                and re.fullmatch(r'[0-9]{1,5}', length) and 32 <= int(length) <= 65535
                 and re.fullmatch(r'[0-9]{1,9}', pos)):
             payloads.setdefault(str(int(pos) + 16), []).append(str(int(length) - 16))
-    return {proto for proto in candidates
-            if payloads.get(proto.get('pos')) == [field(proto, 'm2pa.length')]
-            and field(proto, 'm2pa.version') == '1'
-            and field(proto, 'm2pa.class') == '11' and field(proto, 'm2pa.type') == '2'
-            and len(fields(proto, 'm2pa.status')) == 1}
+    messages = set()
+    for proto in candidates:
+        size = field(proto, 'm2pa.length')
+        if (payloads.get(proto.get('pos')) != [size] or field(proto, 'm2pa.version') != '1'
+                or field(proto, 'm2pa.class') != '11'):
+            continue
+        kind = field(proto, 'm2pa.type')
+        if (kind == '1' and (size == '16' or int(size) > 17)
+                or kind == '2' and int(size) >= 20 and len(fields(proto, 'm2pa.status')) == 1):
+            messages.add(proto)
+    return messages
 
 
 def _sctp_association(transport, location):
