@@ -58,7 +58,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    bundled_ss7_carriers, diameter_capability,
+    bundled_ss7_carriers, diameter_peer_message,
     ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
     ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
@@ -809,8 +809,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             (node_ids[items[0]] for items in ports)))
                         if ((transport_name == 'tcp' or association)
                                 and packet.find('.//proto[@name="_ws.malformed"]') is None):
-                            if capability := diameter_capability(proto, node_ids):
-                                meta['_diameterCapability'] = capability
+                            if peer_message := diameter_peer_message(proto, node_ids):
+                                purpose, witness = peer_message
+                                meta['_diameter' + purpose] = witness
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
                 scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])
