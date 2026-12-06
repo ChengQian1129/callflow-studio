@@ -669,6 +669,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 })
 
     cache = {}
+    observed_sockets = {}
     bindings = []
     instance_roles = defaultdict(set)
     for message in messages:
@@ -765,6 +766,11 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 socket_field = message.get('_peerSocketFields', {}).get(side) if selectors else None
                 socket_evidence = {'basis': 'SCTP socket in observed association', 'messageId': message['id'],
                                    'frame': message['packetLocations'][0]['frame'], 'fieldId': socket_field} if socket_field else None
+                if socket_evidence:
+                    address = selectors['address']
+                    host = f'[{address}]' if ':' in address else address
+                    observed_sockets[key] = (key, f'{host}:{selectors["port"]}',
+                                             {'status': 'observed', 'evidence': socket_evidence})
                 wire = votes.get(key, {})
                 roles = _specific_roles(wire)
                 role = next(iter(roles)) if len(roles) == 1 else None
@@ -780,7 +786,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 combined_roles = _specific_roles(roles | ({declared_role} if declared_role else set()))
                 conflict = len(matches) > 1 or len(combined_roles) > 1
                 if conflict:
-                    cache[key] = (key, None, {'status': 'unresolved', 'reason': 'Conflicting node evidence'})
+                    lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
+                    cache[key] = (lane, label, {**proof, 'reason': 'Conflicting node evidence'})
                 elif declared:
                     identity, name, _ = declared
                     # A hosts name is an endpoint alias. Only topology IDs can join sockets.
@@ -804,9 +811,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 elif evidence:
                     cache[key] = (key, role, {'status': 'observed', 'role': role, 'evidence': evidence})
                 elif socket_evidence:
-                    address = selectors['address']
-                    host = f'[{address}]' if ':' in address else address
-                    cache[key] = (key, f'{host}:{selectors["port"]}', {'status': 'observed', 'evidence': socket_evidence})
+                    cache[key] = observed_sockets[key]
                 else:
                     point_code = selectors.get('pointCode') if selectors else None
                     label = f'Point code {point_code}' if point_code is not None else None
@@ -814,6 +819,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         bindings.append((message, keys, radio_witness))
 
     conflicts = {lane for lane, roles in instance_roles.items() if len(_specific_roles(roles)) > 1}
+    for _, keys, _ in bindings:
+        source, target = keys['source'], keys['target']
+        if source in observed_sockets and target in observed_sockets and cache[source][0] == cache[target][0]:
+            conflicts.add(cache[source][0])
     endpoint_labels, used_labels = {}, set()
     unknown = 0
     for message, keys, radio_witness in bindings:
@@ -821,7 +830,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         for side, key in keys.items():
             lane, label, proof = cache[key]
             if lane in conflicts:
-                lane, label, proof = key, None, {'status': 'unresolved', 'reason': 'Conflicting node evidence'}
+                lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
+                proof = {**proof, 'reason': 'Conflicting node evidence'}
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
             if lane not in endpoint_labels:
