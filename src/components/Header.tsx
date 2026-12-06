@@ -7,8 +7,6 @@ import AuthModal from './Auth/AuthModal';
 import { sectionsByWorkspace, type Workspace, type Section } from '../hooks/useWorkspaceNavigation';
 import { preloadWorkspaceMode } from '../utils/workspaceModules';
 import { desktopEnvironment } from '../utils/desktopEnvironment';
-import { SegmentedControl } from 'glisse';
-import 'glisse/styles.css';
 
 const sectionItems = {
   ai: { label: 'AI Assistant', icon: Sparkles },
@@ -366,17 +364,14 @@ export default function Header({
             File <ChevronDown size={12} aria-hidden="true" />
           </button>
         )}
-        {openFileMenu ? <SegmentedControl data-theme="light" className="studio-glass-workspace" aria-label="Workspace"
-          value={workspace} items={[{ value: 'explore', label: 'Explore' }, { value: 'studio', label: 'Studio' }]}
-          onValueChange={value => { if (value === 'explore' || value === 'studio') onWorkspaceChange(value); }} />
-        : <div className="callflow-workspace-switch" role="group" aria-label="Workspace">
+        <div className="callflow-workspace-switch" role="group" aria-label="Workspace">
           {(['explore', 'studio'] as const).map(option => (
             <button key={option} type="button" aria-pressed={workspace === option}
               onClick={() => onWorkspaceChange(option)} className="callflow-workspace-option">
               {option === 'explore' ? 'Explore' : 'Studio'}
             </button>
           ))}
-        </div>}
+        </div>
         </div>
         <div className="callflow-nav-divider" aria-hidden="true" />
         <nav ref={sectionNavRef} className="callflow-section-viewport" aria-label={`${workspace === 'explore' ? 'Explore' : 'Studio'} sections`}>

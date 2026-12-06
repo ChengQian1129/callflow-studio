@@ -1,4 +1,7 @@
 import WorkspaceResizeHandle from './WorkspaceResizeHandle';
+import { Glass } from 'glisse';
+import 'glisse/styles.css';
+import { desktopEnvironment } from '../utils/desktopEnvironment';
 import { useTransitionPresence } from '../hooks/useTransitionPresence';
 import { operationLabel, operationWaitSummary } from '../utils/operationPresentation';
 import './operation-preview.css';
@@ -1731,7 +1734,7 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
                         else setLocalOptions(value);
                     }} />
                     {/* Zoom Controls */}
-                    <div className="callflow-preview-tools flex flex-col gap-1 rounded-md border border-slate-200 bg-white p-1 shadow-sm" role="group" aria-label="Flow tools">
+                    <PreviewFlowTools>
                         <button ref={notesTriggerRef ?? localNotesTriggerRef} type="button" onClick={() => { onResumeMessageReading?.(); if (!restoreDescription()) openNotesIndex(); }} aria-label={returningToDescription ? 'Return to description' : 'Open flow notes'} aria-expanded={notesOpen && !contextualNote && !descriptionChoice} title={returningToDescription ? 'Return to description' : 'Flow notes'} className="inline-flex items-center p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors">
                             <FileText className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -1773,7 +1776,7 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
                         {!draftPreview && <button type="button" onClick={() => { if (companionReaderOpen) { onResumeMessageReading?.(); setDetailsVisible(true); } else setDetailsVisible(value => !value); }} className="callflow-mobile-desktop-toggle p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition-colors" title={detailsVisible ? 'Hide message details' : 'Show message details'} aria-label={detailsVisible ? 'Hide message details' : 'Show message details'} aria-pressed={detailsVisible}>
                             {detailsVisible ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
                         </button>}
-                    </div>
+                    </PreviewFlowTools>
                     {exportNotice && <div role="status" className="max-w-52 rounded border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 shadow-sm">{exportNotice}
                         {exportedImage && <a href={exportedImage.url} download={exportedImage.name} className="mt-2 block font-medium text-blue-600 underline">Download PNG</a>}
                     </div>}
@@ -2330,4 +2333,15 @@ const PreviewMode = memo(function PreviewMode({ steps: sourceSteps, nodeLabelSte
 });
 
 export default PreviewMode;
+
+function PreviewFlowTools({ children }: { children: ReactNode }) {
+    if (desktopEnvironment()?.openFileMenu) {
+        return <Glass className="callflow-preview-tools studio-flow-glass" data-theme="light" role="group" aria-label="Flow tools">
+            {children}
+        </Glass>;
+    }
+    return <div className="callflow-preview-tools flex flex-col gap-1 rounded-md border border-slate-200 bg-white p-1 shadow-sm" role="group" aria-label="Flow tools">
+        {children}
+    </div>;
+}
 
