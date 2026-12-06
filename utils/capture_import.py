@@ -120,6 +120,7 @@ DECODER_PROFILES = {
     'e1ap-dlt153': ('e1ap', ('-o', 'uat:user_dlts:"User 6 (DLT=153)","e1ap","0","","0",""')),
     'f1ap-dlt154': ('f1ap', ('-o', 'uat:user_dlts:"User 7 (DLT=154)","f1ap","0","","0",""')),
     'x2ap-sctp-ppi0': ('x2ap', ('-d', 'sctp.ppi==0,x2ap')),
+    'mtp3-japan': ('mtp3', ('-o', 'mtp3.standard:Japan')),
     F1U_PROFILE: ('gtp', ('-o', 'uat:user_dlts:"User 9 (DLT=156)","gtp","0","","0",""')),
 }
 BARE_SPLIT_RAN_ENCAPSULATIONS = {'e1ap': USER6_ENCAPSULATION, 'f1ap': USER7_ENCAPSULATION}

@@ -40,6 +40,7 @@ const DECODER_OPTIONS = [
   { id: 'f1ap-dlt154', label: 'Bare F1AP (DLT 154)' },
   { id: 'f1u-dlt156', label: 'Bare F1-U (DLT 156)' },
   { id: 'x2ap-sctp-ppi0', label: 'X2AP over SCTP (PPID 0)' },
+  { id: 'mtp3-japan', label: 'SS7 MTP3 (Japan)' },
 ];
 
 function requireReady(job: CaptureImportJob) {
