@@ -196,6 +196,16 @@ def ngap_roles(proto):
         return 'NG-RAN', 'AMF', 'Uplink NGAP NAS transport'
     if fields(proto, 'ngap.DownlinkNASTransport_element'):
         return 'AMF', 'NG-RAN', 'Downlink NGAP NAS transport'
+    # TS 38.413 V17.9.0 §§8.3.1, 8.5.1 and 8.7.2–8.7.3.
+    for source, target, messages in (
+        ('AMF', 'NG-RAN', ('InitialContextSetupRequest', 'Paging', 'AMFConfigurationUpdate',
+                           'RANConfigurationUpdateAcknowledge', 'RANConfigurationUpdateFailure')),
+        ('NG-RAN', 'AMF', ('InitialContextSetupResponse', 'InitialContextSetupFailure', 'RANConfigurationUpdate',
+                           'AMFConfigurationUpdateAcknowledge', 'AMFConfigurationUpdateFailure')),
+    ):
+        for message in messages:
+            if fields(proto, 'ngap.' + message + '_element'):
+                return source, target, message
     # TS 38.413 sections 8.3.2–8.3.3 and 8.6.2.2.
     for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete', 'UERadioCapabilityInfoIndication'):
         if fields(proto, 'ngap.' + message + '_element'):
@@ -216,6 +226,7 @@ def ngap_roles(proto):
             return 'NG-RAN', 'AMF', message
     for message in (
         'HandoverCommand',
+        'HandoverCancelAcknowledge',
         'HandoverPreparationFailure',
         'HandoverRequest',
         'PathSwitchRequestAcknowledge',
