@@ -525,6 +525,52 @@ def icmp_participants(proto, protos, node_ids):
     return _header_participants(network, 'IPv6' if expected == 'ipv6' else 'IPv4', node_ids)
 
 
+def icmp_query_observation(proto, preceding_layers, participants):
+    # RFC 792 uses the identifier and sequence number in these query pairs.
+    types = {'8': ('Echo', True), '0': ('Echo', False), '13': ('Timestamp', True),
+             '14': ('Timestamp', False), '17': ('Address Mask', True), '18': ('Address Mask', False)}
+    values = []
+    for name in ('type', 'code', 'ident', 'seq'):
+        matches = [node.get('show', '') for node in proto if node.get('name') == 'icmp.' + name]
+        if len(matches) != 1 or not re.fullmatch(r'[0-9]{1,5}', matches[0]):
+            return None
+        values.append(matches[0])
+    icmp_type, code, identity, sequence = values
+    source, target = participants[1]
+    if code != '0' or icmp_type not in types or not source or not target or source[0] == target[0]:
+        return None
+    if any(ip_address(endpoint[0]).is_multicast or endpoint[0] == '255.255.255.255' for endpoint in (source, target)):
+        return None
+    if int(identity) > 65535 or int(sequence) > 65535:
+        return None
+    tags = tuple(node.get('show', '') for layer in preceding_layers if layer.get('name') == 'vlan'
+                 for node in layer if node.get('name') == 'vlan.id')
+    if len(tags) != sum(layer.get('name') == 'vlan' for layer in preceding_layers):
+        return None
+    family, request = types[icmp_type]
+    endpoints = (source[0], target[0]) if request else (target[0], source[0])
+    return (participants[0], tags, family, identity, sequence, *endpoints), request
+
+
+def link_icmp_queries(messages):
+    exchanges = defaultdict(lambda: ([], []))
+    for message in messages:
+        if observation := message.pop('_icmpQuery', None):
+            key, request = observation
+            location = message['packetLocations'][0]
+            scope = (location.get('sectionNumber', ''), location['interfaceId'])
+            exchanges[(*scope, *key)][0 if request else 1].append(message)
+    for requests, replies in exchanges.values():
+        if len(requests) != 1 or len(replies) != 1:
+            continue
+        request, = requests
+        reply, = replies
+        if request['order'] >= reply['order']:
+            continue
+        for current, peer, kind in ((request, reply, 'reply'), (reply, request, 'request')):
+            current['icmpQueryPeer'] = {'messageId': peer['id'], 'frame': peer['order'][0], 'kind': kind}
+
+
 def ethernet_participants(proto, protos, node_ids, layer_scope):
     """Use the transmitting Ethernet header and its link-layer destination."""
     layers = protos[:protos.index(proto)]

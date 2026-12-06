@@ -295,6 +295,7 @@ export interface MessageStep extends StepBase {
             procedureRole?: { name: string; fieldId: string };
             declaration?: { filename: string; sha256: string; id: string };
         }>;
+        icmpQueryPeer?: { messageId: string; frame: number; kind: 'request' | 'reply' };
         sipParticipants?: {
             caller?: string; callee?: string;
             forwarder?: { received: CaptureParticipantWitness; sent: CaptureParticipantWitness };

@@ -58,7 +58,8 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    ethernet_participants, f1u_observation, icmp_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, link_icmp_queries,
+    ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
@@ -690,6 +691,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     meta['analysisParticipants'] = endpoints
             elif name in ('icmp', 'icmpv6'):
                 meta['analysisParticipants'] = icmp_participants(proto, protos, node_ids) or (name, (None, None))
+            if name == 'icmp' and 'analysisParticipants' in meta:
+                if query := icmp_query_observation(proto, protos[:index], meta['analysisParticipants']):
+                    meta['_icmpQuery'] = query
             if name in ('lldp', 'cdp'):
                 meta['analysisParticipants'] = ethernet_participants(proto, protos, node_ids, 'Ethernet discovery')
             if name == 'arp' and not overlay:
@@ -802,6 +806,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
     # Multi-interface clocks may disagree. Preserve file/decoder occurrence
     # order instead of silently sorting the captured flow by timestamps.
     messages.sort(key=lambda message: tuple(message['order']))
+    link_icmp_queries(messages)
     if timing_mark:
         timing_mark('messageOrderingFinished')
         timing_mark('endpointBindingStarted')
@@ -1571,7 +1576,7 @@ class CaptureImportStore:
                         'mappingStatus': 'unresolved', 'warnings': message['warnings'],
                         'packetLocations': message['packetLocations'], 'fileFormat': job['format'],
                         **({'rotationSources': rotation_frame_sources(job, message['frames'])} if job.get('rotationParts') else {}),
-                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'templateFieldIds', 'templateMatches', 'radioBearer')
+                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'icmpQueryPeer', 'templateFieldIds', 'templateMatches', 'radioBearer')
                            if key in message}}})
             if not review and not job['retained']:
                 job['retained'] = True
@@ -1635,6 +1640,7 @@ def capture_binding_matches(job, asset, message, capture, revision=None):
                 'frames': message['frames'], 'decoderOccurrence': message['decoderOccurrence'],
                 'relayEvidence': message.get('relayEvidence'),
                 'nodeParticipants': message.get('nodeParticipants'), 'sipParticipants': message.get('sipParticipants'),
+                'icmpQueryPeer': message.get('icmpQueryPeer'),
                 'radioBearer': message.get('radioBearer'),
                 'templateFieldIds': message.get('templateFieldIds'),
                 'templateMatches': message.get('templateMatches'),
