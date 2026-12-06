@@ -55,7 +55,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    discovery_participants, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    discovery_participants, f1ap_roles, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
 )
 from utils.capture_rotation import (
@@ -656,6 +656,17 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *,
                 meta['_s1Association'] = association
                 if roles := s1ap_roles(proto):
                     access_witnesses[identity] = roles
+            if name == 'f1ap':
+                association = _sctp_association(physical_transport, locators)
+                if association:
+                    meta['_f1Association'] = association
+                if observed := f1ap_roles(proto):
+                    roles, witness = observed
+                    if association:
+                        access_witnesses[identity] = roles
+                    elif (physical_transport is None and not (meta['src'] or meta['dst'])
+                          and [node.get('show') for node in fields(packet, 'exported_pdu.prot_name')] == ['f1ap']):
+                        meta['_f1LogicalRoles'] = (roles, node_ids[witness])
             if recorded_radio and name == 'nr-rrc':
                 radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
                 if radio:

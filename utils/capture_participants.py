@@ -14,7 +14,7 @@ NODE_ROLES = {
     'AMF', 'gNB', 'ng-eNB', 'NG-RAN', 'UE', 'SMF', 'UPF', 'NRF', 'NSSF',
     'AUSF', 'UDM', 'UDR', 'PCF', 'BSF', 'SCP', 'SEPP', 'AF', 'SC', 'SMSF',
     'P-CSCF', 'I-CSCF', 'S-CSCF', 'IMS-AS', 'SBC', 'MGCF', 'MGW',
-    'MME', 'eNB', 'SGW-C', 'SGW-U', 'PGW-C', 'PGW-U', 'PCRF', 'HSS',
+    'MME', 'eNB', 'SGW-C', 'SGW-U', 'PGW-C', 'PGW-U', 'PCRF', 'HSS', 'gNB-CU', 'gNB-DU',
 }
 SCOPE_KEYS = {'protocol', 'transport', 'port', 'peerAddress', 'peerPort',
               'sectionNumber', 'interfaceId', 'connection', 'pointCode', 'networkAppearance'}
@@ -274,6 +274,45 @@ def s1ap_roles(proto):
     return None
 
 
+def f1ap_roles(proto):
+    # TS 38.473 V19.3.0 sections 8.2.3, 8.3.1–8.3.4, 8.4.1–8.4.3 and 8.5.1.
+    # Section 8.2.8 permits either end to initiate F1 Removal.
+    du_originated = {
+        'F1SetupRequest', 'InitialULRRCMessageTransfer', 'ULRRCMessageTransfer',
+        'UEContextSetupResponse', 'UEContextSetupFailure', 'UEContextReleaseRequest',
+        'UEContextReleaseComplete', 'UEContextModificationResponse',
+        'UEContextModificationFailure', 'WriteReplaceWarningResponse',
+    }
+    cu_originated = {
+        'F1SetupResponse', 'F1SetupFailure', 'DLRRCMessageTransfer',
+        'UEContextSetupRequest', 'UEContextReleaseCommand', 'UEContextModificationRequest',
+        'WriteReplaceWarningRequest',
+    }
+    pdus = fields(proto, 'f1ap.F1AP_PDU')
+    if len(pdus) != 1 or len(pdus[0]) != 1:
+        return None
+    wrapper, = pdus[0]
+    kind = wrapper.get('name', '').removeprefix('f1ap.').removesuffix('_element')
+    if kind not in ('initiatingMessage', 'successfulOutcome', 'unsuccessfulOutcome'):
+        return None
+    value_name = 'initiatingMessagevalue' if kind == 'initiatingMessage' else kind + '_value'
+    values = [node for node in wrapper if node.get('name') == f'f1ap.{value_name}_element']
+    if len(values) != 1 or len(values[0]) != 1:
+        return None
+    witness, = values[0]
+    name = witness.get('name', '').removeprefix('f1ap.').removesuffix('_element')
+    if name not in du_originated and name not in cu_originated:
+        return None
+    if witness.get('name') != f'f1ap.{name}_element':
+        return None
+    expected = ('successfulOutcome' if name.endswith(('Response', 'Complete')) else
+                'unsuccessfulOutcome' if name.endswith('Failure') else 'initiatingMessage')
+    if kind != expected:
+        return None
+    roles = ('gNB-DU', 'gNB-CU') if name in du_originated else ('gNB-CU', 'gNB-DU')
+    return (*roles, 'F1AP ' + name), witness
+
+
 def vxlan_context(protos):
     """Bind the decoded VXLAN header and inner Ethernet to the outer UDP."""
     tunnels = [i for i, layer in enumerate(protos) if layer.get('name') == 'vxlan']
@@ -471,7 +510,8 @@ def _selectors(message, direction, carrier):
     if transport == 'TCP' and message['tcp_stream']:
         connection = 'tcp:' + message['tcp_stream']
     elif transport == 'SCTP':
-        association = carrier.get('association') if carrier else message.get('_s1Association')
+        association = (carrier.get('association') if carrier else
+                       message.get('_s1Association') or message.get('_f1Association'))
         if association:
             connection = 'sctp:' + association['index']
     try:
@@ -551,7 +591,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     votes = defaultdict(dict)
     for message in messages:
         ngap = message.get('ngap')
-        has_association = (ngap and ngap.get('association')) or message.get('_s1Association')
+        has_association = (ngap and ngap.get('association')) or message.get('_s1Association') or message.get('_f1Association')
         roles = access_witnesses.get(message['id']) if has_association else None
         roles = roles or (pfcp_witnesses or {}).get(message['id'])
         rls_direction = message.get('rlsRadio', {}).get('direction')
@@ -576,6 +616,19 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     for message in messages:
         carrier = message.get('ngap') if message['protocol'] == 'NGAP' else None
         carrier_id = message['decoderOccurrence'].get('carrierId')
+        if logical := message.pop('_f1LogicalRoles', None):
+            roles, field_id = logical
+            keys = {}
+            for side, role in zip(('source', 'target'), roles[:2]):
+                key = ('f1-logical-observation', message['id'], side)
+                keys[side] = key
+                cache[key] = (key, role, {'status': 'observed', 'role': role,
+                    'reason': 'Transport endpoints unavailable', 'evidence': {
+                        'basis': roles[2], 'messageId': message['id'], 'fieldId': field_id,
+                        'frame': message['packetLocations'][0]['frame'],
+                    }})
+            bindings.append((message, keys, None))
+            continue
         if observed := message.pop('analysisParticipants', None):
             namespace, sides = observed
             location = message['packetLocations'][0]
@@ -709,6 +762,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             projected[side] = {'id': node_id, 'label': label, **proof}
         message.pop('_ss7PointCodes', None)
         message.pop('_s1Association', None)
+        message.pop('_f1Association', None)
         message['nodeParticipants'] = projected
         roles = [projected[side].get('role') for side in ('source', 'target')]
         if message['protocol'] in ('NGAP', 'NAS-5GS'):
