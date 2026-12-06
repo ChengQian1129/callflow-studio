@@ -10,6 +10,7 @@ const { createWorkspaceStore } = require('./workspace.cjs');
 const APP_NAME = 'Callflow Studio';
 const ORIGIN = 'http://127.0.0.1:18740';
 const APP_LOCALE = 'en-US';
+const INTEGRATED_TITLE_BAR = process.platform === 'win32';
 app.commandLine.appendSwitch('lang', APP_LOCALE);
 const WEB_PREFERENCES = {
   preload: path.join(__dirname, 'preload.cjs'),
@@ -35,6 +36,11 @@ function parseUrl(value) {
 function isStudioUrl(value) {
   const url = parseUrl(value);
   return Boolean(url && url.origin === ORIGIN && !url.username && !url.password);
+}
+
+function isPrimaryStudioFrame(event) {
+  const frame = event.senderFrame;
+  return event.sender === mainWindow?.webContents && !!frame && !frame.parent && isStudioUrl(frame.url);
 }
 
 function externalLink(value) {
@@ -212,7 +218,12 @@ function createMainWindow(url) {
     width: 1440,
     height: 900,
     show: false,
-    autoHideMenuBar: false,
+    autoHideMenuBar: INTEGRATED_TITLE_BAR,
+    ...(INTEGRATED_TITLE_BAR && {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#00000000', symbolColor: '#343d4a', height: 64 },
+      minWidth: 520,
+    }),
     webPreferences: WEB_PREFERENCES,
   });
   mainWindow = win;
@@ -256,8 +267,7 @@ async function start() {
   });
   app.on('web-contents-created', allowStudioWindows);
   ipcMain.on('callflow:primary-window', event => {
-    const frame = event.senderFrame;
-    event.returnValue = event.sender === mainWindow?.webContents && !!frame && !frame.parent && isStudioUrl(frame.url);
+    event.returnValue = isPrimaryStudioFrame(event);
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', event => {
@@ -282,7 +292,16 @@ async function start() {
   });
 
   await app.whenReady();
-  Menu.setApplicationMenu(createApplicationMenu(store, workspace, override));
+  const applicationMenu = createApplicationMenu(store, workspace, override);
+  Menu.setApplicationMenu(applicationMenu);
+  if (INTEGRATED_TITLE_BAR) {
+    const fileMenu = applicationMenu.items[0].submenu;
+    ipcMain.on('callflow:open-file-menu', (event, x, y) => {
+      if (!isPrimaryStudioFrame(event) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      const zoom = mainWindow.webContents.getZoomFactor();
+      fileMenu.popup({ window: mainWindow, x: Math.round(x * zoom), y: Math.round(y * zoom) });
+    });
+  }
   const studioSession = session.defaultSession;
   studioSession.setUserAgent(studioSession.getUserAgent(), `${APP_LOCALE},en`);
   studioSession.setPermissionCheckHandler((_contents, permission, origin) =>

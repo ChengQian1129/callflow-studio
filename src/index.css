@@ -477,6 +477,7 @@ textarea:focus-visible {
 .callflow-header button:focus-visible { outline: 2px solid #3b82f6; outline-offset: -2px; }
 .callflow-ai-status { flex: 0 0 auto; margin-left: 16px; white-space: nowrap; }
 .callflow-header-actions { flex: 0 0 auto; white-space: nowrap; }
+.callflow-header-workspace { display: contents; }
 @media (max-width: 1280px) {
   .callflow-main-nav { gap: 0; }
   .callflow-header { gap: 12px; }
@@ -501,6 +502,49 @@ textarea:focus-visible {
   .callflow-nav-button[aria-current="page"]::after { left: 6px; right: 6px; }
   .callflow-nav-label-full { display: none; }
   .callflow-nav-label-short { display: inline; }
+}
+
+.callflow-header--window {
+  position: relative;
+  gap: 12px;
+  padding-left: 12px;
+  padding-right: calc(100% - env(titlebar-area-width, 100% - 140px) + 8px);
+}
+.callflow-header--window .callflow-header-workspace {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.callflow-file-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: #374151;
+  font-size: 14px;
+}
+.callflow-file-menu:hover { background: #f3f4f6; color: #111827; }
+.callflow-window-drag-region {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: env(titlebar-area-width, calc(100% - 140px));
+  height: 7px;
+  -webkit-app-region: drag;
+}
+.callflow-header--window .callflow-nav-divider {
+  flex-basis: 28px;
+  height: 44px;
+  margin: 0 4px;
+  background: linear-gradient(#e5e7eb, #e5e7eb) center / 1px 24px no-repeat;
+  -webkit-app-region: drag;
+}
+@media (max-width: 1100px) {
+  .callflow-header--window .callflow-header-workspace { grid-column: 1; grid-row: 1; }
+  .callflow-header--window .callflow-section-viewport { width: calc(100% + 100vw - env(titlebar-area-width, 100vw - 140px)); }
 }
 
 .studio-build-pane { container-type: inline-size; }
