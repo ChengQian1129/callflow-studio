@@ -14,6 +14,7 @@ export type SctpAssociation = { index: string; section: string; interfaceId: str
 export type CaptureImportMessage = {
   id: string; protocol: string; messageName: string; frames: number[]; frameCount: number;
   warnings: string[]; src: string; dst: string; src_port: string; dst_port: string;
+  source?: string; target?: string;
   counterpart: { id: string; frames: number[]; frameCount: number;
     http?: NonNullable<MessageStep['capture']>['http'] | null } | null;
   sip?: { method: string; cseq: string; status?: string; finalStatuses?: string[]; transactionSize?: number; retransmissionOf?: string };
