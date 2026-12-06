@@ -1315,10 +1315,11 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         projected = {}
         procedure_roles = message.pop('_ranPeerProcedureRoles', {})
         point_codes = message.pop('_ss7PointCodes', {})
-        pfcp_sockets = message.pop('_pfcpSetupSockets', {})
+        pfcp_sockets = message.pop('_pfcpIdentitySockets', {})
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
-        message.pop('_pfcpSetupAccepted', None)
-        message.pop('_pfcpSetupInvalidNodeId', None)
+        message.pop('_pfcpIdentityAccepted', None)
+        message.pop('_pfcpInvalidNodeId', None)
+        message.pop('_pfcpIdentitySession', None)
         for side, key in keys.items():
             lane, label, proof = cache[key]
             candidates = access_socket_lanes.get(control_socket_paths.get((message['id'], side)), ())

@@ -52,7 +52,7 @@ from utils.capture_import_nr import (
     NR_RADIO_ENCAPSULATION, NR_RADIO_OPTIONS, NR_RADIO_PROFILE, bearer_observation, is_bearer_pdu,
     nr_radio_envelope, nr_radio_observation,
 )
-from utils.capture_import_pfcp import collect_pfcp, pfcp_role_witnesses
+from utils.capture_import_pfcp import NODE_ID_MESSAGE_TYPES, collect_pfcp, pfcp_role_witnesses
 from utils.capture_import_rls import rls_observation
 from utils.capture_import_sip import collect_sip, label_sip_participants, link_sip_transactions, sip_message_sockets
 from utils.capture_import_sessions import build_sip_sessions
@@ -792,15 +792,15 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         else ('unresolved', frame)
                     )
                 scope = (section or '', locators['interfaceId'], meta.get('_pfcpPathVlans', ()))
-                setup_sockets = None
-                setup_scope = None
-                if parents.get(proto) is packet and field(proto, 'pfcp.msg_type') in ('5', '6'):
-                    setup_sockets = observed_transport_sockets(protos[:index], physical_transport, node_ids)
+                identity_sockets = None
+                identity_scope = None
+                if parents.get(proto) is packet and field(proto, 'pfcp.msg_type') in NODE_ID_MESSAGE_TYPES:
+                    identity_sockets = observed_transport_sockets(protos[:index], physical_transport, node_ids)
                     if 'unresolved' not in scope[2] and packet.find('.//proto[@name="_ws.malformed"]') is None:
-                        setup_scope = scope
+                        identity_scope = scope
                 collect_pfcp(proto, meta, pfcp_exchanges, scope,
-                             pfcp_associations, physical_transport, setup_sockets=setup_sockets,
-                             setup_scope=setup_scope, node_ids=node_ids)
+                             pfcp_associations, physical_transport, identity_sockets=identity_sockets,
+                             identity_scope=identity_scope, node_ids=node_ids)
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
                 scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])
