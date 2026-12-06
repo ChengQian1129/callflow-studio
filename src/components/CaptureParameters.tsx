@@ -622,6 +622,9 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
             </div>)}
           {capture.sipParticipants?.caller && <div>SIP From · {capture.sipParticipants.caller}</div>}
           {capture.sipParticipants?.callee && <div>SIP To · {capture.sipParticipants.callee}</div>}
+          {capture.sipParticipants?.cancelledRequest && <div>
+            CANCEL targets INVITE · frame {capture.sipParticipants.cancelledRequest.frame}
+          </div>}
           {capture.sipParticipants?.forwarder && <div>
             Forwarded by {capture.sipParticipants.forwarder.sent.label} · frames {capture.sipParticipants.forwarder.received.frame}, {capture.sipParticipants.forwarder.sent.frame}
           </div>}

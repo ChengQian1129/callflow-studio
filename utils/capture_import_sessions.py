@@ -136,6 +136,9 @@ def build_sip_sessions(messages, declared_origins=()):
             invite = matching[0]
             root = roots[invite['id']]
             cancellations[invite['id']].add(tuple(message['order']))
+            message.setdefault('sipParticipants', {})['cancelledRequest'] = {
+                'messageId': invite['id'], 'frame': invite['packetLocations'][0]['frame'],
+            }
             members[root].update((item['id'], item) for item in by_transaction.get(sip.get('transactionId'), [message]))
         elif sip['method'] not in ('REGISTER', 'OPTIONS', 'CANCEL') and (key := dialog(message)):
             matches = dialog_roots.get(key, {})
