@@ -225,8 +225,18 @@ def ngap_roles(proto):
         for message in messages:
             if fields(proto, 'ngap.' + message + '_element'):
                 return source, target, message
-    # TS 38.413 sections 8.3.2–8.3.3 and 8.6.2.2.
-    for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete', 'UERadioCapabilityInfoIndication'):
+    # TS 38.413 V17.9.0 §§9.2.13.1–9.2.13.5. Capability check and ID mapping
+    # have opposite initiators.
+    for source, target, messages in (
+        ('AMF', 'NG-RAN', ('UERadioCapabilityCheckRequest', 'UERadioCapabilityIDMappingResponse')),
+        ('NG-RAN', 'AMF', ('UERadioCapabilityInfoIndication', 'UERadioCapabilityCheckResponse',
+                           'UERadioCapabilityIDMappingRequest')),
+    ):
+        for message in messages:
+            if fields(proto, 'ngap.' + message + '_element'):
+                return source, target, message
+    # TS 38.413 sections 8.3.2–8.3.3.
+    for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete'):
         if fields(proto, 'ngap.' + message + '_element'):
             return 'NG-RAN', 'AMF', message
     if fields(proto, 'ngap.UEContextReleaseCommand_element'):
