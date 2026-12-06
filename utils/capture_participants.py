@@ -5,7 +5,7 @@ from ipaddress import ip_address
 import json
 import re
 
-from lab_capture import fields
+from lab_capture import field, fields
 
 
 CONFIG_LIMIT = 64 * 1024
@@ -990,11 +990,13 @@ DIAMETER_PEER_PURPOSES = {
     ('16777251', '318'): 'Authentication',
     ('16777216', '301'): 'ServerAssignment',
     ('16777216', '302'): 'LocationQuery',
+    ('16777216', '303'): 'MultimediaAuthentication',
 }
 DIAMETER_ROLE_EVIDENCE = {
     'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
     'ServerAssignment': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
     'LocationQuery': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
+    'MultimediaAuthentication': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
 }
 
 
@@ -1042,6 +1044,17 @@ def diameter_peer_message(proto, node_ids):
             matching = fields(proto, 'diameter.E-UTRAN-Vector')
             if not matching or fields(proto, 'diameter.UTRAN-Vector') or fields(proto, 'diameter.GERAN-Vector'):
                 return None
+        field_id = node_ids[matching[0]]
+    elif purpose == 'MultimediaAuthentication':
+        # TS 29.228 clause 6.3. Require the IMS authentication data at
+        # the upper AVP level on both sides of the successful exchange.
+        if fields(proto, 'diameter.Experimental-Result-Code'):
+            return None
+        matching = [avp for avp in proto.findall('field[@name="diameter.avp"]')
+                    if field(avp, 'diameter.avp.code') == '612'
+                    and field(avp, 'diameter.avp.vendorId') == '10415']
+        if not matching or (request == 'True' and not unique('Server-Name')):
+            return None
         field_id = node_ids[matching[0]]
     elif purpose in ('ServerAssignment', 'LocationQuery'):
         # TS 29.228 clauses 6.1.2 and 6.1.4. Successful location responses
@@ -1113,7 +1126,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     votes = defaultdict(dict)
     for purpose in DIAMETER_ROLE_EVIDENCE:
         for key, roles in _diameter_peer_evidence(messages, purpose, diameter_peers).items():
-            votes[key].update(roles)
+            for role, witness in roles.items():
+                votes[key].setdefault(role, witness)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
