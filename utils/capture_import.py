@@ -782,16 +782,23 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
             if name == 'pfcp':
+                tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
+                if tags:
+                    # Ambiguous tags cannot contribute to another packet's scope.
+                    meta['_pfcpPathVlans'] = (
+                        tuple(int(tag[0].get('show')) for tag in tags)
+                        if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
+                               and int(tag[0].get('show')) <= 4095 for tag in tags)
+                        else ('unresolved', frame)
+                    )
+                scope = (section or '', locators['interfaceId'], meta.get('_pfcpPathVlans', ()))
                 setup_sockets = None
                 setup_scope = None
-                pfcp_scope = (section or '', locators['interfaceId'])
                 if parents.get(proto) is packet and field(proto, 'pfcp.msg_type') in ('5', '6'):
-                    predecessors = protos[:index]
-                    setup_sockets = observed_transport_sockets(predecessors, physical_transport, node_ids)
-                    vlans = tuple(field(layer, 'vlan.id') for layer in predecessors if layer.get('name') == 'vlan')
-                    if all(vlans) and packet.find('.//proto[@name="_ws.malformed"]') is None:
-                        setup_scope = (*pfcp_scope, vlans)
-                collect_pfcp(proto, meta, pfcp_exchanges, pfcp_scope,
+                    setup_sockets = observed_transport_sockets(protos[:index], physical_transport, node_ids)
+                    if 'unresolved' not in scope[2] and packet.find('.//proto[@name="_ws.malformed"]') is None:
+                        setup_scope = scope
+                collect_pfcp(proto, meta, pfcp_exchanges, scope,
                              pfcp_associations, physical_transport, setup_sockets=setup_sockets,
                              setup_scope=setup_scope, node_ids=node_ids)
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
@@ -829,6 +836,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             meta['_ss7Vlans'] = ss7_vlans
             if nas_bound_to_carrier:
                 meta['_nasBoundToCarrier'] = True
+            local_roles = None
             if name in ('ngap', 's1ap'):
                 if name == 'ngap':
                     meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
@@ -841,6 +849,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         meta['_s1Association'] = association
                     roles = s1ap_roles(proto)
                     bare_profile, bare_encap = S1AP_PROFILE, S1AP_ENCAPSULATION
+                if roles:
+                    local_roles = (roles, node_ids[proto])
                 if roles and association:
                     access_witnesses[identity] = roles
                 elif (roles and bare_profile in decoder_profiles and locators['encapsulationType'] == bare_encap
@@ -848,10 +858,25 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                       and parents.get(proto) is packet and proto.get('pos') == '0'
                       and proto.get('size') == field(packet, 'frame.cap_len')
                       and proto.find('.//proto[@name="_ws.malformed"]') is None):
-                    meta['_logicalRoles'] = (roles, node_ids[proto])
+                    meta['_logicalRoles'] = local_roles
+            elif name in ('f1ap', 'e1ap'):
+                association = _sctp_association(physical_transport, locators)
+                if association:
+                    meta['_splitRanAssociation'] = association
+                if observed := split_ran_roles(proto):
+                    roles, witness = observed
+                    local_roles = (roles, node_ids[witness])
+                    if association:
+                        access_witnesses[identity] = roles
+                    elif physical_transport is None and not (meta['src'] or meta['dst']):
+                        exported = fields(packet, 'exported_pdu.prot_name')
+                        bare = locators['encapsulationType'] == BARE_SPLIT_RAN_ENCAPSULATIONS[name]
+                        if bare or [node.get('show') for node in exported] == [name]:
+                            meta['_logicalRoles'] = local_roles
             if (parents.get(proto) is packet and physical_transport is not None
                     and outer_icmp is None
-                    and (name in ('ngap', 's1ap', 'x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
+                    and (name in ('ngap', 's1ap', 'x2ap', 'xnap', 'f1ap', 'e1ap')
+                         or name == 'sctp' and proto is physical_transport
                          or proto in adaptation_messages)):
                 layers = protos[:protos.index(physical_transport) + 1] if proto in adaptation_messages else (
                     protos[:index + 1] if name == 'sctp' else protos[:index])
@@ -863,13 +888,13 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     association = _sctp_association(physical_transport, locators)
                     port_fields = [fields(physical_transport, f'sctp.{side}port') for side in ('src', 'dst')]
                     addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
-                    if (name in ('ngap', 's1ap') and roles and node_config is None
+                    if (local_roles and node_config is None
                             and [node.get('show') for node in fields(physical_transport, 'sctp.assoc_index')] == ['65535']
                             and len(packet.findall(f'./proto[@name="{name}"]')) == 1
                             and all(len(items) == 1 for items in port_fields + addresses)
                             and proto.find('.//proto[@name="_ws.malformed"]') is None):
                         # The message establishes roles for this observation only.
-                        meta['_logicalRoles'] = (roles, node_ids[proto])
+                        meta['_logicalRoles'] = local_roles
                         meta['_logicalRoleReason'] = 'SCTP association unavailable'
                     if ((association or name == 'sctp' or proto in adaptation_messages)
                             and all(len(items) == 1 for items in port_fields + addresses)
@@ -905,19 +930,6 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                                 side: {'name': role, 'fieldId': node_ids[witness]}
                                 for side, role in zip(('source', 'target'), roles)
                             }
-            if name in ('f1ap', 'e1ap'):
-                association = _sctp_association(physical_transport, locators)
-                if association:
-                    meta['_splitRanAssociation'] = association
-                if observed := split_ran_roles(proto):
-                    roles, witness = observed
-                    if association:
-                        access_witnesses[identity] = roles
-                    elif physical_transport is None and not (meta['src'] or meta['dst']):
-                        exported = fields(packet, 'exported_pdu.prot_name')
-                        bare = locators['encapsulationType'] == BARE_SPLIT_RAN_ENCAPSULATIONS[name]
-                        if bare or [node.get('show') for node in exported] == [name]:
-                            meta['_logicalRoles'] = (roles, node_ids[witness])
             if recorded_radio and name == 'nr-rrc':
                 radio = nr_radio_observation(proto, parents, locators, recorded_radio, radio_epochs)
                 if radio:

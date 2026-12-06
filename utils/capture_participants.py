@@ -375,28 +375,34 @@ def s1ap_roles(proto):
 
 
 SPLIT_RAN_DIRECTIONS = {
-    # TS 38.473 V19.3.0 sections 8.2.3, 8.3.1–8.3.4, 8.4.1–8.4.3 and 8.5.1.
+    # TS 38.473 V19.3.0 sections 8.2.3–8.2.5, 8.3.1–8.3.5, 8.4.1–8.4.3, 8.5.1 and 8.7.1.
     # Section 8.2.8 permits either end to initiate F1 Removal.
     'f1ap': (('gNB-DU', 'gNB-CU'), {
         'F1SetupRequest', 'InitialULRRCMessageTransfer', 'ULRRCMessageTransfer',
         'UEContextSetupResponse', 'UEContextSetupFailure', 'UEContextReleaseRequest',
         'UEContextReleaseComplete', 'UEContextModificationResponse',
-        'UEContextModificationFailure', 'WriteReplaceWarningResponse',
+        'UEContextModificationFailure', 'UEContextModificationRequired', 'WriteReplaceWarningResponse',
+        'GNBDUConfigurationUpdate', 'GNBCUConfigurationUpdateAcknowledge', 'GNBCUConfigurationUpdateFailure',
     }, {
         'F1SetupResponse', 'F1SetupFailure', 'DLRRCMessageTransfer',
         'UEContextSetupRequest', 'UEContextReleaseCommand', 'UEContextModificationRequest',
-        'WriteReplaceWarningRequest',
+        'UEContextModificationConfirm', 'UEContextModificationRefuse', 'WriteReplaceWarningRequest',
+        'GNBCUConfigurationUpdate', 'GNBDUConfigurationUpdateAcknowledge', 'GNBDUConfigurationUpdateFailure', 'Paging',
     }),
-    # TS 38.463 V16.9.0 sections 8.2.3–8.2.4 and 8.3.1–8.3.5.
+    # TS 38.463 V16.9.0 sections 8.2.3–8.2.6 and 8.3.1–8.3.5.
     'e1ap': (('gNB-CU-UP', 'gNB-CU-CP'), {
         'GNB_CU_UP_E1SetupRequest', 'GNB_CU_CP_E1SetupResponse', 'GNB_CU_CP_E1SetupFailure',
         'BearerContextSetupResponse', 'BearerContextSetupFailure', 'BearerContextModificationResponse',
         'BearerContextModificationFailure', 'BearerContextModificationRequired',
         'BearerContextReleaseComplete', 'BearerContextReleaseRequest',
+        'GNB_CU_UP_ConfigurationUpdate', 'GNB_CU_CP_ConfigurationUpdateAcknowledge',
+        'GNB_CU_CP_ConfigurationUpdateFailure',
     }, {
         'GNB_CU_CP_E1SetupRequest', 'GNB_CU_UP_E1SetupResponse', 'GNB_CU_UP_E1SetupFailure',
         'BearerContextSetupRequest', 'BearerContextModificationRequest',
         'BearerContextModificationConfirm', 'BearerContextReleaseCommand',
+        'GNB_CU_CP_ConfigurationUpdate', 'GNB_CU_UP_ConfigurationUpdateAcknowledge',
+        'GNB_CU_UP_ConfigurationUpdateFailure',
     }),
 }
 
@@ -515,8 +521,8 @@ def split_ran_roles(proto):
     kind, name, witness = message
     if name not in upstream and name not in downstream:
         return None
-    expected = ('successfulOutcome' if name.endswith(('Response', 'Complete', 'Confirm')) else
-                'unsuccessfulOutcome' if name.endswith('Failure') else 'initiatingMessage')
+    expected = ('successfulOutcome' if name.endswith(('Response', 'Complete', 'Confirm', 'Acknowledge')) else
+                'unsuccessfulOutcome' if name.endswith(('Failure', 'Refuse')) else 'initiatingMessage')
     if kind != expected:
         return None
     roles = direction if name in upstream else direction[::-1]
@@ -1022,7 +1028,9 @@ def _selectors(message, direction, carrier):
             'sectionNumber': location.get('sectionNumber') or '0',
             'interfaceId': location.get('interfaceId') or '0', 'connection': connection,
             **({'sctpPathVlans': message['_sctpPathVlans']}
-               if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'SCTP') and message.get('_sctpPathVlans') else {}),
+               if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'F1AP', 'E1AP', 'SCTP')
+               and message.get('_sctpPathVlans') else {}),
+            **({'pfcpPathVlans': message['_pfcpPathVlans']} if '_pfcpPathVlans' in message else {}),
             **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
                 'networkAppearance': point_codes.get('networkAppearance', ''),
                 'pointCodeVlans': message.get('_ss7Vlans', ())}
@@ -1356,6 +1364,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_ss7Association', None)
         message.pop('_sctpControlAssociation', None)
         message.pop('_sctpPathVlans', None)
+        message.pop('_pfcpPathVlans', None)
         message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
         message['nodeParticipants'] = projected
