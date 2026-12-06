@@ -393,7 +393,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
     decoder_profiles = (decoder_profile,) if isinstance(decoder_profile, str) else decoder_profile
     messages, http_groups, sip_groups, unknown = [], {}, {}, {}
     access_witnesses, pfcp_exchanges, pfcp_associations = {}, {}, {}
-    diameter_fragments = {}
+    diameter_fragments, capture_domains = {}, {}
     template_fields = frozenset(fxt['fields']) if fxt else frozenset()
     program = profile_program(analysis_profile) if analysis_profile else None
     template_sessions = TemplateSessions(program) if program and program.sessions else None
@@ -558,6 +558,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         section = field(packet, 'frame.section_number')
         if section:
             locators['sectionNumber'] = section
+        vlan_stack = _observed_vlan_stack(packet)
+        capture_domain = (section, locators['interfaceId'], vlan_stack if vlan_stack is not None else ('unresolved', frame))
+        capture_domains[frame] = capture_domain
         prior_diameter_fragments = diameter_fragments.pop(frame, {})
         fragment_path = None
         if physical_transport is not None and physical_transport.find('.//field[@name="sctp.reassembled_in"]') is not None:
@@ -794,16 +797,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     meta['templateFieldIds'] = selected
             if proto in template_matches:
                 record_template(meta, template_matches[proto], template_scope, template_packet, timestamp, node_ids, frame)
-            if name in ('sip', 'pfcp', 'gtpv2'):
-                tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
-                if tags:
-                    # Ambiguous tags cannot contribute to another packet's scope.
-                    meta['_udpTcpPathVlans'] = (
-                        tuple(int(tag[0].get('show')) for tag in tags)
-                        if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
-                               and int(tag[0].get('show')) <= 4095 for tag in tags)
-                        else ('unresolved', frame)
-                    )
+            if name in ('sip', 'pfcp', 'gtpv2', 'diameter') and capture_domain[2]:
+                # Ambiguous tags cannot contribute to another packet's scope.
+                meta['_udpTcpPathVlans'] = capture_domain[2]
             if name == 'sip':
                 if parents.get(proto) is packet and (sockets := sip_message_sockets(proto, protos[:index], physical_transport, node_ids)):
                     meta['_sipMessageSockets'] = sockets
@@ -848,6 +844,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'),
                             (socket['fieldIds'][1] for socket in sockets)))
                         if ((transport_name == 'tcp' or association)
+                                and vlan_stack is not None
+                                and all(capture_domains.get(number) == capture_domain for number in packet_frames)
                                 and packet.find('.//proto[@name="_ws.malformed"]') is None):
                             if peer_message := diameter_peer_message(proto, node_ids):
                                 purpose, witness = peer_message
@@ -1569,6 +1567,14 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
     return {}
 
 
+def _observed_vlan_stack(packet):
+    tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
+    if not all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
+               and int(tag[0].get('show')) <= 4095 for tag in tags):
+        return None
+    return tuple(int(tag[0].get('show')) for tag in tags)
+
+
 def _diameter_fragment_path(packet, transport, carrier, location):
     if carrier['transport'] != 'SCTP' or transport not in list(packet):
         return None
@@ -1587,7 +1593,9 @@ def _diameter_fragment_path(packet, transport, carrier, location):
     )
     if any(len(fields(layer, name)) != 1 for layer, names in fields_by_layer for name in names):
         return None
-    tags = tuple(field(layer, 'vlan.id') for layer in transport_layers if layer.get('name') == 'vlan')
+    tags = _observed_vlan_stack(packet)
+    if tags is None:
+        return None
     return (association['scope'], tags, carrier['src'], carrier['dst'], carrier['src_port'],
             carrier['dst_port'], field(transport, 'sctp.verification_tag'))
 
