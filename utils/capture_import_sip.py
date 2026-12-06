@@ -1,5 +1,6 @@
 """SIP transaction observations extracted from one decoded capture."""
 from ipaddress import ip_address
+from collections import defaultdict
 import re
 
 from lab_capture import field, fields
@@ -114,6 +115,42 @@ def collect_sip(proto, message, groups, scope):
                        to_tag if method != 'INVITE' else '', caller, callee),
             'vias': tuple(vias), 'caller': caller, 'callee': callee,
         }
+
+
+def scope_sip_vlans(messages, groups):
+    observed = defaultdict(set)
+    tagged_messages = []
+    for message in messages:
+        if not (call_id := message.get('sip', {}).get('callId')):
+            continue
+        location = message['packetLocations'][0]
+        call = (location.get('sectionNumber'), location['interfaceId'], call_id)
+        tags = message.pop('_udpTcpPathVlans', ())
+        if tags and all(isinstance(tag, int) for tag in tags):
+            observed[call].add(tags)
+        tagged_messages.append((message, call, tags))
+
+    # Separate calls with affirmative evidence of distinct tagged domains.
+    # A sole tag and untagged copies can be two views of one SIP exchange.
+    contested_calls = {call for call, tags in observed.items() if len(tags) > 1}
+    scopes = {}
+    for message, call, tags in tagged_messages:
+        ambiguous = tags and tags[0] == 'unresolved'
+        if call not in contested_calls and not ambiguous:
+            continue
+        scopes[message['id']] = scope = (*call[:2], tags)
+        message['_udpTcpPathVlans'] = tags
+        for field_name, key in (('_sipSession', 'key'), ('_sipPath', 'dialog')):
+            if evidence := message.get(field_name):
+                evidence[key] = (scope, *evidence[key][1:])
+    if not scopes:
+        return groups
+    scoped_groups = {}
+    for key, entries in groups.items():
+        for entry in entries:
+            scope = scopes.get(entry[0]['id'], key[0])
+            scoped_groups.setdefault((scope, *key[1:]), []).append(entry)
+    return scoped_groups
 
 
 def link_sip_transactions(groups):

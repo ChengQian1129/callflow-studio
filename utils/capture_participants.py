@@ -1000,7 +1000,7 @@ def _selectors(message, direction, carrier):
             **({'sctpPathVlans': message['_sctpPathVlans']}
                if protocol in ('NGAP', 'S1AP', 'X2AP', 'XNAP', 'F1AP', 'E1AP', 'SCTP')
                and message.get('_sctpPathVlans') else {}),
-            **({'pfcpPathVlans': message['_pfcpPathVlans']} if '_pfcpPathVlans' in message else {}),
+            **({'udpTcpPathVlans': message['_udpTcpPathVlans']} if '_udpTcpPathVlans' in message else {}),
             **({'pointCode': point_code, 'pointCodeDomain': point_codes['domain'],
                 'networkAppearance': point_codes.get('networkAppearance', ''),
                 'pointCodeVlans': message.get('_ss7Vlans', ())}
@@ -1326,7 +1326,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_ss7Association', None)
         message.pop('_sctpControlAssociation', None)
         message.pop('_sctpPathVlans', None)
-        message.pop('_pfcpPathVlans', None)
+        message.pop('_udpTcpPathVlans', None)
         message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
         message['nodeParticipants'] = projected
