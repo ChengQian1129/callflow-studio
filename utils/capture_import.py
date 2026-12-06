@@ -567,7 +567,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         outer_icmp = next((layer for layer in protos if layer.get('name') in ('icmp', 'icmpv6')), None)
         adaptation_messages = set()
         if outer_icmp is None and physical_transport is not None and physical_transport.get('name') == 'sctp':
-            adaptation_messages = _sctp_adaptation_layers(packet, decoder_profile)
+            adaptation_messages = _sctp_adaptation_layers(packet, decoder_profile, frame)
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
             if name in ('icmp', 'icmpv6') and (proto is not outer_icmp or parents.get(proto) is not packet):
@@ -996,23 +996,40 @@ def _ngap_observation(proto, transport, location):
     return result
 
 
-def _sctp_adaptation_layers(packet, decoder_profile):
+def _sctp_adaptation_layers(packet, decoder_profile, frame):
     candidates = [proto for proto in packet.findall('proto') if proto.get('name') in SCTP_ADAPTATION_PPIDS]
     if not candidates:
         return set()
     # RFC 3331, RFC 4165 and RFC 4666 assign the SCTP adaptation PPIDs.
     # Bind each decoded adaptation layer to its complete DATA payload.
     payloads = {}
+    reassemblies = []
     allow_m3ua_ppid0 = decoder_profile == M3UA_PPID0_PROFILE
     for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]'):
         length, pos = field(chunk, 'sctp.chunk_length'), chunk.get('pos', '')
         ppid = field(chunk, 'sctp.data_payload_proto_id')
         if (field(chunk, 'sctp.chunk_type') == '0'
                 and (ppid in SCTP_ADAPTATION_PPIDS.values() or ppid == '0' and allow_m3ua_ppid0)
-                and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
-                and re.fullmatch(r'[0-9]{1,5}', length) and 24 <= int(length) <= 65535
+                and re.fullmatch(r'[0-9]{1,5}', length) and 17 <= int(length) <= 65535
                 and re.fullmatch(r'[0-9]{1,9}', pos)):
-            payloads.setdefault(str(int(pos) + 16), []).append((ppid, str(int(length) - 16)))
+            if field(chunk, 'sctp.data_e_bit') != 'True':
+                continue
+            first = field(chunk, 'sctp.data_b_bit')
+            if first == 'True' and int(length) >= 24:
+                payloads.setdefault(str(int(pos) + 16), []).append((ppid, str(int(length) - 16)))
+            elif first == 'False' and ppid in ('0', '3') and (
+                    header := _m3ua_reassembled_header(chunk, frame, int(pos) + 16, int(length) - 16)):
+                reassemblies.append(header)
+    # Reassembled layer offsets start at zero in a separate buffer.
+    # Multiple reassemblies in one frame would make that offset ambiguous.
+    if len(packet.findall('.//field[@name="sctp.fragments"]')) == 1:
+        reassembled = [proto for proto in candidates if proto.get('pos') == '0']
+        if len(reassembled) == len(reassemblies) == 1 and reassembled[0].get('name') == 'm3ua':
+            header = reassemblies[0]
+            decoded = tuple(field(reassembled[0], 'm3ua.' + key)
+                            for key in ('version', 'message_class', 'message_type', 'message_length'))
+            if decoded == tuple(str(value) for value in header[1:]):
+                payloads['0'] = [(header[0], decoded[-1])]
     messages = set()
     for proto in candidates:
         name = proto.get('name')
@@ -1039,6 +1056,30 @@ def _sctp_adaptation_layers(packet, decoder_profile):
                 or kind == '2' and int(size) >= 20 and len(fields(proto, 'm2pa.status')) == 1):
             messages.add(proto)
     return messages
+
+
+def _m3ua_reassembled_header(chunk, frame, payload_start, payload_length):
+    groups = chunk.findall('field[@name="sctp.fragments"]')
+    if len(groups) != 1 or groups[0].get('pos') != str(payload_start):
+        return None
+    fragments = groups[0].findall('field[@name="sctp.fragment"]')
+    if (len(fragments) < 2 or fragments[-1].get('show') != str(frame)
+            or fragments[-1].get('size') != str(payload_length)):
+        return None
+    total = 0
+    header = b''
+    for fragment in fragments:
+        number, size, value = (fragment.get(key, '') for key in ('show', 'size', 'value'))
+        if (not re.fullmatch(r'[0-9]{1,9}', number) or not 1 <= int(number) <= frame
+                or not re.fullmatch(r'[0-9]{1,5}', size) or int(size) < 1
+                or len(value) != 2 * int(size) or not re.fullmatch(r'[0-9a-fA-F]+', value)):
+            return None
+        total += int(size)
+        if len(header) < 8:
+            header += bytes.fromhex(value[:2 * (8 - len(header))])
+    if len(header) == 8 and int.from_bytes(header[4:], 'big') == total:
+        return field(chunk, 'sctp.data_payload_proto_id'), header[0], header[2], header[3], total
+    return None
 
 
 def _sctp_association(transport, location):
