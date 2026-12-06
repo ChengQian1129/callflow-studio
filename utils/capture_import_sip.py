@@ -105,7 +105,7 @@ def collect_sip(proto, message, groups, scope):
         return
     # The response may come through a local shim. Request-side peer identity
     # still distinguishes conflicting observations of a reused transaction key.
-    signature = (uri, to_tag, message['sourceKey'], message['targetKey'])
+    signature = (uri, to_tag, message['sourceKey'], message['targetKey'], tuple(vias))
     groups.setdefault(key, []).append((message, to_tag, signature))
     if ((method == 'INVITE' or (not status and method != 'CANCEL')) and caller and callee
             and all(hop_branch.startswith('z9hG4bK') and hop_host for hop_branch, hop_host, _, _ in vias)):
@@ -122,9 +122,11 @@ def link_sip_transactions(groups):
                     if 'status' not in message['sip']]
         if not requests or len({signature for _, _, signature in requests}) != 1:
             continue
-        request, to_tag, _ = requests[0]
-        responses = [message for message, tag, _ in observations if 'status' in message['sip']
-                     and message['order'] > request['order'] and (not to_tag or tag == to_tag)]
+        request, to_tag, request_signature = requests[0]
+        request_vias = request_signature[-1]
+        responses = [message for message, tag, signature in observations if 'status' in message['sip']
+                     and signature[-1] == request_vias and message['order'] > request['order']
+                     and (not to_tag or tag == to_tag)]
         statuses = sorted({message['sip']['status'] for message in responses
                            if int(message['sip']['status']) >= 200})
         members = [*(item[0] for item in requests), *responses]
