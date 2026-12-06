@@ -308,7 +308,8 @@ SPLIT_RAN_DIRECTIONS = {
 
 def _ran_pdu_message(proto):
     protocol = proto.get('name')
-    pdus = fields(proto, f'{protocol}.{protocol.upper()}_PDU')
+    pdu_name = 'XnAP' if protocol == 'xnap' else protocol.upper()
+    pdus = fields(proto, f'{protocol}.{pdu_name}_PDU')
     if len(pdus) != 1 or len(pdus[0]) != 1:
         return None
     wrapper, = pdus[0]
@@ -326,17 +327,32 @@ def _ran_pdu_message(proto):
     return kind, name, witness
 
 
-def x2ap_procedure_roles(proto):
+RAN_PROCEDURE_DIRECTIONS = {
     # TS 36.423 V18.4.0 sections 8.7.4.2–8.7.4.3, SgNB Addition Preparation.
-    if not (message := _ran_pdu_message(proto)):
-        return None
-    kind, name, witness = message
-    directions = {
+    'x2ap': {
         ('initiatingMessage', 'SgNBAdditionRequest'): ('MeNB', 'SgNB'),
         ('successfulOutcome', 'SgNBAdditionRequestAcknowledge'): ('SgNB', 'MeNB'),
         ('unsuccessfulOutcome', 'SgNBAdditionRequestReject'): ('SgNB', 'MeNB'),
-    }
-    if roles := directions.get((kind, name)):
+    },
+    # TS 38.423 V18.9.0 sections 8.2.1, 8.2.2, 8.2.4 and 8.2.12.
+    'xnap': {
+        ('initiatingMessage', 'HandoverRequest'): ('Source NG-RAN node', 'Target NG-RAN node'),
+        ('successfulOutcome', 'HandoverRequestAcknowledge'): ('Target NG-RAN node', 'Source NG-RAN node'),
+        ('unsuccessfulOutcome', 'HandoverPreparationFailure'): ('Target NG-RAN node', 'Source NG-RAN node'),
+        ('initiatingMessage', 'SNStatusTransfer'): ('Source NG-RAN node', 'Target NG-RAN node'),
+        ('initiatingMessage', 'RetrieveUEContextRequest'): ('New NG-RAN node', 'Old NG-RAN node'),
+        ('successfulOutcome', 'RetrieveUEContextResponse'): ('Old NG-RAN node', 'New NG-RAN node'),
+        ('unsuccessfulOutcome', 'RetrieveUEContextFailure'): ('Old NG-RAN node', 'New NG-RAN node'),
+        ('initiatingMessage', 'RetrieveUEContextConfirm'): ('New NG-RAN node', 'Old NG-RAN node'),
+    },
+}
+
+
+def ran_peer_procedure_roles(proto):
+    if not (message := _ran_pdu_message(proto)):
+        return None
+    kind, name, witness = message
+    if roles := RAN_PROCEDURE_DIRECTIONS[proto.get('name')].get((kind, name)):
         return roles, witness
     return None
 
@@ -850,7 +866,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     unknown = 0
     for message, keys, radio_witness in bindings:
         projected = {}
-        procedure_roles = message.pop('_x2apProcedureRoles', {})
+        procedure_roles = message.pop('_ranPeerProcedureRoles', {})
         for side, key in keys.items():
             lane, label, proof = cache[key]
             if lane in conflicts:
