@@ -855,7 +855,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if roles := s1ap_roles(proto):
                     access_witnesses[identity] = roles
             if (parents.get(proto) is packet and physical_transport is not None
-                    and (name in ('x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
+                    and outer_icmp is None
+                    and (name in ('ngap', 's1ap', 'x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
                          or proto in adaptation_messages)):
                 layers = protos[:protos.index(physical_transport) + 1] if proto in adaptation_messages else (
                     protos[:index + 1] if name == 'sctp' else protos[:index])
@@ -895,7 +896,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             meta['_splitRanAssociation'] = association
                         if name == 'xnap' and (handover := xn_handover_observation(proto, node_ids)):
                             meta['_xnHandover'] = handover
-                        if observed := ran_peer_procedure_roles(proto):
+                        if name in ('x2ap', 'xnap') and (observed := ran_peer_procedure_roles(proto)):
                             roles, witness = observed
                             meta['_ranPeerProcedureRoles'] = {
                                 side: {'name': role, 'fieldId': node_ids[witness]}
