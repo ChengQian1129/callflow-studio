@@ -5,12 +5,11 @@ import re
 from lab_capture import field, fields
 
 
-def sip_response_sockets(proto, layers, transport, node_ids):
-    status = fields(proto, 'sip.Status-Code')
-    if len(status) != 1 or fields(proto, 'sip.Method'):
-        return None
-    status, = status
-    if not re.fullmatch(r'[1-6][0-9]{2}', status.get('show', '')):
+def sip_message_sockets(proto, layers, transport, node_ids):
+    statuses = [node.get('show', '') for node in fields(proto, 'sip.Status-Code')]
+    methods = [node.get('show', '') for node in fields(proto, 'sip.Method')]
+    is_cancel = methods == ['CANCEL'] and not statuses
+    if not is_cancel and (methods or len(statuses) != 1 or not re.fullmatch(r'[1-6][0-9]{2}', statuses[0])):
         return None
     networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
     transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
@@ -38,7 +37,7 @@ def sip_response_sockets(proto, layers, transport, node_ids):
         host = f'[{address}]' if address.version == 6 else str(address)
         sockets.append({'label': f'{host}:{port}', 'transport': protocol.upper(),
                         'fieldIds': [node_ids[address_field], node_ids[port_field]]})
-    return status.get('show'), sockets
+    return (None if is_cancel else statuses[0]), sockets
 
 
 def via_hops(proto):
@@ -164,7 +163,7 @@ def label_sip_participants(messages):
     requests, rewritten_candidates, responses, members = {}, {}, {}, []
     for message in messages:
         path = message.pop('_sipPath', None)
-        observed = message.pop('_sipResponseSockets', None)
+        observed = message.pop('_sipMessageSockets', None)
         sip = message.get('sip', {})
         status = observed[0] if observed else sip.get('status')
         if status:
@@ -175,6 +174,9 @@ def label_sip_participants(messages):
                 source, target = observed[1]
                 message['sipParticipants']['responseSender']['socket'] = source
                 message['sipParticipants']['responseReceiver'] = {**witness(message, 'target'), 'socket': target}
+        elif observed:
+            source, target = observed[1]
+            message['sipParticipants'] = {'cancelHop': {'source': source, 'target': target}}
         transaction = sip.get('transactionId')
         if transaction and sip.get('method') == 'INVITE' and message.get('_sipSession'):
             if int(sip.get('status', '0')) >= 200:
