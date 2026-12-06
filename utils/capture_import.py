@@ -1191,7 +1191,7 @@ def _diameter_tcp_probe(packet):
             and int(raw[2:8], 16) * 2 == len(raw) and len(raw) % 8 == 0)
 
 
-def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
+def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, diameter_sctp_frames=None):
     """Count eligible frames and the subset confirmed by a candidate decode."""
     counts = {}
     parser = ET.iterparse(pdml, events=('start', 'end'))
@@ -1213,6 +1213,8 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
                   and field(chunk, 'sctp.data_payload_proto_id') == '0']
         if chunks:
             eligible.extend(_AUTO_SCTP_PROFILES)
+            if diameter_sctp_frames is not None and packet.find('proto[@name="diameter"]') is not None:
+                diameter_sctp_frames.add(frame)
         udp = packet.find('proto[@name="udp"]')
         payload = udp.find('field[@name="udp.payload"]') if udp is not None else None
         raw = payload.get('value', '') if payload is not None else ''
@@ -1275,12 +1277,14 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
     return counts
 
 
-def _auto_decode(decoded, available, run_decoder, cancelled, eligible):
+def _auto_decode(decoded, available, run_decoder, cancelled, eligible, *, scoped_sctp=False):
     trial = decoded.with_name('candidate.pdml')
     first_output = decoded.with_name('confirmed.pdml')
     first_profile = None
     selected = {}
     for group in _AUTO_PROFILE_GROUPS:
+        if scoped_sctp and group == _AUTO_SCTP_PROFILES:
+            continue
         confirmed = {}
         for candidate in group:
             if candidate not in available or candidate not in eligible:
@@ -1346,7 +1350,7 @@ def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output):
     merged.replace(decoded)
 
 
-def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, max_output):
+def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, max_output, *, preserve_frames=()):
     # Both alternatives use RFC 9260's unspecified PPID. Test each against
     # the same capture and retain a frame only where a single interpretation
     # passes the protocol and payload-boundary checks.
@@ -1360,6 +1364,7 @@ def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, 
         frames = set()
         if run_decoder(path, profile, [*arguments, *DECODER_PROFILES[profile][1]]):
             _auto_decoder_probe(path, cancelled, (profile,), confirmed_frames=frames)
+            frames.difference_update(preserve_frames)
         if frames:
             candidates[profile] = (path, digest, frames)
         else:
@@ -2098,15 +2103,21 @@ class CaptureImportStore:
             if requested == 'auto':
                 try:
                     available = self.preflight()['profiles']
-                    eligible = _auto_decoder_probe(decoded, projection_cancelled)
-                    selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible)
+                    diameter_sctp_frames = set()
+                    eligible = _auto_decoder_probe(decoded, projection_cancelled,
+                                                   diameter_sctp_frames=diameter_sctp_frames)
+                    # A capture-wide PPID 0 override can discard Diameter
+                    # observations already decoded on those DATA chunks.
+                    selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible,
+                                                     scoped_sctp=bool(diameter_sctp_frames))
                     if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
                         selected_profiles.update(_try_japanese_mtp3(
                             decoded, selected_profiles, run_decoder, projection_cancelled,
                             self.max_output))
                     if M3UA_PPID0_PROFILE in eligible and not selected_profiles.keys() & set(_AUTO_SCTP_PROFILES):
                         recovered, m3ua_ppid0_frames = _combine_sctp_decodes(
-                            decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output)
+                            decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output,
+                            preserve_frames=diameter_sctp_frames)
                         selected_profiles.update(recovered)
                 except ET.ParseError:
                     raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None
