@@ -50,7 +50,8 @@ export function previewRoleOnlyLanes(steps: readonly TestStep[]): ReadonlySet<st
       const endpoint = step[side];
       if (!endpoint) continue;
       const participant = step.capture?.nodeParticipants?.[side];
-      if (participant?.label === endpoint && participant.role && participant.reason === 'Transport endpoints unavailable') {
+      if (participant?.label === endpoint && participant.role
+        && (participant.reason === 'Transport endpoints unavailable' || participant.reason === 'SCTP association unavailable')) {
         roleOnly.add(endpoint);
       } else {
         other.add(endpoint);

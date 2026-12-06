@@ -846,6 +846,14 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     association = _sctp_association(physical_transport, locators)
                     port_fields = [fields(physical_transport, f'sctp.{side}port') for side in ('src', 'dst')]
                     addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
+                    if (name == 'ngap' and roles and node_config is None
+                            and [node.get('show') for node in fields(physical_transport, 'sctp.assoc_index')] == ['65535']
+                            and len(packet.findall('./proto[@name="ngap"]')) == 1
+                            and all(len(items) == 1 for items in port_fields + addresses)
+                            and proto.find('.//proto[@name="_ws.malformed"]') is None):
+                        # The message establishes roles for this observation only.
+                        meta['_logicalRoles'] = (roles, node_ids[proto])
+                        meta['_logicalRoleReason'] = 'SCTP association unavailable'
                     if ((association or name == 'sctp' or proto in adaptation_messages)
                             and all(len(items) == 1 for items in port_fields + addresses)
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
