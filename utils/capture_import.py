@@ -601,7 +601,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             excluded = proto in tunneled or nested_nas or rls_subtree or sbi_payload or access_payload or (recorded_radio and radio_marker)
             if excluded and proto not in template_matches:
                 continue
-            native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
+            # Q.713 Table 1 defines no message for type zero. A wrong MTP3
+            # routing label can expose this byte as the apparent SCCP type.
+            undefined_sccp = name == 'sccp' and field(proto, 'sccp.message_type') == '0x00'
+            native_ss7 = name != 'sccp' or (not undefined_sccp and not ss7_layers & {'gsm_map', 'ansi_map'})
             native_adaptation = name not in SCTP_ADAPTATION_PPIDS or proto in adaptation_messages
             native_sctp = name != 'sctp' or (
                 proto is physical_transport and parents.get(proto) is packet and outer_icmp is None
@@ -786,7 +789,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name in ('wpan', 'zbee_nwk', 'zbee_aps'):
                 if endpoints := zigbee_participants(proto, protos, node_ids):
                     meta['analysisParticipants'] = endpoints
-            if name in SS7_MESSAGES and (routing := ss7_message_carrier(
+            if not undefined_sccp and name in SS7_MESSAGES and (routing := ss7_message_carrier(
                     proto, ss7_carriers, ss7_bundled, direct=parents.get(proto) is packet)) is not None:
                 if codes := ss7_point_codes(routing, node_ids):
                     meta['_ss7PointCodes'] = codes
