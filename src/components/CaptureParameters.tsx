@@ -614,10 +614,14 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
         {capture.radioBearer && <p className="mt-3 break-words text-xs text-slate-700">{radioBearerLabel(capture.radioBearer)}</p>}
         {capture.nodeParticipants && <div className="mt-3 space-y-1 break-words text-xs text-slate-600">
           {Object.values(capture.nodeParticipants).map((node, index) =>
-            (node.evidence || node.declaration || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
+            (node.evidence || node.observedSocket || node.declaration || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
               {node.reason === 'Transport endpoints unavailable' ? node.role || node.label : node.label}{node.evidence ? ' · ' + node.evidence.basis + ' · frame ' + node.evidence.frame : ''}
               {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
               {node.evidence?.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}
+              {node.observedSocket ? ' · ' + node.observedSocket.transport + ' ' + node.observedSocket.label : ''}
+              {node.observedNodeId
+                ? ' · PFCP Node ID ' + node.observedNodeId.value + ' · frame ' + node.observedNodeId.frame
+                : node.observedSocket ? ' · PFCP Node ID unresolved' : ''}
               {node.declaration ? ' · ' + node.declaration.filename : ''}{node.reason === 'Transport endpoints unavailable' ? ' · Device instance unknown' : node.reason ? ' · ' + node.reason : ''}
             </div>)}
           {capture.sipParticipants?.caller && <div>SIP From · {capture.sipParticipants.caller}</div>}
