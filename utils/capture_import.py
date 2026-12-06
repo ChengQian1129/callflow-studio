@@ -80,7 +80,7 @@ PROTOCOLS = {
     'nas-5gs': 'NAS-5GS', 'nas-eps': 'NAS-EPS', 'pfcp': 'PFCP',
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
-    'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
+    'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management', 'm2pa': 'M2PA',
     'icmp': 'ICMP', 'icmpv6': 'ICMPv6', 'igmp': 'IGMP', 'pim': 'PIM', 'vrrp': 'VRRP',
     'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
@@ -203,6 +203,9 @@ def _label(proto):
             'field[@name="sctp.chunk"]/field[@name="sctp.chunk_type"]')]
         names = SCTP_ADDRESS_CHUNKS | SCTP_CONTROL_CHUNKS
         return ' / '.join(dict.fromkeys(names[kind] for kind in types if kind in names))
+    if name == 'm2pa':
+        status = message_label(proto, ['m2pa.status'], '').removeprefix('Link Status: ')
+        return f'M2PA Link Status · {status}' if status else 'M2PA Link Status'
     if name == 'pim':
         version = field(proto, 'pim.version')
         heading = f'PIMv{version}' if version in ('1', '2') else 'PIM'
@@ -539,6 +542,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         overlay = vxlan_context(protos)
         bluetooth_packet = None
         outer_icmp = next((layer for layer in protos if layer.get('name') in ('icmp', 'icmpv6')), None)
+        m2pa_statuses = (_m2pa_link_status_layers(packet) if outer_icmp is None and physical_transport is not None
+                        and physical_transport.get('name') == 'sctp' else set())
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
             if name in ('icmp', 'icmpv6') and (proto is not outer_icmp or parents.get(proto) is not packet):
@@ -569,6 +574,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if excluded and proto not in template_matches:
                 continue
             native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
+            native_m2pa = name != 'm2pa' or proto in m2pa_statuses
             native_sctp = name != 'sctp' or (
                 proto is physical_transport and parents.get(proto) is packet and outer_icmp is None
                 and bool(_label(proto))
@@ -576,7 +582,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             bearer = recorded_radio and is_bearer_pdu(proto)
             native = (name in PROTOCOLS and not (name == 'arp' and arp_sessions) or bearer
                       or (overlay and name == 'arp') or (name in BLUETOOTH_PROTOCOLS and not bluetooth_sessions))
-            fxt_only = excluded or not native_ss7 or not native_sctp or not native
+            fxt_only = excluded or not native_ss7 or not native_sctp or not native_m2pa or not native
             if fxt_only:
                 unknown[name] = unknown.get(name, 0) + 1
                 if proto not in template_matches:
@@ -772,8 +778,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if roles := s1ap_roles(proto):
                     access_witnesses[identity] = roles
             if (parents.get(proto) is packet and physical_transport is not None
-                    and (name in ('x2ap', 'xnap') or name == 'sctp' and proto is physical_transport)):
-                layers = protos[:index + 1] if name == 'sctp' else protos[:index]
+                    and (name in ('x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
+                         or proto in m2pa_statuses)):
+                layers = protos[:protos.index(physical_transport) + 1] if name == 'm2pa' else (
+                    protos[:index + 1] if name == 'sctp' else protos[:index])
                 networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
                 transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
                 if (len(networks) == 1 and transports == [physical_transport]
@@ -782,7 +790,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     association = _sctp_association(physical_transport, locators)
                     port_fields = [fields(physical_transport, f'sctp.{side}port') for side in ('src', 'dst')]
                     addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
-                    if ((association or name == 'sctp') and all(len(items) == 1 for items in port_fields + addresses)
+                    if ((association or name in ('sctp', 'm2pa')) and all(len(items) == 1 for items in port_fields + addresses)
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'), (node_ids[items[0]] for items in port_fields)))
@@ -791,8 +799,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
                                    and int(tag[0].get('show')) <= 4095 for tag in tags):
                                 meta['_sctpPathVlans'] = tuple(int(tag[0].get('show')) for tag in tags)
-                        if name == 'sctp' and association:
+                        if name in ('sctp', 'm2pa') and association:
                             meta['_sctpControlAssociation'] = association
+                        if name == 'sctp' and association:
                             serials = [(node.get('show', ''), key == 'sctp.asconf_seq_nr_number')
                                        for key in ('sctp.asconf_seq_nr_number', 'sctp.asconf_ack_seq_nr_number')
                                        for node in fields(proto, key)]
@@ -960,6 +969,27 @@ def _ngap_observation(proto, transport, location):
     if association := _sctp_association(transport, location):
         result['association'] = association
     return result
+
+
+def _m2pa_link_status_layers(packet):
+    candidates = packet.findall('proto[@name="m2pa"]')
+    if not candidates:
+        return set()
+    # RFC 4165 assigns PPID 5. Link Status has a 20-byte minimum
+    # and can include filler. Bind the complete DATA payload by byte range.
+    payloads = {}
+    for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]'):
+        length, pos = field(chunk, 'sctp.chunk_length'), chunk.get('pos', '')
+        if (field(chunk, 'sctp.chunk_type') == '0' and field(chunk, 'sctp.data_payload_proto_id') == '5'
+                and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
+                and re.fullmatch(r'[0-9]{1,5}', length) and 36 <= int(length) <= 65535
+                and re.fullmatch(r'[0-9]{1,9}', pos)):
+            payloads.setdefault(str(int(pos) + 16), []).append(str(int(length) - 16))
+    return {proto for proto in candidates
+            if payloads.get(proto.get('pos')) == [field(proto, 'm2pa.length')]
+            and field(proto, 'm2pa.version') == '1'
+            and field(proto, 'm2pa.class') == '11' and field(proto, 'm2pa.type') == '2'
+            and len(fields(proto, 'm2pa.status')) == 1}
 
 
 def _sctp_association(transport, location):
