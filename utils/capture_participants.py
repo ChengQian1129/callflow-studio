@@ -376,7 +376,7 @@ def s1ap_roles(proto):
 
 
 SPLIT_RAN_DIRECTIONS = {
-    # TS 38.473 V19.3.0 sections 8.2.3–8.2.7, 8.3.1–8.3.6, 8.4.1–8.4.4, 8.5–8.9 and 8.13.
+    # TS 38.473 V19.3.0 sections 8.2.3–8.2.7, 8.3.1–8.3.6, 8.4.1–8.4.4 and 8.5–8.13.
     # Section 8.2.8 permits either end to initiate F1 Removal.
     'f1ap': (('gNB-DU', 'gNB-CU'), {
         'F1SetupRequest', 'InitialULRRCMessageTransfer', 'ULRRCMessageTransfer',
@@ -387,6 +387,17 @@ SPLIT_RAN_DIRECTIONS = {
         'GNBDUStatusIndication', 'UEInactivityNotification', 'RRCDeliveryReport',
         'CellTrafficTrace', 'DUCURadioInformationTransfer',
         'GNBDUResourceCoordinationResponse', 'PWSCancelResponse', 'PWSRestartIndication', 'PWSFailureIndication',
+        'BAPMappingConfigurationAcknowledge',
+        'BAPMappingConfigurationFailure',
+        'GNBDUResourceConfigurationAcknowledge',
+        'GNBDUResourceConfigurationFailure',
+        'IABTNLAddressResponse',
+        'IABTNLAddressFailure',
+        'IABUPConfigurationUpdateResponse',
+        'IABUPConfigurationUpdateFailure',
+        'MIABF1SetupOutcomeNotification',
+        'DUCUAccessAndMobilityIndication',
+        'ReferenceTimeInformationReport',
         'PositioningAssistanceInformationFeedback',
         'PositioningMeasurementResponse',
         'PositioningMeasurementFailure',
@@ -414,6 +425,13 @@ SPLIT_RAN_DIRECTIONS = {
         'GNBCUConfigurationUpdate', 'GNBDUConfigurationUpdateAcknowledge', 'GNBDUConfigurationUpdateFailure', 'Paging',
         'TraceStart', 'DeactivateTrace', 'CUDURadioInformationTransfer',
         'GNBDUResourceCoordinationRequest', 'PWSCancelRequest', 'SystemInformationDeliveryCommand',
+        'BAPMappingConfiguration',
+        'GNBDUResourceConfiguration',
+        'IABTNLAddressRequest',
+        'IABUPConfigurationUpdateRequest',
+        'MIABF1SetupTriggering',
+        'AccessAndMobilityIndication',
+        'ReferenceTimeInformationReportingControl',
         'PositioningAssistanceInformationControl',
         'PositioningMeasurementRequest',
         'PositioningMeasurementAbort',
