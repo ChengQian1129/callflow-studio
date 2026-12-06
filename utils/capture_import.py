@@ -89,6 +89,11 @@ BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
                        'bthci_acl': 'BTHCI_ACL', 'btl2cap': 'BTL2CAP'}
 SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
 SCTP_ADDRESS_CHUNKS = {'193': 'SCTP ASCONF', '128': 'SCTP ASCONF ACK'}
+SCTP_CONTROL_CHUNKS = {
+    '1': 'SCTP INIT', '2': 'SCTP INIT ACK', '4': 'SCTP HEARTBEAT', '5': 'SCTP HEARTBEAT ACK',
+    '6': 'SCTP ABORT', '7': 'SCTP SHUTDOWN', '8': 'SCTP SHUTDOWN ACK', '9': 'SCTP ERROR',
+    '10': 'SCTP COOKIE ECHO', '11': 'SCTP COOKIE ACK', '14': 'SCTP SHUTDOWN COMPLETE',
+}
 ACTIVE = {'queued', 'decoding'}
 AWAITING_UPLOAD = 'awaiting_upload'
 IDENTITY = re.compile(r'^[0-9a-f]{32}$')
@@ -194,9 +199,9 @@ def _label(proto):
                     pass
             return label
     if name == 'sctp':
-        return ' / '.join(dict.fromkeys(SCTP_ADDRESS_CHUNKS[node.get('show')]
-                                        for node in fields(proto, 'sctp.chunk_type')
-                                        if node.get('show') in SCTP_ADDRESS_CHUNKS))
+        types = [node.get('show') for node in fields(proto, 'sctp.chunk_type')]
+        names = SCTP_ADDRESS_CHUNKS if '0' in types or '64' in types else SCTP_ADDRESS_CHUNKS | SCTP_CONTROL_CHUNKS
+        return ' / '.join(dict.fromkeys(names[kind] for kind in types if kind in names))
     if name == 'pim':
         version = field(proto, 'pim.version')
         heading = f'PIMv{version}' if version in ('1', '2') else 'PIM'
@@ -563,7 +568,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if excluded and proto not in template_matches:
                 continue
             native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
-            native_sctp = name != 'sctp' or bool(_label(proto))
+            native_sctp = name != 'sctp' or (
+                proto is physical_transport and parents.get(proto) is packet and outer_icmp is None
+                and bool(_label(proto))
+            )
             bearer = recorded_radio and is_bearer_pdu(proto)
             native = (name in PROTOCOLS and not (name == 'arp' and arp_sessions) or bearer
                       or (overlay and name == 'arp') or (name in BLUETOOTH_PROTOCOLS and not bluetooth_sessions))
@@ -777,6 +785,11 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'), (node_ids[items[0]] for items in port_fields)))
+                        if association:
+                            tags = [fields(layer, 'vlan.id') for layer in layers if layer.get('name') == 'vlan']
+                            if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
+                                   and int(tag[0].get('show')) <= 4095 for tag in tags):
+                                meta['_sctpPathVlans'] = tuple(int(tag[0].get('show')) for tag in tags)
                         if name == 'sctp' and association:
                             meta['_sctpControlAssociation'] = association
                             serials = [(node.get('show', ''), key == 'sctp.asconf_seq_nr_number')

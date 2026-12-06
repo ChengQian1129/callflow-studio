@@ -992,6 +992,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
 
     cache = {}
     observed_sockets = {}
+    access_socket_lanes = defaultdict(set)
+    control_socket_paths = {}
     bindings = []
     instance_roles = defaultdict(set)
     for message in messages:
@@ -1148,6 +1150,13 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     point_code = selectors.get('pointCode') if selectors else None
                     label = f'Point code {point_code}' if point_code is not None else None
                     cache[key] = (observed_lane, label, {'status': 'unresolved', 'reason': 'No scoped node evidence'})
+            if (node_config is None and key in observed_sockets and selectors['connection']
+                    and '_sctpPathVlans' in message):
+                path = (message['_sctpPathVlans'], *(value for name, value in selectors.items() if name != 'protocol'))
+                if message['protocol'] in ('X2AP', 'XNAP'):
+                    access_socket_lanes[path].add(cache[key][0])
+                elif message['protocol'] == 'SCTP':
+                    control_socket_paths[message['id'], side] = path
         bindings.append((message, keys, radio_witness))
 
     conflicts = {lane for lane, roles in instance_roles.items() if len(_specific_roles(roles)) > 1}
@@ -1163,6 +1172,9 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         point_codes = message.pop('_ss7PointCodes', {})
         for side, key in keys.items():
             lane, label, proof = cache[key]
+            candidates = access_socket_lanes.get(control_socket_paths.get((message['id'], side)), ())
+            if len(candidates) == 1:
+                lane, = candidates
             if lane in conflicts:
                 lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
@@ -1198,6 +1210,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_splitRanAssociation', None)
         message.pop('_ss7Association', None)
         message.pop('_sctpControlAssociation', None)
+        message.pop('_sctpPathVlans', None)
         message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
         message['nodeParticipants'] = projected
