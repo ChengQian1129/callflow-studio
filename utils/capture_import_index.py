@@ -274,7 +274,13 @@ def message_page(database, page, query, protocol, context, *, allowed_ids=None, 
             message['templateMatch'] = {key: match[key] for key in ('title', 'bookmark', 'hidden')}
             message['templateMatch']['title'] = match['title'][:LABEL_DISPLAY_LIMIT]
         for side in ('source', 'target'):
-            if label := observation.get(side):
+            label = observation.get(side)
+            participant = observation.get('nodeParticipants', {}).get(side, {})
+            # A role-only endpoint has no observed device instance. The
+            # import list can show its role without displaying a lane suffix.
+            if not reading and participant.get('reason') == 'Transport endpoints unavailable':
+                label = participant.get('role') or label
+            if label:
                 message[side] = label[:LABEL_DISPLAY_LIMIT]
         if reading:
             message['direction'] = observation.get('direction', 'unknown')
