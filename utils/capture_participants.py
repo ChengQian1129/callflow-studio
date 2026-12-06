@@ -851,7 +851,7 @@ def _selectors(message, direction, carrier):
     elif transport == 'SCTP':
         association = (carrier.get('association') if carrier else
                        message.get('_s1Association') or message.get('_splitRanAssociation')
-                       or message.get('_ss7Association'))
+                       or message.get('_ss7Association') or message.get('_sctpControlAssociation'))
         if association:
             connection = 'sctp:' + association['index']
     try:
@@ -1064,7 +1064,15 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if key not in cache:
                 observed_lane = (_ss7_observed_lane(selectors) if node_config is None or hosts else None) or key
                 socket_field = message.get('_peerSocketFields', {}).get(side) if selectors else None
-                socket_evidence = {'basis': 'SCTP socket in observed association', 'messageId': message['id'],
+                sctp_control = message.get('_sctpControlAssociation')
+                if sctp_control and socket_field and (node_config is None or hosts):
+                    # A multihomed peer can change destination during this
+                    # association. Keep each observed local socket distinct.
+                    observed_lane = ('sctp-control', sctp_control['scope'], selectors['address'],
+                                     selectors['port'], selectors['peerPort'])
+                socket_basis = ('SCTP socket in observed association' if selectors and selectors['connection']
+                                else 'SCTP socket in observed packet')
+                socket_evidence = {'basis': socket_basis, 'messageId': message['id'],
                                    'frame': message['packetLocations'][0]['frame'], 'fieldId': socket_field} if socket_field else None
                 if socket_evidence:
                     address = selectors['address']
@@ -1111,7 +1119,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 elif evidence:
                     cache[key] = (key, role, {'status': 'observed', 'role': role, 'evidence': evidence})
                 elif socket_evidence:
-                    cache[key] = observed_sockets[key]
+                    _, label, proof = observed_sockets[key]
+                    cache[key] = (observed_lane, label, proof)
                 else:
                     point_code = selectors.get('pointCode') if selectors else None
                     label = f'Point code {point_code}' if point_code is not None else None
@@ -1138,6 +1147,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:
                 proof = {**proof, 'procedureRole': procedure_roles[side]}
+            if (message['protocol'] == 'SCTP' and proof['status'] == 'observed'
+                    and (field_id := message.get('_peerSocketFields', {}).get(side))):
+                proof = {**proof, 'evidence': {**proof['evidence'], 'fieldId': field_id,
+                    'messageId': message['id'], 'frame': message['packetLocations'][0]['frame']}}
             if (side in point_codes and proof['status'] == 'unresolved' and label and label.startswith('Point code ')
                     and proof.get('reason') != 'Conflicting node evidence'):
                 basis, field_id = point_codes['fields'][side]
@@ -1161,6 +1174,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_s1Association', None)
         message.pop('_splitRanAssociation', None)
         message.pop('_ss7Association', None)
+        message.pop('_sctpControlAssociation', None)
         message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
         message['nodeParticipants'] = projected

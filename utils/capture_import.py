@@ -762,8 +762,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 meta['_s1Association'] = association
                 if roles := s1ap_roles(proto):
                     access_witnesses[identity] = roles
-            if name in ('x2ap', 'xnap') and parents.get(proto) is packet and physical_transport is not None:
-                layers = protos[:index]
+            if (parents.get(proto) is packet and physical_transport is not None
+                    and (name in ('x2ap', 'xnap') or name == 'sctp' and proto is physical_transport)):
+                layers = protos[:index + 1] if name == 'sctp' else protos[:index]
                 networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
                 transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
                 if (len(networks) == 1 and transports == [physical_transport]
@@ -772,11 +773,14 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     association = _sctp_association(physical_transport, locators)
                     port_fields = [fields(physical_transport, f'sctp.{side}port') for side in ('src', 'dst')]
                     addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
-                    if (association and all(len(items) == 1 for items in port_fields + addresses)
+                    if ((association or name == 'sctp') and all(len(items) == 1 for items in port_fields + addresses)
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
-                        meta['_splitRanAssociation'] = association
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'), (node_ids[items[0]] for items in port_fields)))
+                        if name == 'sctp' and association:
+                            meta['_sctpControlAssociation'] = association
+                        if name in ('x2ap', 'xnap'):
+                            meta['_splitRanAssociation'] = association
                         if name == 'xnap' and (handover := xn_handover_observation(proto, node_ids)):
                             meta['_xnHandover'] = handover
                         if observed := ran_peer_procedure_roles(proto):
