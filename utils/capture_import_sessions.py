@@ -49,6 +49,17 @@ def ack_key(message):
     return (*evidence['key'][:-2], evidence['key'][-1], message['sourceKey'], message['targetKey'])
 
 
+def invite_answer_hop(message, *, response=False):
+    data = message['_sipSession']
+    scope, _, _, _, call_id, cseq, *_ = data['key']
+    source = (message['src'], message['src_port'])
+    target = (message['dst'], message['dst_port'])
+    if message['transport'] != 'UDP' or not data['to'][0] or not all((*source, *target)) or source == target:
+        return None
+    endpoints = (target, source) if response else (source, target)
+    return (scope, call_id, int(cseq), data['from'][0], data['to'][0], endpoints)
+
+
 def build_sip_sessions(messages, declared_origins=()):
     sip_messages = [item for item in messages if '_sipSession' in item]
     by_transaction = defaultdict(list)
@@ -207,17 +218,33 @@ def summarize(root, group, attempts, by_transaction, cancellations, origins_by_f
     # The result at the beginning of the observed transaction chain is the
     # caller-facing result. Results on fork legs remain independently readable.
     finals = [item for invite in attempts for item in final_responses(by_transaction[invite['id']])]
+    group_finals = final_responses(group)
     answers = [item for item in finals if item['sip']['status'].startswith('2') and dialog(item)]
     answer_dialogs = {dialog(item) for item in answers}
     releases = defaultdict(list)
+    acknowledgements = defaultdict(list)
     for item in group:
         sip = item['sip']
+        if sip['method'] == 'ACK' and 'status' not in sip:
+            if hop := invite_answer_hop(item):
+                acknowledgements[hop].append(item)
         if (sip['method'] == 'BYE' and sip.get('status', '').startswith('2')
                 and sip.get('transactionId') and dialog(item) in answer_dialogs):
             releases[dialog(item)].append(item)
     results = {}
     if answers:
         results['connected'] = witness(answers[0])
+        hop = invite_answer_hop(answers[0], response=True)
+        # Link the first subsequent ACK observed on the response's reverse hop.
+        # The same ACK may follow retransmissions of a single INVITE response.
+        ack = next((item for item in acknowledgements.get(hop, ()) if item['order'] > answers[0]['order']), None)
+        # A final failure on this hop can also produce an ACK with these identifiers.
+        if ack and not any(
+                response['sip']['method'] == 'INVITE' and response['order'] < ack['order']
+                and not response['sip']['status'].startswith('2')
+                and invite_answer_hop(response, response=True) == hop for response in group_finals):
+            ack_evidence = witness(ack)
+            results['connected']['acknowledgement'] = {key: ack_evidence[key] for key in ('messageId', 'frame', 'sender', 'recipient')}
         if all(key in releases for key in answer_dialogs):
             if all(len(invite['_sipSession'].get('vias', ())) == 1 for invite in attempts):
                 releases_at_edge = [items[-1] for items in releases.values()]
@@ -239,7 +266,7 @@ def summarize(root, group, attempts, by_transaction, cancellations, origins_by_f
 
     branches = {}
     group_by_id = {item['id']: item for item in group}
-    for item in final_responses(group):
+    for item in group_finals:
         sip = item['sip']
         if sip['method'] != 'INVITE' or not sip.get('transactionId'):
             continue
