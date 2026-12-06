@@ -581,7 +581,10 @@ def _link_xn_handover_releases(messages):
 def split_ran_roles(proto):
     protocol = proto.get('name')
     direction, upstream, downstream = SPLIT_RAN_DIRECTIONS[protocol]
-    if not (message := _ran_pdu_message(proto)):
+    # An embedded or malformed PDU cannot attest the observed transmitter's role.
+    if proto.find('.//proto[@name="_ws.malformed"]') is not None:
+        return None
+    if not (message := _ran_pdu_message(proto, outer_only=True)):
         return None
     kind, name, witness = message
     if name not in upstream and name not in downstream:
