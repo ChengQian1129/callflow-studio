@@ -10,18 +10,26 @@ export function isAddressNode(value: string): boolean {
 }
 
 /** Labels only: retain every raw lane key, arrow endpoint and captured tuple. */
-export function previewNodeLabels(steps: readonly TestStep[]): ReadonlyMap<string, string> {
+export function previewNodeLabels(steps: readonly TestStep[], showObservedAddresses = false): ReadonlyMap<string, string> {
   const nodes = new Set<string>();
+  const observedAddresses = new Set<string>();
   for (const step of steps) {
     if (step.type === 'message') {
       for (const value of [step.source, step.target, step.from_role, step.to_role]) {
         if (value) nodes.add(value);
       }
+      for (const side of ['source', 'target'] as const) {
+        const participant = step.capture?.nodeParticipants?.[side];
+        if (showObservedAddresses && participant?.status === 'observed' && participant.evidence && !participant.declaration
+          && participant.label === step[side] && isAddressNode(participant.label)) {
+          observedAddresses.add(participant.label);
+        }
+      }
     } else if (step.operation?.target) nodes.add(step.operation.target);
   }
   const labels = new Map<string, string>();
   let number = 1;
-  for (const node of [...nodes].filter(isAddressNode).sort()) {
+  for (const node of [...nodes].filter(node => isAddressNode(node) && !observedAddresses.has(node)).sort()) {
     while (nodes.has(`Unknown node ${number}`)) number++;
     labels.set(node, `Unknown node ${number++}`);
   }
