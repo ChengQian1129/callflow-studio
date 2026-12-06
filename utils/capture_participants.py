@@ -1000,7 +1000,7 @@ def observed_transport_sockets(layers, transport, node_ids):
 
 
 GTPV2_INDIRECT_FORWARDING_RESPONSES = {'167': '166', '169': '168'}
-GTPV2_PATH_RESPONSES = {'96': '95', **GTPV2_INDIRECT_FORWARDING_RESPONSES}
+GTPV2_PATH_RESPONSES = {'96': '95', '98': '97', '100': '99', **GTPV2_INDIRECT_FORWARDING_RESPONSES}
 GTPV2_PATH_MESSAGES = set(GTPV2_PATH_RESPONSES) | set(GTPV2_PATH_RESPONSES.values())
 GTPV2_CONTROL_RESPONSES = {'33': '32', '35': '34', '37': '36', '171': '170', '177': '176', **GTPV2_PATH_RESPONSES}
 GTPV2_EXCHANGED_MESSAGES = set(GTPV2_CONTROL_RESPONSES) | set(GTPV2_CONTROL_RESPONSES.values())
@@ -1231,9 +1231,9 @@ def _scope_gtpv2_sessions(messages, advertised, allocations, witnesses, delete_s
         pair = frozenset((request_tunnel, tunnel))
         opened, session_requester, s4_or_s11 = established.get(pair, (order, None, False))
         if kind in GTPV2_PATH_RESPONSES:
-            # TS 29.274 V17.9.0 §§7.2.3–4, 7.2.12–13 and 7.2.18–19.
-            # Create Bearer runs towards the session requester. Indirect forwarding
-            # runs from the session requester towards the SGW on S4/S11 only.
+            # TS 29.274 V17.9.0 §§7.2.3–4, 7.2.9.2, 7.2.10.2, 7.2.12–13 and 7.2.15–19.
+            # Create, Update and Delete Bearer run towards the session requester.
+            # Indirect forwarding runs from the session requester towards the SGW on S4/S11 only.
             correct_direction = (s4_or_s11 and tunnel == session_requester
                                  if kind in GTPV2_INDIRECT_FORWARDING_RESPONSES
                                  else request_tunnel == session_requester)
