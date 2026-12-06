@@ -1291,6 +1291,27 @@ def _pdml_packets(stream):
             root.clear()
 
 
+def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output):
+    merged = decoded.with_name('merged.pdml')
+    with ExitStack() as stack:
+        paths = [decoded, *alternatives.values()]
+        readers = [_pdml_packets(stack.enter_context(path.open('rb'))) for path in paths]
+        output = stack.enter_context(merged.open('wb'))
+        output.write(b'<?xml version="1.0" encoding="utf-8"?>\n<pdml>\n')
+        for frame, packets in enumerate(zip(*readers, strict=True), 1):
+            if cancelled():
+                raise CaptureImportError('Import cancelled.')
+            if any(field(packet, 'frame.number') != str(frame) for packet in packets):
+                raise ET.ParseError('Decoder outputs disagree on packet sequence')
+            alternative_packets = dict(zip(alternatives, packets[1:], strict=True))
+            packet = alternative_packets.get(choices.get(frame), packets[0])
+            output.write(ET.tostring(packet, encoding='utf-8'))
+            if output.tell() > max_output:
+                raise CaptureImportError('Decoded output exceeds the configured import limit.')
+        output.write(b'</pdml>\n')
+    merged.replace(decoded)
+
+
 def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, max_output):
     # Both alternatives use RFC 9260's unspecified PPID. Test each against
     # the same capture and retain a frame only where a single interpretation
@@ -1316,24 +1337,7 @@ def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, 
             choices[frame] = None if frame in choices else profile
     used = {profile for profile in choices.values() if profile is not None}
     if used:
-        merged = decoded.with_name('merged.pdml')
-        with ExitStack() as stack:
-            paths = [decoded, *(candidates[name][0] for name in candidates)]
-            readers = [_pdml_packets(stack.enter_context(path.open('rb'))) for path in paths]
-            output = stack.enter_context(merged.open('wb'))
-            output.write(b'<?xml version="1.0" encoding="utf-8"?>\n<pdml>\n')
-            for frame, packets in enumerate(zip(*readers, strict=True), 1):
-                if cancelled():
-                    raise CaptureImportError('Import cancelled.')
-                if any(field(packet, 'frame.number') != str(frame) for packet in packets):
-                    raise ET.ParseError('Decoder outputs disagree on packet sequence')
-                alternatives = dict(zip(candidates, packets[1:], strict=True))
-                packet = alternatives.get(choices.get(frame), packets[0])
-                output.write(ET.tostring(packet, encoding='utf-8'))
-                if output.tell() > max_output:
-                    raise CaptureImportError('Decoded output exceeds the configured import limit.')
-            output.write(b'</pdml>\n')
-        merged.replace(decoded)
+        _merge_pdml_frames(decoded, {name: candidates[name][0] for name in used}, choices, cancelled, max_output)
     for path, _, _ in candidates.values():
         path.unlink()
     if not used:
@@ -1394,9 +1398,9 @@ def _japanese_mtp3_udt(packet):
     return next_parameter == end
 
 
-def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, count):
-    # A capture-wide preference is safe to change only when every MTP3
-    # message agrees and no other decoder yields a plausible SCCP PDU.
+def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
+    # Probe frames with an invalid SCCP type under ITU framing without
+    # applying an MTP3 preference to the other frames in a mixed capture.
     frames = set()
     with decoded.open('rb') as stream:
         for packet in _pdml_packets(stream):
@@ -1405,10 +1409,9 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, count):
             if packet.find('proto[@name="mtp3"]') is None:
                 continue
             parts = _checked_m2pa_sccp(packet, 5)
-            if parts is None or field(parts[1], 'sccp.message_type') != '0x00':
-                return {}
-            frames.add(field(packet, 'frame.number'))
-    if len(frames) != count:
+            if parts and field(parts[1], 'sccp.message_type') == '0x00':
+                frames.add(int(field(packet, 'frame.number')))
+    if not frames:
         return {}
 
     trial = decoded.with_name('mtp3.pdml')
@@ -1421,14 +1424,13 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, count):
             for packet in _pdml_packets(stream):
                 if cancelled():
                     raise CaptureImportError('Import cancelled.')
-                if field(packet, 'frame.number') in frames and (
-                        packet.find('proto[@name="sccp"]') is not None
+                frame = int(field(packet, 'frame.number', '0'))
+                if (frame in frames and packet.find('proto[@name="sccp"]') is not None
                         and packet.find('.//proto[@name="_ws.malformed"]') is None):
-                    break
-            else:
-                continue
-        trial.unlink()
-        return {}
+                    frames.remove(frame)
+        if not frames:
+            trial.unlink()
+            return {}
 
     digest = _profile_digest(MTP3_JAPAN_PROFILE)
     if run_decoder(trial, MTP3_JAPAN_PROFILE, [*options, *DECODER_PROFILES[MTP3_JAPAN_PROFILE][1]]):
@@ -1437,10 +1439,13 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, count):
             for packet in _pdml_packets(stream):
                 if cancelled():
                     raise CaptureImportError('Import cancelled.')
-                if packet.find('proto[@name="mtp3"]') is not None and _japanese_mtp3_udt(packet):
-                    validated.add(field(packet, 'frame.number'))
-        if validated == frames:
-            trial.replace(decoded)
+                frame = int(field(packet, 'frame.number', '0'))
+                if frame in frames and _japanese_mtp3_udt(packet):
+                    validated.add(frame)
+        if validated:
+            _merge_pdml_frames(decoded, {MTP3_JAPAN_PROFILE: trial},
+                               dict.fromkeys(validated, MTP3_JAPAN_PROFILE), cancelled, max_output)
+            trial.unlink()
             return {MTP3_JAPAN_PROFILE: digest}
     trial.unlink(missing_ok=True)
     return {}
@@ -1982,7 +1987,7 @@ class CaptureImportStore:
                     if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
                         selected_profiles.update(_try_japanese_mtp3(
                             decoded, selected_profiles, run_decoder, projection_cancelled,
-                            eligible[MTP3_JAPAN_PROFILE][0]))
+                            self.max_output))
                     if M3UA_PPID0_PROFILE in eligible and not selected_profiles.keys() & set(_AUTO_SCTP_PROFILES):
                         recovered, m3ua_ppid0_frames = _combine_sctp_decodes(
                             decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output)
