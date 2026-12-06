@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 import gzip
 import hashlib
 from io import BufferedWriter
+from ipaddress import IPv4Address
 import json
 import logging
 import os
@@ -57,7 +58,7 @@ from utils.capture_import_sip import collect_sip, label_sip_participants, link_s
 from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
-    discovery_participants, f1u_observation, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    ethernet_participants, f1u_observation, icmpv6_participants, ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants, zigbee_participants,
 )
 from utils.capture_rotation import (
@@ -76,7 +77,7 @@ PROTOCOLS = {
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
     'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
-    'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP',
+    'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
 }
 BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
@@ -173,6 +174,18 @@ def ie_tree(element, identity, node_ids=None):
 
 def _label(proto):
     name = proto.get('name', '')
+    if name == 'arp':
+        opcode = field(proto, 'arp.opcode')
+        if opcode in ('1', '2'):
+            is_request = opcode == '1'
+            label = 'ARP Request' if is_request else 'ARP Reply'
+            addresses = fields(proto, 'arp.dst.proto_ipv4' if is_request else 'arp.src.proto_ipv4')
+            if len(addresses) == 1:
+                try:
+                    return f'{label} · {IPv4Address(addresses[0].get("show", ""))}'
+                except ValueError:
+                    pass
+            return label
     if name == 'sctp':
         return ' / '.join(dict.fromkeys(SCTP_ADDRESS_CHUNKS[node.get('show')]
                                         for node in fields(proto, 'sctp.chunk_type')
@@ -517,8 +530,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
             native_sctp = name != 'sctp' or bool(_label(proto))
             bearer = recorded_radio and is_bearer_pdu(proto)
-            overlay_message = overlay and name in ('icmp', 'arp')
-            native = name in PROTOCOLS or bearer or overlay_message or (name in BLUETOOTH_PROTOCOLS and not bluetooth_sessions)
+            native = (name in PROTOCOLS and not (name == 'arp' and arp_sessions) or bearer
+                      or (overlay and name in ('icmp', 'arp')) or (name in BLUETOOTH_PROTOCOLS and not bluetooth_sessions))
             fxt_only = excluded or not native_ss7 or not native_sctp or not native
             if fxt_only:
                 unknown[name] = unknown.get(name, 0) + 1
@@ -675,7 +688,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if endpoints := icmpv6_participants(proto, protos, node_ids):
                     meta['analysisParticipants'] = endpoints
             if name in ('lldp', 'cdp'):
-                meta['analysisParticipants'] = discovery_participants(proto, protos, node_ids)
+                meta['analysisParticipants'] = ethernet_participants(proto, protos, node_ids, 'Ethernet discovery')
+            if name == 'arp' and not overlay:
+                meta['analysisParticipants'] = ethernet_participants(proto, protos, node_ids, 'Ethernet ARP')
             if name in ('wpan', 'zbee_nwk', 'zbee_aps'):
                 if endpoints := zigbee_participants(proto, protos, node_ids):
                     meta['analysisParticipants'] = endpoints

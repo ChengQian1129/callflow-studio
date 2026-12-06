@@ -432,11 +432,11 @@ def icmpv6_participants(proto, protos, node_ids):
     return _header_participants(network, 'IPv6', node_ids)
 
 
-def discovery_participants(proto, protos, node_ids):
+def ethernet_participants(proto, protos, node_ids, layer_scope):
     """Use the transmitting Ethernet header and its link-layer destination."""
     layers = protos[:protos.index(proto)]
     headers = [layer for layer in layers if layer.get('name') == 'eth']
-    namespace = ('Ethernet discovery',)
+    namespace = (layer_scope,)
     if len(headers) != 1:
         return namespace, (None, None)
     ethernet, = headers
@@ -452,9 +452,12 @@ def discovery_participants(proto, protos, node_ids):
     _, (source, target) = _header_participants(ethernet, namespace, node_ids) or (namespace, (None, None))
     if source and (source[0] == '00:00:00:00:00:00' or _group_mac(source[0])):
         source = None
+    if target and target[0] == '00:00:00:00:00:00':
+        target = None
     if target and _group_mac(target[0]):
         address, label, witness, field_id = target
-        target = (address, 'Multicast ' + label, witness, field_id)
+        label = 'Ethernet broadcast' if address == 'ff:ff:ff:ff:ff:ff' else 'Multicast ' + label
+        target = (address, label, witness, field_id)
     return namespace, (source, target)
 
 
@@ -716,7 +719,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     alias = _observed_host_alias(declarations.get(identity, ()), port)
                     if alias:
                         multicast = _group_mac(identity) if is_ethernet else ip_address(identity).is_multicast
-                        prefix = 'Multicast ' if multicast else ''
+                        broadcast = is_ethernet and identity == 'ff:ff:ff:ff:ff:ff'
+                        prefix = 'Broadcast ' if broadcast else 'Multicast ' if multicast else ''
                         label = prefix + alias['label']
                         if 'port' in alias:
                             lane = (*lane, message['transport'], port)
