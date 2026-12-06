@@ -11,6 +11,8 @@ import {
 } from '../utils/captureImport';
 import { loadPreviewMode } from '../utils/workspaceModules';
 import IERenderer from './ie-renderer/IERenderer';
+import { desktopEnvironment } from '../utils/desktopEnvironment';
+import { Button as GlassButton } from 'glisse';
 
 type Capabilities = { available: boolean; reason?: string; maxBytes: number; maxParts?: number; descriptionScopeLimit?: number;
   analysisProfiles?: Array<{ id: string; label: string }> };
@@ -85,6 +87,9 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
   const [taskId, setTaskId] = useState(restored?.id ?? '');
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [draggingCapture, setDraggingCapture] = useState(false);
+  const captureInput = useRef<HTMLInputElement>(null);
+  const windowsStudio = Boolean(desktopEnvironment()?.openFileMenu);
   const file = files[0];
   const [mappingFile, setMappingFile] = useState<File | null>(null);
   const mappingInput = useRef<HTMLInputElement | null>(null);
@@ -577,20 +582,59 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
   if (!token || session.current !== token) return null;
 
   return <WorkspaceDialog open={open} onExited={onExited} labelledBy="capture-import-title" onEscape={handleEscape}
-    overlayClassName="z-[90]" className={`flex flex-col overflow-hidden ${review ? 'h-[92dvh] max-w-[86rem]' : 'max-w-4xl'}`}>
-      <div className="flex shrink-0 items-center justify-between border-b border-gray-200 px-4 py-3">
+    overlayClassName="z-[90]" className={`flex flex-col overflow-hidden ${review ? 'h-[92dvh] max-w-[86rem]' : 'max-w-4xl'}${windowsStudio ? ' studio-capture-window' : ''}`}>
+      <div className="studio-capture-heading flex shrink-0 items-center justify-between border-b border-gray-200 px-4 py-3">
         <h2 id="capture-import-title" className="text-sm font-semibold text-gray-900">{source ? 'Add from capture' : 'Import PCAP'}</h2>
         <button type="button" aria-label="Close capture import" title="Close" disabled={busy && ready} onClick={requestClose}
           className="rounded p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-blue-500"><X size={18} /></button>
       </div>
       <div hidden={Boolean(review)} className="min-h-0 space-y-3 overflow-y-auto p-4 text-xs text-gray-600">
         {!ready && !source && <>
-          {needsFile && <label className="block font-medium text-gray-700">Capture file
-            <input type="file" accept=".pcap,.pcapng" multiple={(capabilities?.maxParts ?? 1) > 1} disabled={busy} onChange={event => {
+          {needsFile && <div className={windowsStudio ? 'studio-capture-drop' : 'block font-medium text-gray-700'}
+            data-dragging={windowsStudio && draggingCapture || undefined}
+            onDragOver={windowsStudio ? event => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+              if (!busy) setDraggingCapture(true);
+            } : undefined}
+            onDragLeave={windowsStudio ? event => {
+              if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+              setDraggingCapture(false);
+            } : undefined}
+            onDrop={windowsStudio ? event => {
+              event.preventDefault();
+              setDraggingCapture(false);
+              if (busy) return;
+              const dropped = Array.from(event.dataTransfer.files);
+              if (!dropped.length) return;
+              if (dropped.length > (capabilities?.maxParts ?? 1)) {
+                setError('Too many capture parts selected.');
+                return;
+              }
+              if (dropped.some(item => !/\.pcap(?:ng)?$/i.test(item.name))) {
+                setError('Choose a PCAP or PCAPNG file.');
+                return;
+              }
+              setFiles(dropped);
+              setError('');
+            } : undefined}>
+            {windowsStudio ? <>
+              <span className="studio-capture-file-title">{file ? file.name : 'Drop a capture here'}</span>
+              <span className="studio-capture-file-hint">PCAP or PCAPNG</span>
+              <GlassButton data-theme="light" icon={<Upload size={16} aria-hidden="true" />}
+                disabled={busy} onClick={() => captureInput.current?.click()}>
+                {file ? 'Choose another file' : 'Browse files'}
+              </GlassButton>
+            </> : <label htmlFor="capture-import-file">Capture file</label>}
+            <input ref={captureInput} id="capture-import-file" type="file" accept=".pcap,.pcapng"
+              multiple={(capabilities?.maxParts ?? 1) > 1} disabled={busy} onChange={event => {
               setFiles(Array.from(event.target.files ?? []));
               setError('');
-            }} className="mt-2 block w-full rounded-md border border-gray-300 p-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-gray-700" />
-          </label>}
+            }} aria-label={windowsStudio ? 'Capture file' : undefined}
+              hidden={windowsStudio}
+              className={windowsStudio ? undefined : 'mt-2 block w-full rounded-md border border-gray-300 p-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-gray-700'} />
+          </div>}
           {needsFile && files.length > 1 && <ol className="max-h-36 divide-y divide-gray-200 overflow-y-auto rounded-md border border-gray-200 text-gray-700"
             aria-label="Capture part order">
             {files.map((item, index) => <li key={index} className="flex min-w-0 items-center gap-2 px-2 py-1">
@@ -657,12 +701,12 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
           {job?.state === 'awaiting_upload' && !job.error && !busy && <p role="status">Upload incomplete: {job.filename}.</p>}
           {!capabilities && !error && <p role="status">Checking decoder availability…</p>}
         </>}
-        {!ready && busy && <p role="status" className="flex items-center gap-2">
+        {!ready && busy && <p role="status" className={`flex items-center gap-2${windowsStudio ? ' studio-capture-progress' : ''}`}>
           <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
           {source || job?.state === 'ready' ? 'Loading decoded messages…' : job?.state === 'queued' ? 'Waiting for decoder…'
             : job?.state === 'decoding' ? 'Decoding messages…' : 'Uploading capture…'}
         </p>}
-        {ready && <>
+        {ready && <div className={windowsStudio ? 'studio-capture-ready space-y-3' : 'contents'}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <p className="min-w-0 break-words font-medium text-gray-800">{job?.filename}</p>
             <div className="flex flex-wrap items-center gap-2">
@@ -937,7 +981,7 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
             <IERenderer data={detail.fields} readOnly detailView onDataChange={() => {}} />
           </div>}
           </>}
-        </>}
+        </div>}
       </div>
       {review && reviewSteps && <>
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 px-4 py-2 text-xs text-gray-600">
