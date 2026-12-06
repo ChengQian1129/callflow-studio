@@ -985,12 +985,25 @@ def _observed_host_alias(rules, port):
     return candidates[0] if len(candidates) == 1 else None
 
 
+DIAMETER_PEER_PURPOSES = {
+    ('0', '257'): 'Capability',
+    ('16777251', '318'): 'Authentication',
+    ('16777216', '301'): 'ServerAssignment',
+    ('16777216', '302'): 'LocationQuery',
+}
+DIAMETER_ROLE_EVIDENCE = {
+    'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
+    'ServerAssignment': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
+    'LocationQuery': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
+}
+
+
 def diameter_peer_message(proto, node_ids):
     def unique(name):
         found = fields(proto, 'diameter.' + name)
         return found[0].get('show', '') if len(found) == 1 else ''
 
-    purpose = {('0', '257'): 'Capability', ('16777251', '318'): 'Authentication'}.get(
+    purpose = DIAMETER_PEER_PURPOSES.get(
         (unique('applicationId'), unique('cmd.code')))
     if purpose is None or unique('version') != '0x01':
         return None
@@ -1014,11 +1027,12 @@ def diameter_peer_message(proto, node_ids):
             return None
         identity.append((value.rstrip('.').lower(), node_ids[matching[0]]))
     field_id = identity[0][1]
-    if purpose == 'Authentication':
+    if purpose in DIAMETER_ROLE_EVIDENCE:
         if unique('flags.error') != 'False' or any(
             fields(proto, 'diameter.' + key) for key in ('Proxy-Info', 'Route-Record')
         ):
             return None
+    if purpose == 'Authentication':
         if request == 'True':
             matching = [node for avp in proto.findall('field[@name="diameter.avp"]')
                         for node in avp.findall('field[@name="diameter.Requested-EUTRAN-Authentication-Info"]')]
@@ -1028,6 +1042,22 @@ def diameter_peer_message(proto, node_ids):
             matching = fields(proto, 'diameter.E-UTRAN-Vector')
             if not matching or fields(proto, 'diameter.UTRAN-Vector') or fields(proto, 'diameter.GERAN-Vector'):
                 return None
+        field_id = node_ids[matching[0]]
+    elif purpose in ('ServerAssignment', 'LocationQuery'):
+        # TS 29.228 clauses 6.1.2 and 6.1.4. Successful location responses
+        # carry the assigned server or selection capabilities.
+        if fields(proto, 'diameter.Experimental-Result-Code'):
+            return None
+        if purpose == 'ServerAssignment':
+            key = 'Server-Assignment-Type' if request == 'True' else 'Result-Code'
+        elif request == 'True':
+            key = 'Public-Identity'
+        else:
+            key = 'Server-Name' if unique('Server-Name') else 'Server-Capabilities'
+        matching = [node for avp in proto.findall('field[@name="diameter.avp"]')
+                    for node in avp.findall(f'field[@name="diameter.{key}"]')]
+        if len(matching) != 1:
+            return None
         field_id = node_ids[matching[0]]
     return purpose, (request == 'True', hop, end, identity[0][0], identity[1][0], field_id)
 
@@ -1058,10 +1088,10 @@ def _diameter_peer_evidence(messages, purpose, peers=None):
                 continue
         for index, item in enumerate(pair):
             key, host, realm, field_id, frame, message_id = item
-            label = (host, realm) if peers is None else ('MME', 'HSS')[index]
+            label = (host, realm) if peers is None else DIAMETER_ROLE_EVIDENCE[purpose][index]
             claims[key].setdefault(label, {
                 'basis': ('Diameter Capabilities Exchange Origin-Host' if peers is None
-                          else 'Diameter S6a E-UTRAN Authentication Information'),
+                          else DIAMETER_ROLE_EVIDENCE[purpose][2]),
                 'fieldId': field_id, 'frame': frame, 'peerFrame': pair[1 - index][4], 'messageId': message_id,
             })
     return claims
@@ -1071,7 +1101,6 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
     diameter_peers = _diameter_peer_evidence(messages, 'Capability')
-    diameter_roles = _diameter_peer_evidence(messages, 'Authentication', diameter_peers)
     declarations = defaultdict(list)
     for rule in (node_config or {}).get('declarations', ()):
         declarations[rule['address']].append(rule)
@@ -1081,7 +1110,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         radio = message.get('nrRadio')
         if radio and radio.get('scope') and radio.get('ueId') is not None:
             radio_context_ids[radio['scope']].add(radio['ueId'])
-    votes = defaultdict(dict, diameter_roles)
+    votes = defaultdict(dict)
+    for purpose in DIAMETER_ROLE_EVIDENCE:
+        for key, roles in _diameter_peer_evidence(messages, purpose, diameter_peers).items():
+            votes[key].update(roles)
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
