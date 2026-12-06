@@ -59,7 +59,7 @@ from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
     ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
-    igmp_participants, link_icmp_queries,
+    ip_control_participants, link_icmp_queries,
     ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
@@ -80,7 +80,8 @@ PROTOCOLS = {
     'gtpv2': 'GTPv2-C', 'gtp': 'GTP-U', 'diameter': 'DIAMETER',
     'sip': 'SIP', 'sgsap': 'SGsAP', 'gsm_map': 'MAP', 'http': 'HTTP', 'http2': 'HTTP2',
     'ansi_map': 'ANSI MAP', 'sccp': 'SCCP', 'isup': 'ISUP', 'mtp3mg': 'MTP3 Management',
-    'icmp': 'ICMP', 'icmpv6': 'ICMPv6', 'igmp': 'IGMP', 'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
+    'icmp': 'ICMP', 'icmpv6': 'ICMPv6', 'igmp': 'IGMP', 'pim': 'PIM',
+    'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP', 'arp': 'ARP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
 }
 BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
@@ -194,6 +195,12 @@ def _label(proto):
         return ' / '.join(dict.fromkeys(SCTP_ADDRESS_CHUNKS[node.get('show')]
                                         for node in fields(proto, 'sctp.chunk_type')
                                         if node.get('show') in SCTP_ADDRESS_CHUNKS))
+    if name == 'pim':
+        version = field(proto, 'pim.version')
+        heading = f'PIMv{version}' if version in ('1', '2') else 'PIM'
+        discriminator = 'pim.code' if version == '1' else 'pim.type'
+        label = message_label(proto, [discriminator], '')
+        return f'{heading} {label.split(": ", 1)[-1]}' if label else heading
     if name == 'ansi_map':
         operation = next((node for node in proto if node.get('name', '').endswith('_element')), None)
         return (operation.get('showname') or 'ANSI MAP component') if operation is not None else 'ANSI MAP component'
@@ -512,7 +519,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             name = proto.get('name', '')
             if name in ('icmp', 'icmpv6') and (proto is not outer_icmp or parents.get(proto) is not packet):
                 continue
-            if name == 'igmp' and parents.get(proto) is not packet:
+            if name in ('igmp', 'pim') and parents.get(proto) is not packet:
                 continue
             ancestor = parents.get(proto)
             nested_nas = False
@@ -558,10 +565,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             observation_carrier = carrier
             if name in BLUETOOTH_PROTOCOLS:
                 observation_carrier = carrier_metadata(None, None)
-            igmp_endpoints = None
-            if name == 'igmp':
-                igmp_endpoints = igmp_participants(proto, protos[:index], overlay, node_ids)
-                source, target = igmp_endpoints[1]
+            control_endpoints = None
+            if name in ('igmp', 'pim'):
+                control_endpoints = ip_control_participants(proto, protos[:index], overlay, node_ids)
+                source, target = control_endpoints[1]
                 observation_carrier = {**carrier_metadata(None, None),
                     'src': source[0] if source else '', 'dst': target[0] if target else ''}
             bare_f1u = (decoder_profile == F1U_PROFILE and locators['encapsulationType'] == USER9_ENCAPSULATION
@@ -704,8 +711,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     meta['analysisParticipants'] = endpoints
             elif name in ('icmp', 'icmpv6'):
                 meta['analysisParticipants'] = icmp_participants(proto, protos, node_ids) or (name, (None, None))
-            if igmp_endpoints:
-                meta['analysisParticipants'] = igmp_endpoints
+            if control_endpoints:
+                meta['analysisParticipants'] = control_endpoints
             if name == 'icmp' and 'analysisParticipants' in meta:
                 if query := icmp_query_observation(proto, protos[:index], meta['analysisParticipants']):
                     meta['_icmpQuery'] = query

@@ -525,11 +525,10 @@ def icmp_participants(proto, protos, node_ids):
     return _header_participants(network, 'IPv6' if expected == 'ipv6' else 'IPv4', node_ids)
 
 
-def igmp_participants(proto, preceding_layers, overlay, node_ids):
-    # The IP destination is the packet recipient. Group records describe
-    # membership and can name other addresses (RFC 2236 and RFC 9776).
-    namespace = f'VXLAN overlay {overlay[3]}' if overlay else 'IPv4'
-    unresolved = (namespace, (None, None))
+def ip_control_participants(proto, preceding_layers, overlay, node_ids):
+    # The immediate IP carrier owns the endpoints. IGMP group records and
+    # PIM Register's enclosed datagram can contain different addresses.
+    unresolved = (proto.get('name'), (None, None))
     network_headers = [layer for layer in preceding_layers if layer.get('name') in ('ip', 'ipv6')]
     if overlay:
         inner = overlay[2]
@@ -540,20 +539,36 @@ def igmp_participants(proto, preceding_layers, overlay, node_ids):
         network, = network_headers
     else:
         return unresolved
-    protocol = network.findall('field[@name="ip.proto"]')
-    lengths = network.findall('field[@name="ip.hdr_len"]')
-    if (network.get('name') != 'ip' or len(protocol) != 1 or protocol[0].get('show') != '2'
-            or len(lengths) != 1):
+    ipv6 = network.get('name') == 'ipv6'
+    expected = '2'
+    if proto.get('name') == 'pim':
+        versions = proto.findall('field[@name="pim.version"]')
+        version = versions[0].get('show') if len(versions) == 1 else None
+        if version not in ('1', '2'):
+            return unresolved
+        expected = '2' if version == '1' else '103'
+    if ipv6 and expected != '103':
         return unresolved
     try:
         start = int(proto.get('pos', ''))
-        header_length = int(lengths[0].get('show', ''))
-        if not 20 <= header_length <= 60 or header_length % 4:
+        ip_start = int(network.get('pos', ''))
+        protocol = network.findall('field[@name="ipv6.nxt"]' if ipv6 else 'field[@name="ip.proto"]')
+        if len(protocol) != 1 or protocol[0].get('show') != expected:
             return unresolved
-        if int(network.get('pos', '')) + header_length != start or (overlay and start >= overlay[4]):
+        if ipv6:
+            header_length = 40
+        else:
+            lengths = network.findall('field[@name="ip.hdr_len"]')
+            if len(lengths) != 1:
+                return unresolved
+            header_length = int(lengths[0].get('show', ''))
+            if not 20 <= header_length <= 60 or header_length % 4:
+                return unresolved
+        if ip_start < 0 or ip_start + header_length != start or (overlay and start >= overlay[4]):
             return unresolved
     except ValueError:
         return unresolved
+    namespace = f'VXLAN overlay {overlay[3]}' if overlay else 'IPv6' if ipv6 else 'IPv4'
     return _header_participants(network, namespace, node_ids) or unresolved
 
 
