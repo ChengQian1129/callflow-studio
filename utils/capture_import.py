@@ -387,6 +387,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
     decoder_profiles = (decoder_profile,) if isinstance(decoder_profile, str) else decoder_profile
     messages, http_groups, sip_groups, unknown = [], {}, {}, {}
     access_witnesses, pfcp_exchanges, pfcp_associations = {}, {}, {}
+    diameter_fragments = {}
     template_fields = frozenset(fxt['fields']) if fxt else frozenset()
     program = profile_program(analysis_profile) if analysis_profile else None
     template_sessions = TemplateSessions(program) if program and program.sessions else None
@@ -551,6 +552,18 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         section = field(packet, 'frame.section_number')
         if section:
             locators['sectionNumber'] = section
+        prior_diameter_fragments = diameter_fragments.pop(frame, {})
+        fragment_path = None
+        if physical_transport is not None and physical_transport.find('.//field[@name="sctp.reassembled_in"]') is not None:
+            fragment_path = _diameter_fragment_path(packet, physical_transport, carrier, locators)
+        if fragment_path:
+            for chunk in physical_transport.findall('field[@name="sctp.chunk"]'):
+                if re.fullmatch(r'[0-9]{1,9}', field(chunk, 'sctp.reassembled_in')):
+                    if fragment := _diameter_data_fragment(chunk):
+                        completion = int(field(chunk, 'sctp.reassembled_in'))
+                        if frame < completion <= MAX_CAPTURE_PACKETS:
+                            diameter_fragments.setdefault(completion, {}).setdefault(frame, []).append(
+                                (fragment_path, fragment))
         template_packet = PacketFields(packet, parents, ftp_data_fields='ftp-data.command' in program.rules) if program else None
         try:
             template_matches = program.match(template_packet) if program else {}
@@ -603,7 +616,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             excluded = proto in tunneled or nested_nas or rls_subtree or sbi_payload or access_payload or (recorded_radio and radio_marker)
             if excluded and proto not in template_matches:
                 continue
-            native_ss7 = name != 'sccp' or not ss7_layers & {'gsm_map', 'ansi_map'}
+            # Q.713 Table 1 defines no message for type zero. A wrong MTP3
+            # routing label can expose this byte as the apparent SCCP type.
+            undefined_sccp = name == 'sccp' and field(proto, 'sccp.message_type') == '0x00'
+            native_ss7 = name != 'sccp' or (not undefined_sccp and not ss7_layers & {'gsm_map', 'ansi_map'})
             native_adaptation = name not in SCTP_ADAPTATION_PPIDS or proto in adaptation_messages
             native_sctp = name != 'sctp' or (
                 proto is physical_transport and parents.get(proto) is packet and outer_icmp is None
@@ -764,17 +780,35 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name == 'pfcp':
                 collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']),
                              pfcp_associations, physical_transport)
-            if name == 'diameter' and parents.get(proto) is packet and carrier['transport'] == 'TCP':
+            if name == 'diameter' and parents.get(proto) is packet and carrier['transport'] in ('TCP', 'SCTP'):
                 preceding = protos[:index]
                 networks = [layer for layer in preceding if layer.get('name') in ('ip', 'ipv6')]
                 transports = [layer for layer in preceding if layer.get('name') in ('tcp', 'udp', 'sctp')]
-                if len(networks) == 1 and transports == [physical_transport] and carrier['tcp_stream']:
-                    ports = [fields(physical_transport, f'tcp.{side}port') for side in ('src', 'dst')]
-                    if all(len(items) == 1 and re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
-                           and 1 <= int(items[0].get('show')) <= 65535 for items in ports):
+                if (len(networks) == 1 and transports == [physical_transport]
+                        and preceding.index(networks[0]) < preceding.index(physical_transport)):
+                    transport_name = physical_transport.get('name')
+                    association = None
+                    direct = bool(carrier['tcp_stream'])
+                    if transport_name == 'sctp':
+                        direct = _diameter_sctp_payload(proto, physical_transport)
+                        if not direct and proto.get('pos') == '0' and sum(
+                            layer.get('name') == 'diameter' and layer.get('pos') == '0' for layer in packet
+                        ) == 1:
+                            path = _diameter_fragment_path(packet, physical_transport, carrier, locators)
+                            if path:
+                                direct = _diameter_sctp_reassembly(proto, physical_transport, frame,
+                                                                   path, prior_diameter_fragments)
+                        if direct and len(fields(physical_transport, 'sctp.assoc_index')) == 1:
+                            association = _sctp_association(physical_transport, locators)
+                            if association:
+                                meta['_diameterAssociation'] = association
+                    ports = [fields(physical_transport, f'{transport_name}.{side}port') for side in ('src', 'dst')]
+                    if direct and all(len(items) == 1 and re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
+                                      and 1 <= int(items[0].get('show')) <= 65535 for items in ports):
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'),
                             (node_ids[items[0]] for items in ports)))
-                        if packet.find('.//proto[@name="_ws.malformed"]') is None:
+                        if ((transport_name == 'tcp' or association)
+                                and packet.find('.//proto[@name="_ws.malformed"]') is None):
                             if capability := diameter_capability(proto, node_ids):
                                 meta['_diameterCapability'] = capability
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
@@ -801,7 +835,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name in ('wpan', 'zbee_nwk', 'zbee_aps'):
                 if endpoints := zigbee_participants(proto, protos, node_ids):
                     meta['analysisParticipants'] = endpoints
-            if name in SS7_MESSAGES and (routing := ss7_message_carrier(
+            if not undefined_sccp and name in SS7_MESSAGES and (routing := ss7_message_carrier(
                     proto, ss7_carriers, ss7_bundled, direct=parents.get(proto) is packet)) is not None:
                 if codes := ss7_point_codes(routing, node_ids):
                     meta['_ss7PointCodes'] = codes
@@ -821,7 +855,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if roles := s1ap_roles(proto):
                     access_witnesses[identity] = roles
             if (parents.get(proto) is packet and physical_transport is not None
-                    and (name in ('x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
+                    and outer_icmp is None
+                    and (name in ('ngap', 's1ap', 'x2ap', 'xnap') or name == 'sctp' and proto is physical_transport
                          or proto in adaptation_messages)):
                 layers = protos[:protos.index(physical_transport) + 1] if proto in adaptation_messages else (
                     protos[:index + 1] if name == 'sctp' else protos[:index])
@@ -861,7 +896,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             meta['_splitRanAssociation'] = association
                         if name == 'xnap' and (handover := xn_handover_observation(proto, node_ids)):
                             meta['_xnHandover'] = handover
-                        if observed := ran_peer_procedure_roles(proto):
+                        if name in ('x2ap', 'xnap') and (observed := ran_peer_procedure_roles(proto)):
                             roles, witness = observed
                             meta['_ranPeerProcedureRoles'] = {
                                 side: {'name': role, 'fieldId': node_ids[witness]}
@@ -1157,7 +1192,7 @@ def _diameter_tcp_probe(packet):
             and int(raw[2:8], 16) * 2 == len(raw) and len(raw) % 8 == 0)
 
 
-def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
+def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, diameter_sctp_frames=None):
     """Count eligible frames and the subset confirmed by a candidate decode."""
     counts = {}
     parser = ET.iterparse(pdml, events=('start', 'end'))
@@ -1179,6 +1214,8 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
                   and field(chunk, 'sctp.data_payload_proto_id') == '0']
         if chunks:
             eligible.extend(_AUTO_SCTP_PROFILES)
+            if diameter_sctp_frames is not None and packet.find('proto[@name="diameter"]') is not None:
+                diameter_sctp_frames.add(frame)
         udp = packet.find('proto[@name="udp"]')
         payload = udp.find('field[@name="udp.payload"]') if udp is not None else None
         raw = payload.get('value', '') if payload is not None else ''
@@ -1241,12 +1278,14 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
     return counts
 
 
-def _auto_decode(decoded, available, run_decoder, cancelled, eligible):
+def _auto_decode(decoded, available, run_decoder, cancelled, eligible, *, scoped_sctp=False):
     trial = decoded.with_name('candidate.pdml')
     first_output = decoded.with_name('confirmed.pdml')
     first_profile = None
     selected = {}
     for group in _AUTO_PROFILE_GROUPS:
+        if scoped_sctp and group == _AUTO_SCTP_PROFILES:
+            continue
         confirmed = {}
         for candidate in group:
             if candidate not in available or candidate not in eligible:
@@ -1312,7 +1351,7 @@ def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output):
     merged.replace(decoded)
 
 
-def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, max_output):
+def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, max_output, *, preserve_frames=()):
     # Both alternatives use RFC 9260's unspecified PPID. Test each against
     # the same capture and retain a frame only where a single interpretation
     # passes the protocol and payload-boundary checks.
@@ -1326,6 +1365,7 @@ def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, 
         frames = set()
         if run_decoder(path, profile, [*arguments, *DECODER_PROFILES[profile][1]]):
             _auto_decoder_probe(path, cancelled, (profile,), confirmed_frames=frames)
+            frames.difference_update(preserve_frames)
         if frames:
             candidates[profile] = (path, digest, frames)
         else:
@@ -1449,6 +1489,88 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
             return {MTP3_JAPAN_PROFILE: digest}
     trial.unlink(missing_ok=True)
     return {}
+
+
+def _diameter_fragment_path(packet, transport, carrier, location):
+    if carrier['transport'] != 'SCTP' or transport not in list(packet):
+        return None
+    if len(fields(transport, 'sctp.assoc_index')) != 1:
+        return None
+    association = _sctp_association(transport, location)
+    transport_layers = list(packet)[:list(packet).index(transport)]
+    networks = [layer for layer in transport_layers if layer.get('name') in ('ip', 'ipv6')]
+    if (not association or len(networks) != 1
+            or any(layer.get('name') in ('udp', 'tcp', 'sctp') for layer in transport_layers)):
+        return None
+    network, = networks
+    fields_by_layer = (
+        (network, [f'{network.get("name")}.{side}' for side in ('src', 'dst')]),
+        (transport, ['sctp.srcport', 'sctp.dstport', 'sctp.verification_tag']),
+    )
+    if any(len(fields(layer, name)) != 1 for layer, names in fields_by_layer for name in names):
+        return None
+    tags = tuple(field(layer, 'vlan.id') for layer in transport_layers if layer.get('name') == 'vlan')
+    return (association['scope'], tags, carrier['src'], carrier['dst'], carrier['src_port'],
+            carrier['dst_port'], field(transport, 'sctp.verification_tag'))
+
+
+def _diameter_data_fragment(chunk):
+    size, tsn = (field(chunk, f'sctp.{name}') for name in ('chunk_length', 'data_tsn_raw'))
+    ppid = field(chunk, 'sctp.data_payload_proto_id')
+    if (field(chunk, 'sctp.chunk_type') != '0' or ppid not in ('0', '46')
+            or not re.fullmatch(r'[0-9]{1,5}', size) or not 16 < int(size) <= 65535
+            or not re.fullmatch(r'[0-9]{1,10}', tsn) or not 0 <= int(tsn) < 2**32):
+        return None
+    stream = tuple(field(chunk, f'sctp.data_{name}') for name in ('sid', 'ssn', 'u_bit'))
+    first, last = (field(chunk, f'sctp.data_{side}_bit') for side in ('b', 'e'))
+    if not all(stream) or first not in ('True', 'False') or last not in ('True', 'False'):
+        return None
+    return (int(size) - 16, int(tsn), (ppid, *stream), first == 'True', last == 'True')
+
+
+def _diameter_sctp_reassembly(proto, transport, frame, path, prior_fragments):
+    groups = transport.findall('.//field[@name="sctp.fragments"]')
+    if len(groups) != 1:
+        return False
+    group, = groups
+    owners = [chunk for chunk in transport.findall('field[@name="sctp.chunk"]') if group in list(chunk)]
+    if len(owners) != 1 or not (final := _diameter_data_fragment(owners[0])):
+        return False
+    fragments = group.findall('field[@name="sctp.fragment"]')
+    references = [node.get('show', '') for node in fragments]
+    if (len(references) < 2 or references[-1] != str(frame) or len(set(references)) != len(references)
+            or any(not re.fullmatch(r'[0-9]{1,9}', ref) or not 0 < int(ref) < frame for ref in references[:-1])):
+        return False
+    previous = [prior_fragments.get(int(ref), ()) for ref in references[:-1]]
+    if any(len(items) != 1 or items[0][0] != path for items in previous):
+        return False
+    parts = [items[0][1] for items in previous] + [final]
+    total = sum(part[0] for part in parts)
+    if str(total) != proto.get('size') or str(total) != field(proto, 'diameter.length'):
+        return False
+    return all(
+        node.get('size') == str(size) and tsn == (parts[0][1] + index) % 2**32
+        and stream == final[2] and first == (index == 0) and last == (index == len(parts) - 1)
+        for index, (node, (size, tsn, stream, first, last)) in enumerate(zip(fragments, parts))
+    )
+
+
+def _diameter_sctp_payload(proto, transport):
+    # RFC 6733 assigns PPID 46 to cleartext. A decoded message on PPID 0
+    # can also supply evidence when it owns the entire observed DATA chunk.
+    position = proto.get('pos', '')
+    length = field(proto, 'diameter.length')
+    if (not re.fullmatch(r'[0-9]{1,9}', position) or not re.fullmatch(r'[0-9]{1,5}', length)
+            or int(length) < 20 or int(length) % 4 or length != proto.get('size')):
+        return False
+    return sum(
+        field(chunk, 'sctp.chunk_type') == '0'
+        and field(chunk, 'sctp.data_payload_proto_id') in ('0', '46')
+        and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
+        and chunk.get('pos') == str(int(position) - 16)
+        and field(chunk, 'sctp.chunk_length') == str(int(length) + 16)
+        for chunk in transport.findall('field[@name="sctp.chunk"]')
+    ) == 1
 
 
 def _sctp_association(transport, location):
@@ -1982,15 +2104,21 @@ class CaptureImportStore:
             if requested == 'auto':
                 try:
                     available = self.preflight()['profiles']
-                    eligible = _auto_decoder_probe(decoded, projection_cancelled)
-                    selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible)
+                    diameter_sctp_frames = set()
+                    eligible = _auto_decoder_probe(decoded, projection_cancelled,
+                                                   diameter_sctp_frames=diameter_sctp_frames)
+                    # A capture-wide PPID 0 override can discard Diameter
+                    # observations already decoded on those DATA chunks.
+                    selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible,
+                                                     scoped_sctp=bool(diameter_sctp_frames))
                     if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
                         selected_profiles.update(_try_japanese_mtp3(
                             decoded, selected_profiles, run_decoder, projection_cancelled,
                             self.max_output))
                     if M3UA_PPID0_PROFILE in eligible and not selected_profiles.keys() & set(_AUTO_SCTP_PROFILES):
                         recovered, m3ua_ppid0_frames = _combine_sctp_decodes(
-                            decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output)
+                            decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output,
+                            preserve_frames=diameter_sctp_frames)
                         selected_profiles.update(recovered)
                 except ET.ParseError:
                     raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None

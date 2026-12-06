@@ -1,6 +1,6 @@
 import ProcedureRunMenu from './ProcedureRunMenu';
 import type { LabRun } from '../utils/labProcedure';
-import { PenTool, Eye, Sparkles, User, LogOut, Database, Cpu, Layers } from 'lucide-react';
+import { PenTool, Eye, Sparkles, User, LogOut, Database, Cpu, Layers, ChevronDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import AuthModal from './Auth/AuthModal';
@@ -58,7 +58,9 @@ export default function Header({
   sourceRead = false,
 }: HeaderProps) {
   const { user, logout, isAuthenticated } = useAuth();
-  const showAccountControls = !desktopEnvironment()?.singleUser;
+  const desktop = desktopEnvironment();
+  const showAccountControls = !desktop?.singleUser;
+  const openFileMenu = desktop?.openFileMenu;
   const sectionNavRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const viewport = sectionNavRef.current;
@@ -350,8 +352,18 @@ export default function Header({
   })();
 
   return (
-    <header className="callflow-header h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 shrink-0 z-50">
+    <header className={`callflow-header h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 shrink-0 z-50${openFileMenu ? ' callflow-header--window' : ''}`}>
       <div className="callflow-header-navigation">
+        <div className="callflow-header-workspace">
+        {openFileMenu && (
+          <button className="callflow-file-menu" type="button" aria-haspopup="menu"
+            onClick={event => {
+              const { left, bottom } = event.currentTarget.getBoundingClientRect();
+              openFileMenu(left, bottom);
+            }}>
+            File <ChevronDown size={12} aria-hidden="true" />
+          </button>
+        )}
         <div className="callflow-workspace-switch" role="group" aria-label="Workspace">
           {(['explore', 'studio'] as const).map(option => (
             <button key={option} type="button" aria-pressed={workspace === option}
@@ -359,6 +371,7 @@ export default function Header({
               {option === 'explore' ? 'Explore' : 'Studio'}
             </button>
           ))}
+        </div>
         </div>
         <div className="callflow-nav-divider" aria-hidden="true" />
         <nav ref={sectionNavRef} className="callflow-section-viewport" aria-label={`${workspace === 'explore' ? 'Explore' : 'Studio'} sections`}>
@@ -450,6 +463,8 @@ export default function Header({
          ))}
 
       </div>
+
+      {openFileMenu && <div className="callflow-window-drag-region" aria-hidden="true" />}
 
        {showAccountControls && <AuthModal
          isOpen={authModalState.isOpen}

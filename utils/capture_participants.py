@@ -196,6 +196,33 @@ def ngap_roles(proto):
         return 'NG-RAN', 'AMF', 'Uplink NGAP NAS transport'
     if fields(proto, 'ngap.DownlinkNASTransport_element'):
         return 'AMF', 'NG-RAN', 'Downlink NGAP NAS transport'
+    # TS 38.413 V17.9.0 §§8.3.1, 8.5.1 and 8.7.2–8.7.3.
+    for source, target, messages in (
+        ('AMF', 'NG-RAN', ('InitialContextSetupRequest', 'Paging', 'AMFConfigurationUpdate',
+                           'RANConfigurationUpdateAcknowledge', 'RANConfigurationUpdateFailure')),
+        ('NG-RAN', 'AMF', ('InitialContextSetupResponse', 'InitialContextSetupFailure', 'RANConfigurationUpdate',
+                           'AMFConfigurationUpdateAcknowledge', 'AMFConfigurationUpdateFailure')),
+    ):
+        for message in messages:
+            if fields(proto, 'ngap.' + message + '_element'):
+                return source, target, message
+    # TS 38.413 V17.9.0 §§8.7.7–8.7.8 and 8.8.1–8.8.2.
+    for message in ('OverloadStart', 'OverloadStop', 'DownlinkRANConfigurationTransfer'):
+        if fields(proto, 'ngap.' + message + '_element'):
+            return 'AMF', 'NG-RAN', message
+    if fields(proto, 'ngap.UplinkRANConfigurationTransfer_element'):
+        return 'NG-RAN', 'AMF', 'UplinkRANConfigurationTransfer'
+    # TS 38.413 V17.9.0 §§8.10.2, 8.11, 8.12, 8.15 and 8.16.
+    for source, target, messages in (
+        ('AMF', 'NG-RAN', ('DownlinkUEAssociatedNRPPaTransport', 'DownlinkNonUEAssociatedNRPPaTransport',
+                           'TraceStart', 'DeactivateTrace', 'LocationReportingControl', 'DownlinkRIMInformationTransfer')),
+        ('NG-RAN', 'AMF', ('UplinkUEAssociatedNRPPaTransport', 'UplinkNonUEAssociatedNRPPaTransport',
+                           'TraceFailureIndication', 'CellTrafficTrace', 'LocationReportingFailureIndication',
+                           'LocationReport', 'SecondaryRATDataUsageReport', 'UplinkRIMInformationTransfer')),
+    ):
+        for message in messages:
+            if fields(proto, 'ngap.' + message + '_element'):
+                return source, target, message
     # TS 38.413 sections 8.3.2–8.3.3 and 8.6.2.2.
     for message in ('UEContextReleaseRequest', 'UEContextReleaseComplete', 'UERadioCapabilityInfoIndication'):
         if fields(proto, 'ngap.' + message + '_element'):
@@ -216,6 +243,7 @@ def ngap_roles(proto):
             return 'NG-RAN', 'AMF', message
     for message in (
         'HandoverCommand',
+        'HandoverCancelAcknowledge',
         'HandoverPreparationFailure',
         'HandoverRequest',
         'PathSwitchRequestAcknowledge',
@@ -875,7 +903,8 @@ def _selectors(message, direction, carrier):
     elif transport == 'SCTP':
         association = (carrier.get('association') if carrier else
                        message.get('_s1Association') or message.get('_splitRanAssociation')
-                       or message.get('_ss7Association') or message.get('_sctpControlAssociation'))
+                       or message.get('_ss7Association') or message.get('_sctpControlAssociation')
+                       or message.get('_diameterAssociation'))
         if association:
             connection = 'sctp:' + association['index']
     try:
@@ -1154,6 +1183,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     observed_lane = ('sctp-control', sctp_control['scope'], selectors['address'],
                                      selectors['port'], selectors['peerPort'])
                 socket_basis = ('TCP socket in observed Diameter connection' if message['protocol'] == 'DIAMETER'
+                                and message['transport'] == 'TCP'
                                 else 'SCTP socket in observed association' if selectors and selectors['connection']
                                 else 'SCTP socket in observed packet')
                 socket_evidence = {'basis': socket_basis, 'messageId': message['id'],
@@ -1273,6 +1303,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message.pop('_splitRanAssociation', None)
         message.pop('_ss7Association', None)
         message.pop('_sctpControlAssociation', None)
+        message.pop('_diameterAssociation', None)
         message.pop('_sctpPathVlans', None)
         message.pop('_ss7Vlans', None)
         message.pop('_peerSocketFields', None)
