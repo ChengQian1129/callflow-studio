@@ -10,6 +10,7 @@ from lab_capture import fields
 
 CONFIG_LIMIT = 64 * 1024
 MAC48 = re.compile(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', re.IGNORECASE | re.ASCII)
+BLUETOOTH_HOST_LABELS = {'host', 'controller', 'remote'}
 NODE_ROLES = {
     'AMF', 'gNB', 'ng-eNB', 'NG-RAN', 'UE', 'SMF', 'UPF', 'NRF', 'NSSF',
     'AUSF', 'UDM', 'UDR', 'PCF', 'BSF', 'SCP', 'SEPP', 'AF', 'SC', 'SMSF',
@@ -136,7 +137,10 @@ def _hosts(text):
         try:
             endpoint, name = line.split(maxsplit=1)
             try:
-                address = endpoint.lower() if MAC48.fullmatch(endpoint) else _address(endpoint, allow_special=True)
+                if endpoint.lower() in BLUETOOTH_HOST_LABELS:
+                    address = 'bluetooth:' + endpoint.lower()
+                else:
+                    address = endpoint.lower() if MAC48.fullmatch(endpoint) else _address(endpoint, allow_special=True)
                 selector = {'address': address}
             except ValueError:
                 scoped = re.fullmatch(r'(?:\[([^\]]+)\]|([^:]+)):([0-9]{1,5})', endpoint)
@@ -697,6 +701,15 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {'status': 'observed', 'evidence': {
                     'basis': witness, 'messageId': message['id'], 'frame': location['frame'], 'fieldId': field_id,
                 }}
+                if hosts and namespace == 'Bluetooth':
+                    peer = identity not in ('host', 'controller')
+                    rules = declarations.get(identity) if peer else None
+                    rules = rules or declarations.get('bluetooth:' + ('remote' if peer else identity), ())
+                    if len(rules) == 1:
+                        alias, = rules
+                        label = alias['label']
+                        proof['declaration'] = {'filename': hosts['filename'], 'sha256': hosts['sha256'],
+                                                'id': alias['id']}
                 if hosts and witness in ('ip.src', 'ip.dst', 'ipv6.src', 'ipv6.dst', 'eth.src', 'eth.dst'):
                     is_ethernet = witness.startswith('eth.')
                     port = None if is_ethernet else message['src_port' if side == 'source' else 'dst_port']

@@ -25,7 +25,9 @@ import xml.etree.ElementTree as ET
 
 from lab_capture import field, fields, message_label, RRC_MESSAGE_NAMES, LTE_RRC_MESSAGE_NAMES
 from scripts.pdml_carrier import carrier_metadata, physical_carrier, gtpu_payload_layers
-from utils.capture_analysis_profiles import analysis_decoder_arguments, observed_participants, profile_program, snapshot_analysis_profile
+from utils.capture_analysis_profiles import (
+    analysis_decoder_arguments, bluetooth_participants, observed_participants, profile_program, snapshot_analysis_profile,
+)
 from utils.capture_arp_sessions import ArpSessions
 from utils.capture_bluetooth_sessions import BluetoothSessions
 from utils.capture_camel_sessions import CamelSessions
@@ -77,6 +79,8 @@ PROTOCOLS = {
     'icmpv6': 'ICMPv6', 'vxlan': 'VXLAN', 'lldp': 'LLDP', 'cdp': 'CDP',
     'sctp': 'SCTP', 'wpan': 'IEEE 802.15.4', 'zbee_nwk': 'Zigbee NWK', 'zbee_aps': 'Zigbee APS',
 }
+BLUETOOTH_PROTOCOLS = {'bthci_cmd': 'BTHCI_CMD', 'bthci_evt': 'BTHCI_EVT',
+                       'bthci_acl': 'BTHCI_ACL', 'btl2cap': 'BTL2CAP'}
 SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
 SCTP_ADDRESS_CHUNKS = {'193': 'SCTP ASCONF', '128': 'SCTP ASCONF ACK'}
 ACTIVE = {'queued', 'decoding'}
@@ -203,6 +207,8 @@ def _label(proto):
                  'icmp': ['icmp.type'], 'icmpv6': ['icmpv6.type'], 'arp': ['arp.opcode'],
                  'vxlan': ['vxlan.vni'],
                  'wpan': ['wpan.cmd', 'wpan.frame_type'],
+                 'bthci_cmd': ['bthci_cmd.opcode'], 'bthci_evt': ['bthci_evt.code'],
+                 'btl2cap': ['btl2cap.cmd_code'],
                  'zbee_nwk': ['zbee_nwk.cmd.id', 'zbee_nwk.frame_type'],
                  'zbee_aps': ['zbee_aps.cmd.id', 'zbee_aps.type'],
                  'http': ['http.request.method', 'http.response.code']}
@@ -479,6 +485,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
         shared_analysis_detail = None
         packet_start = len(messages)
         overlay = vxlan_context(protos)
+        bluetooth_packet = None
         outer_icmpv6 = next((layer for layer in protos if layer.get('name') == 'icmpv6'), None)
         for index, proto in enumerate(protos):
             name = proto.get('name', '')
@@ -511,7 +518,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             native_sctp = name != 'sctp' or bool(_label(proto))
             bearer = recorded_radio and is_bearer_pdu(proto)
             overlay_message = overlay and name in ('icmp', 'arp')
-            fxt_only = excluded or not native_ss7 or not native_sctp or (name not in PROTOCOLS and not bearer and not overlay_message)
+            native = name in PROTOCOLS or bearer or overlay_message or (name in BLUETOOTH_PROTOCOLS and not bluetooth_sessions)
+            fxt_only = excluded or not native_ss7 or not native_sctp or not native
             if fxt_only:
                 unknown[name] = unknown.get(name, 0) + 1
                 if proto not in template_matches:
@@ -525,6 +533,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if carrier_id:
                 occurrence['carrierId'] = carrier_id
             observation_carrier = carrier
+            if name in BLUETOOTH_PROTOCOLS:
+                observation_carrier = carrier_metadata(None, None)
             bare_f1u = (decoder_profile == F1U_PROFILE and locators['encapsulationType'] == USER9_ENCAPSULATION
                         and name == 'gtp' and proto.get('pos') == '0' and parents.get(proto) is packet)
             if bare_f1u:
@@ -549,6 +559,14 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     'frames': sorted(packet_frames), 'timestamp': epoch, 'sourceKey': source_key,
                     'targetKey': target_key, 'decoderOccurrence': occurrence,
                     'packetLocations': [locators], 'warnings': [], **observation_carrier}
+            if name in BLUETOOTH_PROTOCOLS:
+                if bluetooth_packet is None:
+                    bluetooth_packet = template_packet or PacketFields(packet, parents)
+                observed = bluetooth_participants(bluetooth_packet, name)
+                namespace, sides = observed or ('Bluetooth', (None, None))
+                meta['analysisParticipants'] = (namespace, tuple(
+                    (entry[0], entry[1], entry[2].get('name'), node_ids[entry[2]]) if entry else None
+                    for entry in sides))
             if fxt_only:
                 meta['templateOnly'] = True
                 participants = observed_participants(analysis_profile, template_packet, name)

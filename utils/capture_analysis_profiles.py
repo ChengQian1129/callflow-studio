@@ -1,6 +1,7 @@
 """Callflow-maintained capture profiles and their persisted rule definitions."""
 import hashlib
 import json
+import re
 
 from utils.capture_fxt_rules import AnalysisProgram, Extraction, NativeRule, Parameter, _pattern
 from utils.capture_ftp_presentation import COMMAND_FIELDS, REPLY_FIELDS
@@ -182,12 +183,15 @@ def observed_participants(profile, packet, protocol):
         if source and target and source.isdecimal() and target.isdecimal():
             return ('MTP3', ((source, f'Point code {source}', source_field),
                              (target, f'Point code {target}', target_field)))
-    if mode != 'bluetooth-hci':
-        return None
+    return None
 
-    direction, witness = unique('hci_h4.direction')
-    if witness is None:
-        direction, witness = unique('hci_h1.direction')
+
+def bluetooth_participants(packet, protocol):
+    directions = [*packet.all.get('hci_h4.direction', ()), *packet.all.get('hci_h1.direction', ())]
+    if len(directions) != 1:
+        return None
+    witness, = directions
+    direction = witness.get('show')
     if direction not in ('0', '1', '0x00', '0x01'):
         return None
     outbound = direction in ('0', '0x00')
@@ -197,11 +201,16 @@ def observed_participants(profile, packet, protocol):
             return None
         peer = ('controller', 'Controller', witness)
     elif protocol in ('btl2cap', 'bthci_acl'):
-        side = 'dst' if outbound else 'src'
-        address, address_field = unique(f'bthci_acl.{side}.bd_addr')
-        if not address or address == '00:00:00:00:00:00':
+        if len(packet.all.get('bthci_acl', ())) != 1:
             return None
-        peer = (address, f'Remote {address}', address_field)
+        side = 'dst' if outbound else 'src'
+        addresses = packet.all.get(f'bthci_acl.{side}.bd_addr', ())
+        peer = None
+        if len(addresses) == 1:
+            address_field, = addresses
+            address = address_field.get('show', '').lower()
+            if re.fullmatch(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', address) and address != '00:00:00:00:00:00':
+                peer = (address, f'Remote {address}', address_field)
     else:
         return None
     return ('Bluetooth', (host, peer) if outbound else (peer, host))
