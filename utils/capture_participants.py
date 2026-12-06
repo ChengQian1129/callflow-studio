@@ -853,7 +853,8 @@ def ss7_point_codes(carrier, node_ids):
     indicator = fields(carrier, prefix + ('ni' if name == 'm3ua' else 'network_indicator'))
     if len(indicator) > 1:
         return {}
-    codes['domain'] = (name, indicator[0].get('show', '') if indicator else '')
+    family = 'mtp3-japan' if name == 'mtp3' and fields(carrier, 'mtp3.sls_spare') else name
+    codes['domain'] = (family, indicator[0].get('show', '') if indicator else '')
     # RFC 4666 section 3.3.1 scopes M3UA point codes to the Network Appearance.
     appearances = fields(carrier, 'm3ua.network_appearance') if name == 'm3ua' else []
     if appearances:
