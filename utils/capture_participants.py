@@ -962,6 +962,36 @@ def ss7_point_codes(carrier, node_ids):
     return codes
 
 
+def observed_transport_sockets(layers, transport, node_ids):
+    networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
+    transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
+    if len(networks) != 1 or len(transports) != 1 or transports[0] is not transport:
+        return None
+    network, = networks
+    protocol = transport.get('name')
+    if layers.index(network) >= layers.index(transport):
+        return None
+    sockets = []
+    for side in ('src', 'dst'):
+        addresses = fields(network, f'{network.get("name")}.{side}')
+        ports = fields(transport, f'{protocol}.{side}port')
+        if len(addresses) != 1 or len(ports) != 1:
+            return None
+        address_field, = addresses
+        port_field, = ports
+        try:
+            address = ip_address(address_field.get('show', ''))
+        except ValueError:
+            return None
+        port = port_field.get('show', '')
+        if address.is_unspecified or address.is_multicast or not re.fullmatch(r'[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
+            return None
+        host = f'[{address}]' if address.version == 6 else str(address)
+        sockets.append({'label': f'{host}:{port}', 'transport': protocol.upper(),
+                        'fieldIds': [node_ids[address_field], node_ids[port_field]]})
+    return sockets
+
+
 def _selectors(message, direction, carrier):
     local, peer = ('src', 'dst') if direction == 'source' else ('dst', 'src')
     transport = message['transport']
@@ -1278,6 +1308,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         projected = {}
         procedure_roles = message.pop('_ranPeerProcedureRoles', {})
         point_codes = message.pop('_ss7PointCodes', {})
+        pfcp_sockets = message.pop('_pfcpSetupSockets', {})
+        pfcp_node_ids = message.pop('_pfcpNodeIds', {})
+        message.pop('_pfcpSetupAccepted', None)
+        message.pop('_pfcpSetupInvalidNodeId', None)
         for side, key in keys.items():
             lane, label, proof = cache[key]
             candidates = access_socket_lanes.get(control_socket_paths.get((message['id'], side)), ())
@@ -1288,6 +1322,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
+            if side in pfcp_sockets:
+                proof = {**proof, 'observedSocket': pfcp_sockets[side]}
+                if side in pfcp_node_ids:
+                    proof['observedNodeId'] = pfcp_node_ids[side]
             if key in observed_sockets and side in procedure_roles:
                 proof = {**proof, 'procedureRole': procedure_roles[side]}
             if (message['protocol'] in ('SCTP', 'M2PA', 'M2UA', 'M3UA') and proof['status'] == 'observed'

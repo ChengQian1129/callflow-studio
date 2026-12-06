@@ -61,7 +61,7 @@ from utils.capture_participants import (
     bundled_ss7_carriers,
     ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
-    ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
@@ -782,8 +782,18 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
             if name == 'pfcp':
-                collect_pfcp(proto, meta, pfcp_exchanges, (section or '', locators['interfaceId']),
-                             pfcp_associations, physical_transport)
+                setup_sockets = None
+                setup_scope = None
+                pfcp_scope = (section or '', locators['interfaceId'])
+                if parents.get(proto) is packet and field(proto, 'pfcp.msg_type') in ('5', '6'):
+                    predecessors = protos[:index]
+                    setup_sockets = observed_transport_sockets(predecessors, physical_transport, node_ids)
+                    vlans = tuple(field(layer, 'vlan.id') for layer in predecessors if layer.get('name') == 'vlan')
+                    if all(vlans) and packet.find('.//proto[@name="_ws.malformed"]') is None:
+                        setup_scope = (*pfcp_scope, vlans)
+                collect_pfcp(proto, meta, pfcp_exchanges, pfcp_scope,
+                             pfcp_associations, physical_transport, setup_sockets=setup_sockets,
+                             setup_scope=setup_scope, node_ids=node_ids)
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
                 scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])

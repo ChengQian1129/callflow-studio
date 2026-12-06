@@ -293,6 +293,8 @@ export interface MessageStep extends StepBase {
             reason?: string;
             evidence?: { basis: string; messageId: string; frame: number; peerFrame?: number } | null;
             procedureRole?: { name: string; fieldId: string };
+            observedSocket?: CaptureObservedSocket;
+            observedNodeId?: { value: string; fieldId: string; messageId: string; frame: number };
             declaration?: { filename: string; sha256: string; id: string };
         }>;
         icmpQueryPeer?: { messageId: string; frame: number; kind: 'request' | 'reply' };
