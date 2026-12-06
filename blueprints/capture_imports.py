@@ -164,7 +164,7 @@ def upload(current_user):
         raise CaptureImportError('Select a PCAP or PCAPNG file, or reserve an ordered set of capture parts.')
     job = store.create(current_user.id, files[0].stream, files[0].filename or '',
                        max_bytes,
-                       request.form.get('decoderProfile', 'default'), import_id=request.form.get('importId'))
+                       request.form.get('decoderProfile', 'auto'), import_id=request.form.get('importId'))
     return jsonify(job), 202
 
 
@@ -172,11 +172,11 @@ def upload(current_user):
 @token_required
 def intent(current_user):
     data = request.get_json(silent=True)
-    if not isinstance(data, dict) or not isinstance(data.get('decoderProfile', 'default'), str):
+    if not isinstance(data, dict) or not isinstance(data.get('decoderProfile', 'auto'), str):
         raise CaptureImportError('Invalid capture import request.')
     job = capture_store().reserve(current_user.id, data.get('id'), data.get('filename'), data.get('size'),
                                   current_app.config.get('MAX_CONTENT_LENGTH') or 50 * 1024 * 1024,
-                                  data.get('decoderProfile', 'default'), data.get('nodeConfig'), fxt=data.get('fxt'),
+                                  data.get('decoderProfile', 'auto'), data.get('nodeConfig'), fxt=data.get('fxt'),
                                   analysis_profile=data.get('analysisProfile'), parts=data.get('parts'),
                                   ftp_control_port=data.get('ftpControlPort'))
     return jsonify(job), 202
@@ -186,7 +186,7 @@ def intent(current_user):
 @token_required
 def retry(current_user, identity):
     data = request.get_json(silent=True)
-    profile = data.get('decoderProfile') if isinstance(data, dict) else None
+    profile = data.get('decoderProfile', 'auto') if isinstance(data, dict) else 'auto'
     return jsonify(capture_store().retry(current_user.id, identity, profile)), 202
 
 

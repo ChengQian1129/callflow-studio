@@ -1082,6 +1082,88 @@ def _m3ua_reassembled_header(chunk, frame, payload_start, payload_length):
     return None
 
 
+# Private link types identify framing conventions, not a standardized protocol.
+# Require decoded structure on every frame of that link type before using it.
+_AUTO_LINK_PROFILES = {
+    '46': ('nas-eps-dlt148',),
+    NR_RADIO_ENCAPSULATION: (NR_RADIO_PROFILE, 'lte-radio-dlt149'),
+    '48': ('s1ap-dlt150',),
+    USER5_ENCAPSULATION: (RAW_NGAP_PROFILE,),
+    USER6_ENCAPSULATION: ('e1ap-dlt153',),
+    USER7_ENCAPSULATION: ('f1ap-dlt154',),
+    USER9_ENCAPSULATION: (F1U_PROFILE,),
+}
+_RLS_CHANNEL_BYTES = frozenset(f'{channel:08x}' for channel in range(8))
+
+
+def _auto_decoder_probe(pdml, cancelled, profile=None):
+    """Count eligible frames and the subset confirmed by a candidate decode."""
+    counts = {}
+    parser = ET.iterparse(pdml, events=('start', 'end'))
+    _, root = next(parser)
+    for event, packet in parser:
+        if event != 'end' or packet.tag != 'packet':
+            continue
+        if cancelled():
+            raise CaptureImportError('Import cancelled.')
+        frame = int(field(packet, 'frame.number', '0'))
+        if frame > MAX_CAPTURE_PACKETS:
+            raise CaptureImportError('Capture exceeds the supported packet count.')
+        encap = field(packet, 'frame.encap_type')
+        eligible = list(_AUTO_LINK_PROFILES.get(encap, ()))
+        chunks = [chunk for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]')
+                  if field(chunk, 'sctp.chunk_type') == '0' and field(chunk, 'sctp.data_e_bit') == 'True'
+                  and field(chunk, 'sctp.data_payload_proto_id') == '0']
+        if chunks:
+            eligible.extend((M3UA_PPID0_PROFILE, 'x2ap-sctp-ppi0'))
+        udp = packet.find('proto[@name="udp"]')
+        payload = udp.find('field[@name="udp.payload"]') if udp is not None else None
+        raw = payload.get('value', '') if payload is not None else ''
+        if (len(raw) >= 54 and raw.startswith('030303') and raw[8:10] == '06'
+                and raw[26:28] == '01' and raw[36:44] in _RLS_CHANNEL_BYTES
+                and re.fullmatch(r'[0-9a-f]{8}', raw[44:52])
+                and len(raw) == 52 + 2 * int(raw[44:52], 16)):
+            eligible.append(RLS_PROFILE)
+
+        for name in eligible:
+            counts.setdefault(name, [0, 0])[0] += 1
+        # NR framing is checked from its outer UDP bytes, independently of
+        # malformed or unsupported messages inside the radio payload.
+        if profile in eligible and (profile == NR_RADIO_PROFILE
+                                    or packet.find('.//proto[@name="_ws.malformed"]') is None):
+            protocol = DECODER_PROFILES[profile][0]
+            layers = packet.findall(f'proto[@name="{protocol}"]')
+            if profile == M3UA_PPID0_PROFILE:
+                valid = len(chunks) == len(layers) == 1 and layers[0] in _sctp_adaptation_layers(packet, profile, frame)
+                valid = valid and field(layers[0], 'm3ua.reserved') == '0x00' and _label(layers[0]) == 'M3UA DATA'
+            elif profile == RLS_PROFILE:
+                carrier, transport = physical_carrier(packet)
+                radio = packet.findall('proto[@name="nr-rrc"]')
+                valid = len(layers) == 1 and any(
+                    'direction' in (rls_observation(layer, layers[0], transport, carrier) or {}) for layer in radio)
+            elif profile == F1U_PROFILE:
+                length = field(layers[0], 'gtp.length') if len(layers) == 1 else ''
+                valid = (length.isdecimal() and layers[0].get('pos') == '0'
+                         and str(int(length) + 8) == field(packet, 'frame.cap_len'))
+            elif profile == NR_RADIO_PROFILE:
+                envelope = nr_radio_envelope(packet, {'encapsulationType': encap})
+                valid = bool(envelope and envelope[1])
+            elif profile in (RAW_NGAP_PROFILE, 's1ap-dlt150', 'e1ap-dlt153', 'f1ap-dlt154', 'x2ap-sctp-ppi0'):
+                valid = len(layers) == 1 and bool(field(layers[0], protocol + '.procedureCode')) and bool(_label(layers[0]))
+                if profile == 'x2ap-sctp-ppi0':
+                    valid = valid and len(chunks) == 1 and field(chunks[0], 'sctp.data_b_bit') == 'True'
+                    valid = valid and int(layers[0].get('pos', '-1')) == int(chunks[0].get('pos', '-1')) + 16
+                else:
+                    valid = valid and layers[0].get('pos') == '0' and layers[0].get('size') == field(packet, 'frame.cap_len')
+            else:
+                valid = len(layers) == 1 and bool(_label(layers[0]))
+                valid = valid and (profile == 'lte-radio-dlt149' or (
+                    layers[0].get('pos') == '0' and layers[0].get('size') == field(packet, 'frame.cap_len')))
+            counts[profile][1] += bool(valid)
+        root.clear()
+    return counts
+
+
 def _sctp_association(transport, location):
     if transport is not None and transport.get('name') == 'sctp':
         index = field(transport, 'sctp.assoc_index')
@@ -1269,7 +1351,7 @@ class CaptureImportStore:
         capabilities = self.preflight()
         if not capabilities['available']:
             raise CaptureImportError(capabilities['reason'])
-        if decoder_profile != 'default' and decoder_profile not in capabilities['profiles']:
+        if decoder_profile not in ('default', 'auto') and decoder_profile not in capabilities['profiles']:
             raise CaptureImportError('The selected capture decoder profile is unavailable.')
         settings = {'decoder': capabilities['version'], 'decoderProfile': decoder_profile,
                     'decoderPreferences': self.decoder_preferences}
@@ -1478,7 +1560,7 @@ class CaptureImportStore:
                 if (data.get('decoder') != settings['decoder']
                         or data.get('decoderProfileSha256') != settings.get('decoderProfileSha256')
                         or not set(data.get('decoderPreferences', BASE_PREFERENCES)) <= set(settings['decoderPreferences'])):
-                    raise CaptureImportError('The recorded decoder configuration is unavailable. Retry decoding with the current profile.')
+                    raise CaptureImportError('The recorded decoder configuration is unavailable. Retry decoding the retained capture.')
             with self.lock:
                 if sum(not future.done() for future in self.running.values()) >= 8:
                     raise CaptureQueueFull('The capture import queue is full. Try again after another import finishes.')
@@ -1577,34 +1659,70 @@ class CaptureImportStore:
                 if preference not in (*BASE_PREFERENCES, SCTP_ASSOCIATION_PREFERENCE):
                     raise CaptureImportError('The recorded capture decoder configuration is unavailable.')
                 arguments.extend(['-o', preference])
-            profile = data.get('decoderProfile')
-            if profile in DECODER_PROFILES:
-                if _profile_digest(profile) != data.get('decoderProfileSha256'):
-                    raise CaptureImportError('The capture decoder profile changed. Select the file again to retry.')
-                arguments.extend(DECODER_PROFILES[profile][1])
-            arguments.extend(analysis_decoder_arguments(data.get('analysisProfile')))
-            with decoded.open('wb') as output, (result_directory / 'decode.stderr').open('wb') as error:
-                timing_mark('decoderStarted')
-                process = subprocess.Popen(arguments, stdout=output, stderr=error, stdin=subprocess.DEVNULL,
-                                           creationflags=_creationflags(), env=self._decoder_environment())
-                deadline = time.monotonic() + self.timeout
-                while process.poll() is None:
-                    if self._cancelled(owner, identity, attempt):
-                        raise CaptureImportError('Import cancelled.')
-                    if time.monotonic() > deadline:
-                        raise CaptureImportError('Decoding timed out. Try a smaller capture.')
-                    # The child writes through the inherited handle. On Windows,
-                    # querying its seek position can race with the next write.
-                    if decoded.stat().st_size > self.max_output:
+            requested = data.get('decoderProfile', 'default')
+            profile = 'default' if requested == 'auto' else requested
+            profile_digest = data.get('decoderProfileSha256')
+            if profile in DECODER_PROFILES and _profile_digest(profile) != profile_digest:
+                raise CaptureImportError('The decoder configuration changed. Retry importing the capture.')
+            analysis_arguments = analysis_decoder_arguments(data.get('analysisProfile'))
+            deadline = time.monotonic() + self.timeout
+
+            def run_decoder(target, name, extra):
+                nonlocal process
+                with target.open('wb') as output, (result_directory / 'decode.stderr').open('wb') as error:
+                    process = subprocess.Popen([*arguments, *extra, *analysis_arguments], stdout=output,
+                                               stderr=error, stdin=subprocess.DEVNULL,
+                                               creationflags=_creationflags(), env=self._decoder_environment())
+                    while process.poll() is None:
+                        if self._cancelled(owner, identity, attempt):
+                            raise CaptureImportError('Import cancelled.')
+                        if time.monotonic() > deadline:
+                            raise CaptureImportError('Decoding timed out. Try a smaller capture.')
+                        if target.stat().st_size > self.max_output:
+                            raise CaptureImportError('Decoded output exceeds the configured import limit.')
+                        time.sleep(0.1)
+                    if target.stat().st_size > self.max_output:
                         raise CaptureImportError('Decoded output exceeds the configured import limit.')
-                    time.sleep(0.1)
-                if process.returncode:
-                    raise CaptureImportError('TShark could not decode this capture. Check file integrity and the server decoder version.')
+                    if process.returncode:
+                        logger.debug('Capture decoder returned %s for %s', process.returncode, name)
+                    return process.returncode == 0
+
+            timing_mark('decoderStarted')
+            if not run_decoder(decoded, profile, DECODER_PROFILES.get(profile, (None, ()))[1]):
+                raise CaptureImportError('The capture could not be decoded. Check that the file is intact.')
+            if requested == 'auto':
+                try:
+                    eligible = _auto_decoder_probe(decoded, projection_cancelled)
+                    available = set(self.preflight()['profiles'])
+                    selected = None
+                    for candidate, (count, _) in eligible.items():
+                        if candidate not in available:
+                            continue
+                        trial = result_directory / 'candidate.pdml'
+                        digest = _profile_digest(candidate)
+                        if not run_decoder(trial, candidate, DECODER_PROFILES[candidate][1]):
+                            trial.unlink()
+                            continue
+                        confirmed = _auto_decoder_probe(trial, projection_cancelled, candidate).get(candidate)
+                        if confirmed == [count, count]:
+                            if selected is not None:
+                                trial.unlink()
+                                selected.unlink()
+                                profile, profile_digest = 'default', None
+                                break
+                            selected = result_directory / 'confirmed.pdml'
+                            trial.replace(selected)
+                            profile, profile_digest = candidate, digest
+                        else:
+                            trial.unlink()
+                    else:
+                        if selected is not None:
+                            selected.replace(decoded)
+                except ET.ParseError:
+                    raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None
             timing_mark('decoderFinished')
-            if decoded.stat().st_size > self.max_output:
-                raise CaptureImportError('Decoded output exceeds the configured import limit.')
-            if profile in DECODER_PROFILES and _profile_digest(profile) != data.get('decoderProfileSha256'):
-                raise CaptureImportError('The capture decoder profile changed. Select the file again to retry.')
+            if profile in DECODER_PROFILES and _profile_digest(profile) != profile_digest:
+                raise CaptureImportError('The decoder configuration changed. Retry importing the capture.')
             timing_mark('projectionStarted')
             try:
                 summary = decode_pdml(decoded, result_directory, projection_cancelled,
@@ -1621,9 +1739,9 @@ class CaptureImportStore:
                     part['frameCount'] for part in data['rotationParts']):
                 raise CaptureImportError('The decoded frame count differs from the original parts.')
             if not summary['messageCount']:
-                if summary.get('undecodedDlt152Packets') and profile != RAW_NGAP_PROFILE:
+                if summary.get('undecodedDlt152Packets') and requested != 'auto' and profile != RAW_NGAP_PROFILE:
                     raise CaptureImportError('DLT 152 is undecoded under this profile. Choose Bare NGAP for an NGAP capture.')
-                if summary.get('undecodedDlt149Packets') and profile != NR_RADIO_PROFILE:
+                if summary.get('undecodedDlt149Packets') and requested != 'auto' and profile != NR_RADIO_PROFILE:
                     raise CaptureImportError('No NR radio decode on DLT 149. Select NR radio for NR MAC, RLC or PDCP captures.')
                 raise CaptureImportError('No supported signaling messages were decoded. The current draft was not changed.')
             decoded_digest = hashlib.sha256()
@@ -1645,6 +1763,10 @@ class CaptureImportStore:
                             _json_write(result_directory / 'timing.json', timing)
                     data.update(state='ready', summary=summary, decodedSha256=decoded_digest.hexdigest(),
                                 resultDirectory=result_directory.name)
+                    if requested == 'auto':
+                        data['decoderProfile'] = profile
+                        if profile_digest:
+                            data['decoderProfileSha256'] = profile_digest
                     _json_write(directory / 'job.json', data)
         except Exception as exc:
             if not isinstance(exc, CaptureImportError):
