@@ -15,7 +15,7 @@ NODE_ROLES = {
     'AMF', 'gNB', 'ng-eNB', 'NG-RAN', 'UE', 'SMF', 'UPF', 'NRF', 'NSSF',
     'AUSF', 'UDM', 'UDR', 'PCF', 'BSF', 'SCP', 'SEPP', 'AF', 'SC', 'SMSF',
     'P-CSCF', 'I-CSCF', 'S-CSCF', 'IMS-AS', 'SBC', 'MGCF', 'MGW',
-    'MME', 'eNB', 'SGW-C', 'SGW-U', 'PGW-C', 'PGW-U', 'PCRF', 'HSS',
+    'MME', 'eNB', 'SGW', 'PGW', 'SGW-C', 'SGW-U', 'PGW-C', 'PGW-U', 'PCRF', 'HSS',
     'gNB-CU', 'gNB-DU', 'gNB-CU-CP', 'gNB-CU-UP',
 }
 SCOPE_KEYS = {'protocol', 'transport', 'port', 'peerAddress', 'peerPort',
@@ -998,6 +998,47 @@ def observed_transport_sockets(layers, transport, node_ids):
     return sockets
 
 
+def gtpv2_control_role(proto, source):
+    """Bind the applicable top-level control F-TEID to this packet's sender."""
+    versions = fields(proto, 'gtpv2.version')
+    types = proto.findall('./field[@name="gtpv2.message_type"]')
+    seqs = proto.findall('./field[@name="gtpv2.seq"]')
+    if (len(versions) != 1 or versions[0].get('show') != '2' or len(types) != 1 or len(seqs) != 1
+            or proto.find('.//proto[@name="_ws.malformed"]') is not None):
+        return None
+    kind, seq = types[0].get('show'), seqs[0].get('value', '')
+    if kind not in ('32', '33') or not re.fullmatch(r'[0-9a-fA-F]{6}', seq):
+        return None
+    # TS 29.274 V17.9.0 §§7.2.1, 7.2.2 and 8.22.
+    by_instance = defaultdict(list)
+    for ie in proto:
+        if [node.get('show') for node in ie.findall('./field[@name="gtpv2.ie_type"]')] != ['87']:
+            continue
+        instances = ie.findall('./field[@name="gtpv2.instance"]')
+        if len(instances) != 1:
+            return None
+        by_instance[instances[0].get('show')].append(ie)
+    instance = '1' if kind == '33' and not by_instance['0'] else '0'
+    if len(by_instance[instance]) != 1:
+        return None
+    ie, = by_instance[instance]
+    interfaces = ie.findall('./field[@name="gtpv2.f_teid_interface_type"]')
+    if len(interfaces) != 1:
+        return None
+    witness, = interfaces
+    role = {('32', '0', '10'): 'MME', ('32', '0', '6'): 'SGW',
+            ('33', '0', '11'): 'SGW', ('33', '1', '7'): 'PGW'}.get((kind, instance, witness.get('show')))
+    addresses = [node.get('show', '') for name in ('gtpv2.f_teid_ipv4', 'gtpv2.f_teid_ipv6')
+                 for node in ie.findall(f'./field[@name="{name}"]')]
+    try:
+        matches = sum(ip_address(value) == ip_address(source) for value in addresses)
+    except ValueError:
+        return None
+    if role and matches == 1:
+        return role, witness, seq.lower(), kind
+    return None
+
+
 def _selectors(message, direction, carrier):
     local, peer = ('src', 'dst') if direction == 'source' else ('dst', 'src')
     transport = message['transport']
@@ -1062,6 +1103,8 @@ def _specific_roles(roles):
     roles = set(roles)
     for generic, family in (
         ('NG-RAN', {'gNB', 'ng-eNB'}),
+        ('SGW', {'SGW-C'}),
+        ('PGW', {'PGW-C'}),
         ('PFCP CP function', {'SMF', 'SGW-C', 'PGW-C'}),
         ('PFCP UP function', {'UPF', 'SGW-U', 'PGW-U'}),
     ):
@@ -1238,12 +1281,29 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         for key, roles in _diameter_peer_evidence(messages, purpose, diameter_peers).items():
             for role, witness in roles.items():
                 votes[key].setdefault(role, witness)
+    s5_requests = defaultdict(list)
+    for message in messages:
+        if (evidence := message.get('_gtpv2ControlRole')) and evidence[0] == 'SGW' and evidence[3] == '32':
+            selectors = _selectors(message, 'source', None)
+            if selectors:
+                s5_requests[(_endpoint_key(message, 'source', selectors), evidence[2])].append(message['order'])
     for message in messages:
         ngap = message.get('ngap')
         has_association = ((ngap and ngap.get('association')) or message.get('_s1Association')
                            or message.get('_splitRanAssociation'))
         roles = access_witnesses.get(message['id']) if has_association else None
         roles = roles or (pfcp_witnesses or {}).get(message['id'])
+        gtp_field = None
+        if gtp := message.pop('_gtpv2ControlRole', None):
+            role, field_id, seq, _ = gtp
+            target = _selectors(message, 'target', None)
+            requests = s5_requests.get((_endpoint_key(message, 'target', target), seq), ())
+            if role != 'PGW':
+                roles = (role, None, 'GTPv2-C control F-TEID')
+                gtp_field = field_id
+            elif len(requests) == 1 and requests[0] < message['order']:
+                roles = (role, None, 'GTPv2-C control F-TEID and S5/S8 request', requests[0][0])
+                gtp_field = field_id
         rls_direction = message.get('rlsRadio', {}).get('direction')
         if rls_direction in RLS_ROLES:
             roles = (*RLS_ROLES[rls_direction], 'UERANSIM RLS channel and UDP endpoints')
@@ -1258,6 +1318,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     'basis': roles[2], 'messageId': message['id'],
                     'frame': message['packetLocations'][0]['frame'],
                     **({'peerFrame': roles[3]} if len(roles) > 3 else {}),
+                    **({'fieldId': gtp_field} if gtp_field else {}),
                 })
 
     cache = {}

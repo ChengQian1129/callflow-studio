@@ -61,7 +61,7 @@ from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
     bundled_ss7_carriers, diameter_peer_message,
-    ethernet_participants, f1u_observation, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
+    ethernet_participants, f1u_observation, gtpv2_control_role, icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
     ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
@@ -792,7 +792,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     meta['templateFieldIds'] = selected
             if proto in template_matches:
                 record_template(meta, template_matches[proto], template_scope, template_packet, timestamp, node_ids, frame)
-            if name in ('sip', 'pfcp'):
+            if name in ('sip', 'pfcp', 'gtpv2'):
                 tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
                 if tags:
                     # Ambiguous tags cannot contribute to another packet's scope.
@@ -851,6 +851,13 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             if peer_message := diameter_peer_message(proto, node_ids):
                                 purpose, witness = peer_message
                                 meta['_diameter' + purpose] = witness
+            if (name == 'gtpv2' and parents.get(proto) is packet and meta['transport'] == 'UDP'
+                    and [layer.get('name') for layer in protos[:index]
+                         if layer.get('name') in ('ip', 'ipv6', 'udp', 'tcp', 'sctp')]
+                    in (['ip', 'udp'], ['ipv6', 'udp'])
+                    and (evidence := gtpv2_control_role(proto, meta['src']))):
+                role, witness, sequence, kind = evidence
+                meta['_gtpv2ControlRole'] = (role, node_ids[witness], sequence, kind)
             if bare_f1u and (observation := f1u_observation(proto, field(packet, 'frame.cap_len'))):
                 roles, witness, label = observation
                 scope = ('F1-U roles', locators.get('sectionNumber', ''), locators['interfaceId'])
