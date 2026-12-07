@@ -61,7 +61,7 @@ from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
     GTPV2_SCOPED_MESSAGES,
-    bundled_ss7_carriers, diameter_capability,
+    bundled_ss7_carriers, diameter_identity_message,
     ethernet_participants, f1u_observation, gtpv2_control_header, gtpv2_control_role,
     icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
@@ -831,8 +831,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             meta['_diameterAssociation'] = diameter_association
                         if ((transport_name == 'tcp' or diameter_association)
                                 and packet.find('.//proto[@name="_ws.malformed"]') is None):
-                            if capability := diameter_capability(proto, node_ids):
-                                meta['_diameterCapability'] = capability
+                            if identity_message := diameter_identity_message(proto, node_ids):
+                                command, witness = identity_message
+                                meta['_diameter' + command] = witness
             if name == 'sip':
                 if parents.get(proto) is packet and (sockets := sip_message_sockets(proto, protos[:index], physical_transport, node_ids)):
                     meta['_sipMessageSockets'] = sockets

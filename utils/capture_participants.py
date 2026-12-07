@@ -1406,13 +1406,14 @@ def _observed_host_alias(rules, port):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def diameter_capability(proto, node_ids):
+def diameter_identity_message(proto, node_ids):
     # RFC 6733 §§5.3.1–5.3.2 and 6.3. Origin-Host names a Diameter identity.
     def unique(name):
         found = fields(proto, 'diameter.' + name)
         return found[0].get('show', '') if len(found) == 1 else ''
 
-    if unique('cmd.code') != '257' or unique('applicationId') != '0' or unique('version') != '0x01':
+    command = (unique('applicationId'), unique('cmd.code'))
+    if command not in (('0', '257'), ('16777251', '318')) or unique('version') != '0x01':
         return None
     request = unique('flags.request')
     if request not in ('True', 'False') or (request == 'False' and unique('Result-Code') != '2001'):
@@ -1433,13 +1434,30 @@ def diameter_capability(proto, node_ids):
         ):
             return None
         identity.append((value.rstrip('.').lower(), node_ids.get(matching[0])))
-    return request == 'True', hop, end, identity[0][0], identity[1][0], identity[0][1]
+    witness = identity[0][1]
+    if command == ('16777251', '318'):
+        # TS 29.272 V17.8.0 §§5.2.3 and 7.2.5–6. Require the E-UTRAN branch.
+        if unique('flags.error') != 'False' or any(fields(proto, 'diameter.' + name) for name in (
+                'Proxy-Info', 'Route-Record', 'Experimental-Result-Code',
+                'Requested-UTRAN-GERAN-Authentication-Info', 'UTRAN-Vector', 'GERAN-Vector')):
+            return None
+        if request == 'True':
+            evidence = [node for avp in proto.findall('field[@name="diameter.avp"]')
+                        for node in avp.findall('field[@name="diameter.Requested-EUTRAN-Authentication-Info"]')]
+            if len(evidence) != 1:
+                return None
+        else:
+            evidence = fields(proto, 'diameter.E-UTRAN-Vector')
+            if not evidence:
+                return None
+        witness = node_ids[evidence[0]]
+    return command[1], (request == 'True', hop, end, identity[0][0], identity[1][0], witness)
 
 
-def _diameter_peer_evidence(messages):
+def _diameter_peer_evidence(messages, field_name, *, peers=None):
     exchanges = defaultdict(lambda: ([], []))
     for message in messages:
-        capability = message.pop('_diameterCapability', None)
+        capability = message.pop(field_name, None)
         if capability is None:
             continue
         request, hop, end, host, realm, field_id = capability
@@ -1454,17 +1472,24 @@ def _diameter_peer_evidence(messages):
     for requests, answers in exchanges.values():
         if len(requests) != 1 or len(answers) != 1 or requests[0][4] >= answers[0][4]:
             continue
-        for item, peer in ((requests[0], answers[0]), (answers[0], requests[0])):
+        pair = requests[0], answers[0]
+        if peers is not None and (pair[0][1:3] == pair[1][1:3]
+                                  or any(set(peers.get(item[0], ())) != {item[1:3]} for item in pair)):
+            continue
+        for index, item in enumerate(pair):
             key, host, realm, field_id, frame, message_id = item
-            claims[key].setdefault((host, realm), {
-                'basis': 'Diameter Capabilities Exchange Origin-Host', 'fieldId': field_id,
-                'frame': frame, 'peerFrame': peer[4], 'messageId': message_id,
+            label = (host, realm) if peers is None else ('MME', 'HSS')[index]
+            basis = ('Diameter Capabilities Exchange Origin-Host' if peers is None
+                     else 'Diameter S6a E-UTRAN authentication exchange')
+            claims[key].setdefault(label, {
+                'basis': basis, 'fieldId': field_id,
+                'frame': frame, 'peerFrame': pair[1 - index][4], 'messageId': message_id,
             })
     return claims
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
-    diameter_peers = _diameter_peer_evidence(messages)
+    diameter_peers = _diameter_peer_evidence(messages, '_diameter257')
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
     declarations = defaultdict(list)
@@ -1477,6 +1502,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if radio and radio.get('scope') and radio.get('ueId') is not None:
             radio_context_ids[radio['scope']].add(radio['ueId'])
     votes = defaultdict(dict)
+    votes.update(_diameter_peer_evidence(messages, '_diameter318', peers=diameter_peers))
     gtp_advertised = defaultdict(list)
     gtp_allocations = {}
     gtp_witnesses = {}
@@ -1685,7 +1711,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                                         'id': identity}})
                 elif diameter_claims:
                     ((host, _realm), witness), = diameter_claims.items()
-                    cache[key] = (key, host, {'status': 'observed', 'evidence': witness})
+                    proof = {'status': 'observed', 'evidence': witness}
+                    if role:
+                        proof.update(role=role, roleEvidence=evidence)
+                    cache[key] = (key, host, proof)
                 elif evidence:
                     cache[key] = (key, role, {'status': 'observed', 'role': role, 'evidence': evidence})
                 elif socket_evidence:
