@@ -1055,6 +1055,7 @@ def ss7_point_codes(carrier, node_ids):
     name = carrier.get('name')
     prefix = 'm3ua.protocol_data_' if name == 'm3ua' else 'mtp3.'
     codes = {'fields': {}}
+    point_code_sizes = []
     for side, suffix in (('source', 'opc'), ('target', 'dpc')):
         values = fields(carrier, prefix + suffix)
         value = values[0].get('show', '') if len(values) == 1 else ''
@@ -1062,10 +1063,18 @@ def ss7_point_codes(carrier, node_ids):
             return {}
         codes[side] = str(int(value))
         codes['fields'][side] = (prefix + suffix, node_ids[values[0]])
+        point_code_sizes.append(values[0].get('size'))
     indicator = fields(carrier, prefix + ('ni' if name == 'm3ua' else 'network_indicator'))
     if len(indicator) > 1:
         return {}
-    family = 'mtp3-japan' if name == 'mtp3' and fields(carrier, 'mtp3.sls_spare') else name
+    family = name
+    if name == 'mtp3':
+        if point_code_sizes == ['3', '3'] and carrier.get('size') == '8':
+            # ANSI and Chinese ITU both use 24-bit point codes. Keep this
+            # routing label separate from the 14-bit and Japanese layouts.
+            family = 'mtp3-24-bit'
+        elif fields(carrier, 'mtp3.sls_spare'):
+            family = 'mtp3-japan'
     codes['domain'] = (family, indicator[0].get('show', '') if indicator else '')
     # RFC 4666 section 3.3.1 scopes M3UA point codes to the Network Appearance.
     appearances = fields(carrier, 'm3ua.network_appearance') if name == 'm3ua' else []
