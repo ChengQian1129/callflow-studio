@@ -62,11 +62,59 @@ def _ngap_tunnel(transfer, request, node_ids):
     return str(endpoint), identifier, node_ids[teid]
 
 
+def _reset_targets(kind, name, body):
+    # TS 38.413 V17.4.0 §8.7.4.2 and §8.7.4.4: each list item may
+    # identify one UE by either ID or both. An empty item identifies none.
+    if (kind, name) == ('initiatingMessage', 'NGReset'):
+        reset_type = _one(body, 'ngap.ResetType', descendant=True)
+        if reset_type is None:
+            return ()
+        if reset_type.get('show') == '0' and _one(reset_type, 'ngap.nG_Interface') is not None:
+            return None
+        items = _one(reset_type, 'ngap.partOfNG_Interface') if reset_type.get('show') == '1' else None
+    elif (kind, name) == ('successfulOutcome', 'NGResetAcknowledge'):
+        items = _one(body, 'ngap.UE_associatedLogicalNG_connectionList', descendant=True)
+    else:
+        return ()
+    if items is None:
+        return ()
+    item_name = 'ngap.UE_associatedLogicalNG_connectionItem_element'
+    entries = items.findall(f'./field[@name="{item_name}"]')
+    wrappers = items.findall('./field[@name=""]')
+    if wrappers:
+        if entries:
+            return ()
+        entries = [_one(wrapper, item_name) for wrapper in wrappers]
+        if any(entry is None for entry in entries):
+            return ()
+    if items.get('show') != str(len(entries)):
+        return ()
+    targets = []
+    for entry in entries:
+        ids = []
+        for side, maximum in (('RAN', 2**32 - 1), ('AMF', 2**40 - 1)):
+            fields = entry.findall(f'./field[@name="ngap.{side}_UE_NGAP_ID"]')
+            if not fields:
+                ids.append(None)
+                continue
+            value = fields[0].get('show', '')
+            if (len(fields) != 1 or not 1 <= len(value) <= 13 or not value.isascii()
+                    or not value.isdecimal() or not 0 <= int(value) <= maximum):
+                break
+            ids.append(str(int(value)))
+        if len(ids) == 2 and any(value is not None for value in ids):
+            targets.append(tuple(ids))
+    return tuple(targets)
+
+
 def ngap_n3_event(outer, scope, node_ids):
     kind, name, body = outer
     if (kind, name) not in _SETUP:
-        if name.startswith(_PATH_CHANGE) or name in ('NGReset', 'NGResetAcknowledge'):
-            return ('reset' if name.startswith('NGReset') else 'change', scope, {})
+        if name in ('NGReset', 'NGResetAcknowledge'):
+            event = 'reset' if name == 'NGReset' else 'reset-ack'
+            return event, scope, _reset_targets(kind, name, body)
+        if name.startswith(_PATH_CHANGE):
+            return 'change', scope, {}
         return None
     event, item_name, transfer_name = _SETUP[kind, name]
     sessions = []
@@ -88,6 +136,7 @@ def ngap_n3_bindings(messages):
     active = {}
     tunnels = defaultdict(dict)
     matched = {}
+    reset_requests = {}
 
     def clear(key):
         if previous := active.pop(key, None):
@@ -106,11 +155,22 @@ def ngap_n3_bindings(messages):
         ngap = message['ngap']
         association = ngap['association']['scope']
         ran, amf = ngap.get('ranUeId'), ngap.get('amfUeId')
-        if kind in ('reset', 'change'):
+        if kind in ('reset', 'reset-ack', 'change'):
+            targets = ((ran, amf),) if kind == 'change' else sessions
+            if kind != 'change' and targets:
+                source, target = message['sourceKey'], message['targetKey']
+                if kind == 'reset':
+                    reset_requests[scope, association, source, target] = frozenset(targets)
+                elif reset_requests.get((scope, association, target, source)) == frozenset(targets):
+                    # The request already invalidated its contexts. An ACK
+                    # must not invalidate a tunnel established since then.
+                    continue
             for key in pending.keys() | active.keys():
                 domain, connection, ran_id, amf_id, _ = key
-                same_ue = (ran is None or ran == ran_id) and (amf is None or amf == amf_id)
-                if scope == domain and connection == association and (kind == 'reset' or same_ue):
+                if scope != domain or connection != association:
+                    continue
+                if targets is None or any((ran is None or ran == ran_id) and (amf is None or amf == amf_id)
+                                          for ran, amf in targets):
                     pending.pop(key, None)
                     clear(key)
             continue
