@@ -113,6 +113,10 @@ def ngap_n3_event(outer, scope, node_ids):
         if name in ('NGReset', 'NGResetAcknowledge'):
             event = 'reset' if name == 'NGReset' else 'reset-ack'
             return event, scope, _reset_targets(kind, name, body)
+        # TS 38.413 V17.4.0 §8.3.3.2 releases the UE context.
+        if (kind, name) in (('initiatingMessage', 'UEContextReleaseCommand'),
+                            ('successfulOutcome', 'UEContextReleaseComplete')):
+            return 'ue-release', scope, {}
         if name.startswith(_PATH_CHANGE):
             return 'change', scope, {}
         return None
@@ -130,20 +134,30 @@ def ngap_n3_event(outer, scope, node_ids):
                           if counts[session] == 1 and session.isascii() and session.isdecimal()}
 
 
-def ngap_n3_bindings(messages):
+def ngap_n3_bindings(messages, *, relay_epochs=None):
     """Return only PDUs on a uniquely confirmed, active directed tunnel."""
     pending = {}
     active = {}
     tunnels = defaultdict(dict)
     matched = {}
     reset_requests = {}
+    # The latest association-wide or UE-specific boundary defines the NAS
+    # relay epoch. A reused ID pair cannot connect witnesses across it.
+    context_boundaries = {}
 
     def clear(key):
         if previous := active.pop(key, None):
             for path in previous:
                 del tunnels[path][key]
 
-    for message in messages:
+    for ordinal, message in enumerate(messages, 1):
+        if relay_epochs is not None and message.get('protocol') == 'NGAP' and (relay := message.get('_nasRelay')):
+            ngap = message['ngap']
+            domain = relay[3], ngap['association']['scope']
+            ran, amf = ngap.get('ranUeId'), ngap.get('amfUeId')
+            if ran is not None and amf is not None:
+                relay_epochs[message['id']] = max(context_boundaries.get((*domain, *target), 0)
+                                                  for target in ((None, None), (ran, None), (None, amf), (ran, amf)))
         if packet := message.pop('_n3Packet', None):
             scope, teid = packet
             matches = tunnels.get((scope, message['src'], message['dst'], teid), {})
@@ -155,9 +169,10 @@ def ngap_n3_bindings(messages):
         ngap = message['ngap']
         association = ngap['association']['scope']
         ran, amf = ngap.get('ranUeId'), ngap.get('amfUeId')
-        if kind in ('reset', 'reset-ack', 'change'):
-            targets = ((ran, amf),) if kind == 'change' else sessions
-            if kind != 'change' and targets:
+        if kind in ('reset', 'reset-ack', 'ue-release', 'change'):
+            reset = kind in ('reset', 'reset-ack')
+            targets = sessions if reset else ((ran, amf),)
+            if reset and targets:
                 source, target = message['sourceKey'], message['targetKey']
                 if kind == 'reset':
                     reset_requests[scope, association, source, target] = frozenset(targets)
@@ -165,6 +180,10 @@ def ngap_n3_bindings(messages):
                     # The request already invalidated its contexts. An ACK
                     # must not invalidate a tunnel established since then.
                     continue
+            if relay_epochs is not None and kind != 'change':
+                for target in ((None, None),) if targets is None else targets:
+                    if targets is None or any(value is not None for value in target):
+                        context_boundaries[scope, association, *target] = ordinal
             for key in pending.keys() | active.keys():
                 domain, connection, ran_id, amf_id, _ = key
                 if scope != domain or connection != association:

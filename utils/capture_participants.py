@@ -1730,7 +1730,7 @@ def _ambiguous_m3ua_network_observations(messages):
     return {identity for identity, scope in observations.items() if len(networks[scope]) > 1}
 
 
-def _radio_relay_bindings(bindings):
+def _radio_relay_bindings(bindings, relay_epochs):
     copies = defaultdict(lambda: {'RRC': [], 'NGAP': []})
     for message, keys, _ in bindings:
         if not (relay := message.pop('_nasRelay', None)):
@@ -1767,14 +1767,14 @@ def _radio_relay_bindings(bindings):
         peers[radio_key].add(core_key)
         ngap = core['ngap']
         if 'ranUeId' in ngap and 'amfUeId' in ngap:
-            context = (radio_key, core_key, ngap['ranUeId'], ngap['amfUeId'])
+            context = (radio_key, core_key, ngap['ranUeId'], ngap['amfUeId'], relay_epochs.get(core['id'], 0))
             contexts[context].setdefault(direction, {
                 'messageId': core['id'], 'fieldId': field_id, 'frame': core['order'][0],
                 'peerFrame': radio['order'][0],
             })
 
     result, conflicts = {}, set()
-    for (radio_key, core_key, _, _), witnesses in contexts.items():
+    for (radio_key, core_key, _, _, _), witnesses in contexts.items():
         if witnesses.keys() != RLS_ROLES.keys():
             continue
         if len(peers[radio_key]) > 1:
@@ -1810,7 +1810,8 @@ def _radio_relay_bindings(bindings):
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
-    n3_bindings = ngap_n3_bindings(messages)
+    relay_epochs = {}
+    n3_bindings = ngap_n3_bindings(messages, relay_epochs=relay_epochs)
     ambiguous_m3ua_networks = _ambiguous_m3ua_network_observations(messages)
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
@@ -2103,7 +2104,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if distinct_point_codes or (source in observed_sockets and target in observed_sockets):
                 conflicts.add(lane)
     radio_relays = {}
-    relay_candidates, relay_conflicts = _radio_relay_bindings(bindings)
+    relay_candidates, relay_conflicts = _radio_relay_bindings(bindings, relay_epochs)
     for radio, (core, evidence) in relay_candidates.items():
         radio_lane, _, radio_proof = cache[radio]
         core_lane, _, core_proof = cache[core]

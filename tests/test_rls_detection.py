@@ -1,8 +1,10 @@
 from copy import deepcopy
 import io
 import unittest
+from xml.etree.ElementTree import fromstring
 
 from utils.capture_import import RLS_PROFILE, _auto_decoder_probe
+from utils.capture_import_n3 import ngap_n3_event
 from utils.capture_participants import _radio_relay_bindings, resolve_participants
 
 
@@ -67,7 +69,7 @@ class RadioRelayTest(unittest.TestCase):
             'frame': 2, 'peerFrame': 1,
             'downlink': {'messageId': 'f3', 'fieldId': 'ie3', 'frame': 3, 'peerFrame': 4},
         })}
-        self.assertEqual(_radio_relay_bindings(deepcopy(rows)), (expected, set()))
+        self.assertEqual(_radio_relay_bindings(deepcopy(rows), {}), (expected, set()))
 
         duplicate = binding(5, 'NGAP', 'uplink', b'up')
         other_core = binding(6, 'NGAP', 'downlink', b'another')
@@ -77,11 +79,11 @@ class RadioRelayTest(unittest.TestCase):
         ambiguous = [*conflicting, both_cores]
         both_cores[0]['order'] = [5]
         both_cores[0]['timestamp'] = '0.05'
-        self.assertEqual(_radio_relay_bindings(deepcopy(conflicting)), ({}, {'radio'}))
-        self.assertEqual(_radio_relay_bindings(deepcopy(ambiguous)), ({}, {'radio'}))
+        self.assertEqual(_radio_relay_bindings(deepcopy(conflicting), {}), ({}, {'radio'}))
+        self.assertEqual(_radio_relay_bindings(deepcopy(ambiguous), {}), ({}, {'radio'}))
         far_core = deepcopy(ambiguous)
         far_core[-3][0]['timestamp'] = '2.0'
-        self.assertEqual(_radio_relay_bindings(far_core), (expected, set()))
+        self.assertEqual(_radio_relay_bindings(far_core, {}), (expected, set()))
 
         for scenario, candidate in (
             ('one direction', rows[:-1]),
@@ -100,10 +102,10 @@ class RadioRelayTest(unittest.TestCase):
                     candidate[0][0]['order'] = [8]
                 elif scenario == 'stale copy':
                     candidate[3][0]['timestamp'] = '2.5'
-                self.assertEqual(_radio_relay_bindings(deepcopy(candidate)), ({}, set()))
+                self.assertEqual(_radio_relay_bindings(deepcopy(candidate), {}), ({}, set()))
 
 
-    def test_later_cross_association_ambiguity_keeps_observed_radio_endpoint(self):
+    def test_relay_projection_keeps_radio_endpoint_when_instance_evidence_is_unsafe(self):
         def message(frame, direction, digest, *, association=None):
             if association is None:
                 endpoint = ('192.0.2.1', '14000', '192.0.2.2', '4997')
@@ -118,6 +120,8 @@ class RadioRelayTest(unittest.TestCase):
                 'id': f'f{frame}', 'order': [frame, 0], 'timestamp': str(frame / 100),
                 'packetLocations': [{'frame': frame, 'interfaceId': '0'}],
                 'decoderOccurrence': {'id': f'f{frame}'},
+                'sourceKey': 'ran' if direction == 'uplink' else 'amf',
+                'targetKey': 'amf' if direction == 'uplink' else 'ran',
                 'protocol': 'RRC' if association is None else 'NGAP',
                 'transport': 'UDP' if association is None else 'SCTP',
                 **dict(zip(('src', 'src_port', 'dst', 'dst_port'), endpoint)),
@@ -129,7 +133,7 @@ class RadioRelayTest(unittest.TestCase):
                 row['_rlsSockets'] = {ran_side: {'label': '192.0.2.2:4997', 'transport': 'UDP',
                                                'fieldIds': [f'ip{frame}', f'port{frame}']}}
             else:
-                row['ngap'] = {'association': {'index': association}, 'ranUeId': '3', 'amfUeId': '9'}
+                row['ngap'] = {'association': {'index': association, 'scope': association}, 'ranUeId': '3', 'amfUeId': '9'}
             return row, roles
 
         rows = [
@@ -141,20 +145,54 @@ class RadioRelayTest(unittest.TestCase):
             message(6, 'uplink', b'uncertain', association='1'),
             message(7, 'uplink', b'uncertain', association='2'),
         ]
-        for candidate, merged in ((rows, True), (ambiguous, False)):
-            with self.subTest(merged=merged):
+        def boundary(kind, name, body, association='1', ue='3'):
+            row, roles = message(5, 'downlink', b'unused', association=association)
+            row['ngap']['ranUeId'] = ue
+            del row['_nasRelay']
+            row['_n3Event'] = ngap_n3_event((kind, name, fromstring(f'<field>{body}</field>')), ('1', '0', ()), {})
+            return row, roles
+
+        release = boundary('successfulOutcome', 'UEContextReleaseComplete', '')
+        reset = boundary('initiatingMessage', 'NGReset',
+                         '<field name="ngap.ResetType" show="0"><field name="ngap.nG_Interface"/></field>')
+        partial = ('<field name="ngap.ResetType" show="1"><field name="ngap.partOfNG_Interface" show="1">'
+                   '<field name="ngap.UE_associatedLogicalNG_connectionItem_element">'
+                   '<field name="ngap.RAN_UE_NGAP_ID" show="{ue}"/></field></field></field>')
+        reset_this_ue = boundary('initiatingMessage', 'NGReset', partial.format(ue=3))
+        reset_other_ue = boundary('initiatingMessage', 'NGReset', partial.format(ue=4))
+        reset_other_association = boundary('initiatingMessage', 'NGReset', partial.format(ue=3), association='2')
+        separate_epochs = [*rows[:2], release, message(6, 'downlink', b'down', association='1'),
+                           message(7, 'downlink', b'down')]
+        cases = (
+            ('uninterrupted', rows, True),
+            ('ambiguous peers', ambiguous, False),
+            ('released', separate_epochs, False),
+            ('complete reset', [*separate_epochs[:2], reset, *separate_epochs[3:]], False),
+            ('targeted reset', [*separate_epochs[:2], reset_this_ue, *separate_epochs[3:]], False),
+            ('different UE reset', [*separate_epochs[:2], reset_other_ue, *separate_epochs[3:]], True),
+            ('different association reset', [*separate_epochs[:2], reset_other_association, *separate_epochs[3:]], True),
+            ('both after release', [release, message(6, 'uplink', b'up'),
+                                    message(7, 'uplink', b'up', association='1'),
+                                    message(8, 'downlink', b'down', association='1'),
+                                    message(9, 'downlink', b'down')], True),
+        )
+        for name, candidate, merged in cases:
+            with self.subTest(name=name):
                 items = deepcopy(candidate)
                 messages = [row for row, _ in items]
                 resolve_participants(messages, {row['id']: (*roles, 'NGAP NAS transport')
                                                 for row, roles in items if 'ngap' in row}, None)
-                ran = messages[0]['nodeParticipants']['target']
-                core = messages[1]['nodeParticipants']['source']
+                radio = next(row for row in messages if row['protocol'] == 'RRC')
+                ngap = next(row for row in messages if row['protocol'] == 'NGAP' and row['sourceKey'] == 'ran')
+                ran = radio['nodeParticipants']['target']
+                core = ngap['nodeParticipants']['source']
                 self.assertEqual(ran['id'] == core['id'], merged)
                 self.assertEqual(ran['role'], 'gNB')
                 self.assertEqual(ran['observedSocket']['label'], '192.0.2.2:4997')
                 if merged:
-                    self.assertEqual(ran['evidence']['downlink']['frame'], 3)
-                    self.assertEqual(ran['evidence']['downlink']['peerFrame'], 4)
+                    self.assertEqual(ran['evidence']['downlink']['frame'], messages[-2]['order'][0])
+                    self.assertEqual(ran['evidence']['downlink']['peerFrame'], messages[-1]['order'][0])
                 else:
-                    self.assertEqual(ran['reason'], 'Conflicting node evidence')
+                    if name == 'ambiguous peers':
+                        self.assertEqual(ran['reason'], 'Conflicting node evidence')
                     self.assertNotIn('downlink', ran['evidence'])
