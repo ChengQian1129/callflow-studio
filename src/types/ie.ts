@@ -299,7 +299,7 @@ export interface MessageStep extends StepBase {
             observedIdentity?: { host: string; realm: string };
             procedureRole?: { name: string; fieldId: string };
             observedSocket?: CaptureObservedSocket;
-            observedNodeId?: { value: string; fieldId: string; messageId: string; frame: number; kind?: 'Global eNB ID' };
+            observedNodeId?: { value: string; fieldId: string; messageId: string; frame: number; kind?: 'Global eNB ID' | 'Global NG-RAN Node ID' };
             declaration?: { filename: string; sha256: string; id: string };
         }>;
         icmpQueryPeer?: { messageId: string; frame: number; kind: 'request' | 'reply' };
