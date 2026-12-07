@@ -2,7 +2,7 @@ import WorkspaceDialog from './WorkspaceDialog';
 import { SegmentedControl } from 'glisse';
 import { desktopEnvironment } from '../utils/desktopEnvironment';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, Copy, Download, Loader2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, Copy, Download, List, Loader2, Upload, X } from 'lucide-react';
 import { useAuth } from '../contexts/useAuth';
 import type { IENode } from '../types/ie';
 import {
@@ -962,7 +962,14 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
               readingEntry={reviewEntry}
               flowScopeControl={showGlassScope ? <SegmentedControl data-theme="light" aria-label="Message scope"
                 value={nearby ? 'nearby' : 'exchange'}
-                items={[{ value: 'exchange', label: 'This exchange' }, { value: 'nearby', label: 'Nearby messages' }]}
+                items={[
+                  { value: 'exchange', label: <span className="studio-scope-icon" title="This exchange">
+                    <ArrowRightLeft size={16} aria-hidden="true" /><span className="sr-only">This exchange</span>
+                  </span> },
+                  { value: 'nearby', label: <span className="studio-scope-icon" title="Nearby messages">
+                    <List size={17} aria-hidden="true" /><span className="sr-only">Nearby messages</span>
+                  </span> },
+                ]}
                 onValueChange={value => setNearby(value === 'nearby')} /> : undefined}
               compactRecordedDetails allowDialogShortcuts />
           </Suspense>
