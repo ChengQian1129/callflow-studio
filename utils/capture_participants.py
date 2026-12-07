@@ -1439,6 +1439,8 @@ def _observed_host_alias(rules, port):
 DIAMETER_PEER_PURPOSES = {
     ('0', '257'): 'Capability',
     ('0', '280'): 'Watchdog',
+    ('16777251', '316'): 'UpdateLocation',
+    ('16777251', '317'): 'CancelLocation',
     ('16777251', '318'): 'Authentication',
     ('16777216', '300'): 'UserAuthorization',
     ('16777216', '301'): 'ServerAssignment',
@@ -1450,12 +1452,56 @@ DIAMETER_IDENTITY_EVIDENCE = {
     'Watchdog': 'Diameter Device Watchdog Origin-Host',
 }
 DIAMETER_ROLE_EVIDENCE = {
+    'UpdateLocation': (None, 'HSS', 'Diameter Update Location exchange'),
+    'CancelLocation': ('HSS', None, 'Diameter Cancel Location exchange'),
     'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
     'ServerAssignment': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
     'LocationQuery': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
     'UserAuthorization': ('I-CSCF', 'HSS', 'Diameter Cx User Authorization'),
     'MultimediaAuthentication': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
 }
+
+
+def _diameter_location_evidence(proto, avps, code, request):
+    session = [node.get('show') for avp in avps for node in avp.findall('field[@name="diameter.Session-Id"]')]
+    destination = [node.get('show', '').rstrip('.').lower() for avp in avps
+                   for node in avp.findall('field[@name="diameter.Destination-Host"]')]
+    if len(session) != 1 or not session[0] or len(destination) > 1 or (destination and not destination[0]):
+        return None
+
+    def avp_number(name, avp_code):
+        matching = [(avp, node) for avp in avps for node in avp.findall(f'field[@name="diameter.{name}"]')]
+        if len(matching) != 1:
+            return None, None
+        (avp, node), = matching
+        value = node.get('show', '')
+        if ([field.get('show') for field in avp.findall('field[@name="diameter.avp.code"]')] != [avp_code]
+                or [field.get('show') for field in avp.findall('field[@name="diameter.avp.vendorId"]')] != ['10415']
+                or not re.fullmatch(r'[0-9]{1,10}', value) or int(value) > 0xffffffff):
+            return None, None
+        return int(value), node
+
+    role, evidence = None, None
+    if request and code == '316':
+        # TS 29.272 V17.8.0 §§7.2.3–4 and table 7.3.7/1.
+        flags, evidence = avp_number('ULR-Flags', '1405')
+        if flags is None:
+            return None
+        role = 'MME' if flags & 2 else 'SGSN'
+    elif request:
+        # TS 29.272 V17.8.0 §§7.2.7–8, 7.3.24 and 7.3.152.
+        cancellation, evidence = avp_number('Cancellation-Type', '1420')
+        if cancellation not in (0, 1, 2, 4):
+            return None
+        role = {0: 'MME', 1: 'SGSN'}.get(cancellation)
+        if fields(proto, 'diameter.CLR-Flags'):
+            flags, flag_field = avp_number('CLR-Flags', '1638')
+            if flags is None:
+                return None
+            indicated_role = 'MME' if flags & 1 else 'SGSN'
+            role = indicated_role if role is None or role == indicated_role else None
+            evidence = flag_field if role else evidence
+    return (session[0], next(iter(destination), None), role), evidence
 
 
 def diameter_peer_message(proto, node_ids):
@@ -1514,7 +1560,17 @@ def diameter_peer_message(proto, node_ids):
             fields(proto, 'diameter.' + key) for key in ('Proxy-Info', 'Route-Record')
         ):
             return None
-    if purpose == 'Authentication':
+    location = None
+    if purpose in ('UpdateLocation', 'CancelLocation'):
+        if fields(proto, 'diameter.Experimental-Result-Code'):
+            return None
+        match = _diameter_location_evidence(proto, avps, unique('cmd.code'), request == 'True')
+        if match is None:
+            return None
+        location, evidence = match
+        if evidence is not None:
+            field_id = node_ids[evidence]
+    elif purpose == 'Authentication':
         if any(fields(proto, 'diameter.' + name) for name in (
             'Experimental-Result-Code', 'Requested-UTRAN-GERAN-Authentication-Info',
             'UTRAN-Vector', 'GERAN-Vector',
@@ -1567,7 +1623,7 @@ def diameter_peer_message(proto, node_ids):
         if len(matching) != 1:
             return None
         field_id = node_ids[matching[0]]
-    return purpose, (request == 'True', hop, end, identity[0][0], identity[1][0], field_id)
+    return purpose, (request == 'True', hop, end, identity[0][0], identity[1][0], field_id, location)
 
 
 def _diameter_peer_evidence(messages, purpose, peers=None):
@@ -1576,14 +1632,15 @@ def _diameter_peer_evidence(messages, purpose, peers=None):
         capability = message.pop('_diameter' + purpose, None)
         if capability is None:
             continue
-        request, hop, end, host, realm, field_id = capability
+        request, hop, end, host, realm, field_id, location = capability
         sides = tuple(_selectors(message, side, None) for side in ('source', 'target'))
         if all(sides):
             source, target = (_endpoint_key(message, side, selectors)
                               for side, selectors in zip(('source', 'target'), sides))
             peer_pair = (source, target) if request else (target, source)
             frame = message['packetLocations'][0]['frame']
-            exchanges[peer_pair, hop, end][not request].append((source, host, realm, field_id, frame, message['id']))
+            exchanges[peer_pair, hop, end][not request].append(
+                (source, host, realm, field_id, frame, message['id'], location))
     claims = defaultdict(dict)
     for requests, answers in exchanges.values():
         if len(requests) != 1 or len(answers) != 1 or requests[0][4] >= answers[0][4]:
@@ -1596,9 +1653,17 @@ def _diameter_peer_evidence(messages, purpose, peers=None):
             if len(identities) != 2 or any(set(peers.get(key, {})) != {(host, realm)}
                                            for key, host, realm, *_ in pair):
                 continue
+        roles = DIAMETER_ROLE_EVIDENCE[purpose][:2] if peers is not None else ()
+        if purpose in ('UpdateLocation', 'CancelLocation'):
+            request_session, destination, serving_role = pair[0][6]
+            if request_session != pair[1][6][0] or (destination and destination != pair[1][1]):
+                continue
+            roles = (serving_role, 'HSS') if purpose == 'UpdateLocation' else ('HSS', serving_role)
         for index, item in enumerate(pair):
-            key, host, realm, field_id, frame, message_id = item
-            label = (host, realm) if peers is None else DIAMETER_ROLE_EVIDENCE[purpose][index]
+            key, host, realm, field_id, frame, message_id, _ = item
+            label = (host, realm) if peers is None else roles[index]
+            if label is None:
+                continue
             claims[key].setdefault(label, {
                 'basis': (DIAMETER_IDENTITY_EVIDENCE[purpose] if peers is None
                           else DIAMETER_ROLE_EVIDENCE[purpose][2]),
