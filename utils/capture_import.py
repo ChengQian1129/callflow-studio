@@ -912,22 +912,21 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'), (node_ids[items[0]] for items in port_fields)))
-                        if association:
-                            tags = [fields(layer, 'vlan.id') for layer in layers if layer.get('name') == 'vlan']
-                            if all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
-                                   and int(tag[0].get('show')) <= 4095 for tag in tags):
-                                meta['_sctpPathVlans'] = tuple(int(tag[0].get('show')) for tag in tags)
+                        tags = [fields(layer, 'vlan.id') for layer in layers if layer.get('name') == 'vlan']
+                        valid_tags = all(len(tag) == 1 and re.fullmatch(r'[0-9]{1,4}', tag[0].get('show', ''))
+                                         and int(tag[0].get('show')) <= 4095 for tag in tags)
+                        # An undecoded tag cannot share an untagged path or another observation's roles.
+                        meta['_sctpPathVlans'] = (tuple(int(tag[0].get('show')) for tag in tags) if valid_tags
+                                                 else (-1, *meta['order']))
                         if association and (name == 'sctp' or proto in adaptation_messages):
                             meta['_sctpControlAssociation'] = association
                         if name == 'sctp' and association:
                             serials = [(node.get('show', ''), key == 'sctp.asconf_seq_nr_number')
                                        for key in ('sctp.asconf_seq_nr_number', 'sctp.asconf_ack_seq_nr_number')
                                        for node in fields(proto, key)]
-                            tags = [fields(layer, 'vlan.id') for layer in layers if layer.get('name') == 'vlan']
                             if (len(serials) == 1 and re.fullmatch(r'0x[\da-fA-F]{1,8}', serials[0][0], flags=re.ASCII)
                                     and len(fields(proto, 'sctp.assoc_index')) == 1
-                                    and all(len(tag) == 1 and tag[0].get('show', '').isascii()
-                                            and tag[0].get('show', '').isdecimal() for tag in tags)):
+                                    and valid_tags):
                                 serial, request = serials[0]
                                 meta['_sctpAddressChange'] = (int(serial, 16), request,
                                                               tuple(tag[0].get('show') for tag in tags))
