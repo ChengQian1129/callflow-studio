@@ -1408,10 +1408,24 @@ def _observed_host_alias(rules, port):
 
 DIAMETER_ROLE_EXCHANGES = {
     '318': ('MME', 'HSS', 'Diameter S6a E-UTRAN authentication exchange'),
+    '300': ('I-CSCF', 'HSS', 'Diameter Cx User Authorization'),
     '301': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
     '302': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
     '303': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
 }
+
+
+def _cx_authorization_success(proto, result):
+    # TS 29.229 V17.3.0 §§6.1.2 and 6.2.1.1–2.
+    experimental = proto.findall('./field[@name="diameter.avp"]/field[@name="diameter.Experimental-Result"]')
+    if not experimental:
+        return result == '2001' and not fields(proto, 'diameter.Experimental-Result-Code')
+    if len(experimental) != 1 or fields(proto, 'diameter.Result-Code'):
+        return False
+    group, = experimental
+    vendors = [node.get('show') for node in fields(group, 'diameter.Vendor-Id')]
+    codes = [node.get('show') for node in fields(group, 'diameter.Experimental-Result-Code')]
+    return vendors == ['10415'] and codes in (['2001'], ['2002'])
 
 
 def diameter_identity_message(proto, node_ids):
@@ -1422,11 +1436,15 @@ def diameter_identity_message(proto, node_ids):
 
     command = (unique('applicationId'), unique('cmd.code'))
     if (command not in (('0', '257'), ('16777251', '318'),
-                        ('16777216', '301'), ('16777216', '302'), ('16777216', '303'))
+                        ('16777216', '300'), ('16777216', '301'), ('16777216', '302'), ('16777216', '303'))
             or unique('version') != '0x01'):
         return None
     request = unique('flags.request')
-    if request not in ('True', 'False') or (request == 'False' and unique('Result-Code') != '2001'):
+    if request not in ('True', 'False'):
+        return None
+    result = unique('Result-Code')
+    if request == 'False' and not (
+            _cx_authorization_success(proto, result) if command[1] == '300' else result == '2001'):
         return None
     hop, end = unique('hopbyhopid'), unique('endtoendid')
     if not all(re.fullmatch(r'0x[0-9a-f]{8}', value, re.IGNORECASE) for value in (hop, end)):
@@ -1448,7 +1466,9 @@ def diameter_identity_message(proto, node_ids):
     code = command[1]
     if code in DIAMETER_ROLE_EXCHANGES:
         if unique('flags.error') != 'False' or any(fields(proto, 'diameter.' + name) for name in (
-                'Proxy-Info', 'Route-Record', 'Experimental-Result-Code')):
+                'Proxy-Info', 'Route-Record')):
+            return None
+        if code != '300' and fields(proto, 'diameter.Experimental-Result-Code'):
             return None
     avps = proto.findall('field[@name="diameter.avp"]')
     if code == '318':
@@ -1474,6 +1494,12 @@ def diameter_identity_message(proto, node_ids):
         if not auth_items or (request == 'True' and not unique('Server-Name')):
             return None
         witness = node_ids[auth_items[0]]
+    elif code == '300':
+        # TS 29.228 V19.2.0 §6.1.1 and TS 29.229 V17.3.0 §§6.1.1–2.
+        if request == 'True' and not all(unique(name) for name in ('Public-Identity', 'Visited-Network-Identifier')):
+            return None
+        if request == 'False' and not any(unique(name) for name in ('Server-Name', 'Server-Capabilities')):
+            return None
     elif code in ('301', '302'):
         # TS 29.228 V19.2.0 §§6.1.2 and 6.1.4; TS 29.229 V17.3.0 §§6.1.3–6.
         if code == '301':
