@@ -1030,10 +1030,12 @@ def ss7_point_codes(carrier, node_ids):
         values = fields(carrier, prefix + suffix)
         value = values[0].get('show', '') if len(values) == 1 else ''
         if not re.fullmatch(r'[0-9]{1,8}', value) or int(value) > 0xffffff:
-            return {}
+            continue
         codes[side] = str(int(value))
         codes['fields'][side] = (prefix + suffix, node_ids[values[0]])
         point_code_sizes.append(values[0].get('size'))
+    if not codes['fields']:
+        return {}
     indicator = fields(carrier, prefix + ('ni' if name == 'm3ua' else 'network_indicator'))
     network = ''
     if indicator:
@@ -1041,7 +1043,7 @@ def ss7_point_codes(carrier, node_ids):
         network = str(int(value, 16)) if re.fullmatch(r'(?:0x0)?[0-3]', value) else None
     family = name
     if name == 'mtp3':
-        if point_code_sizes == ['3', '3'] and carrier.get('size') == '8':
+        if all(size == '3' for size in point_code_sizes) and carrier.get('size') == '8':
             # ANSI and Chinese ITU both use 24-bit point codes. Keep this
             # routing label separate from the 14-bit and Japanese layouts.
             family = 'mtp3-24-bit'
@@ -1878,19 +1880,25 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 cache[key] = (key, None, {'status': 'unresolved', 'reason': rls['unresolved']})
                 continue
             point_codes = message.get('_ss7PointCodes', {})
-            if side in point_codes and (point_codes['domain'][1] is None
-                                        or point_codes.get('networkAppearance', '') is None
-                                        or message['id'] in ambiguous_m3ua_networks):
-                key = ('unresolved SS7 network', message['id'], side)
+            partial_point_codes = point_codes and len(point_codes['fields']) == 1
+            unresolved_network = point_codes and (point_codes['domain'][1] is None
+                                                  or point_codes.get('networkAppearance', '') is None
+                                                  or message['id'] in ambiguous_m3ua_networks)
+            if partial_point_codes or unresolved_network:
+                key = ('unresolved SS7 observation', message['id'], side)
                 keys[side] = key
+                if side not in point_codes:
+                    cache[key] = (key, None, {'status': 'unresolved', 'reason': 'No verified SS7 point code'})
+                    continue
                 basis, field_id = point_codes['fields'][side]
                 cache[key] = (key, f'Point code {point_codes[side]}', {
                     'status': 'observed',
-                    'reason': ('Unresolved M3UA network' if point_codes['domain'][0] == 'm3ua'
-                               else 'Unresolved SS7 network'),
                     'evidence': {'basis': basis, 'fieldId': field_id, 'messageId': message['id'],
                                  'frame': message['packetLocations'][0]['frame']},
                 })
+                if unresolved_network:
+                    cache[key][2]['reason'] = ('Unresolved M3UA network' if point_codes['domain'][0] == 'm3ua'
+                                               else 'Unresolved SS7 network')
                 continue
             selectors = _selectors(endpoint_message, side, carrier)
             key = _endpoint_key(message, side, selectors)
