@@ -4,11 +4,19 @@ on:
   pull_request:
     paths:
       - '.github/workflows/windows-installer.yml'
+      - 'scripts/build_windows_release.ps1'
+      - 'scripts/package_windows_studio.py'
+      - 'scripts/portable_windows_start.py'
+      - 'windows-runtime-requirements.txt'
       - 'scripts/desktop/installer/**'
   push:
     branches: [main, prepare/windows-preview]
     paths:
       - '.github/workflows/windows-installer.yml'
+      - 'scripts/build_windows_release.ps1'
+      - 'scripts/package_windows_studio.py'
+      - 'scripts/portable_windows_start.py'
+      - 'windows-runtime-requirements.txt'
       - 'scripts/desktop/installer/**'
   workflow_dispatch:
 
@@ -43,7 +51,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - uses: actions/setup-python@v5
         with:
@@ -54,11 +62,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $qa = Join-Path $env:RUNNER_TEMP 'callflow-setup'
           New-Item -ItemType Directory $qa | Out-Null
-          npm ci
-          node node_modules/typescript/bin/tsc
-          node scripts/build_studio_frontend.mjs "$qa/frontend"
           npm install --prefix "$qa/tools" --no-save playwright-core@1.58.2
-          python -m pip install -r requirements.txt --only-binary=:all: --target "$qa/packages" --report "$qa/python-install.json"
 
           $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
           if (-not (Test-Path -LiteralPath $makensis)) { choco install nsis --yes --no-progress }
@@ -71,5 +75,5 @@ jobs:
           }
           7z x $decoder "-o$qa/decoder" -y -bso0 -bsp0 '-x!$PLUGINSDIR' '-x!$TEMP' '-x!uninstall.exe' '-x!npcap*.exe' '-x!USBPcap*.exe'
 
-          python -B scripts/package_windows_studio.py --frontend "$qa/frontend" --python-home $env:pythonLocation --packages "$qa/packages" --install-report "$qa/python-install.json" --decoder "$qa/decoder" --electron-zip $electron --project-license LICENSE --out "$qa/CallflowStudio" --makensis $makensis --installer-version 0.1.0 --installer-only --omit-message-catalog
-          python -B scripts/desktop/installer/smoke_packaged_studio.py "$qa/CallflowStudio-Setup.exe" "$qa/tools/node_modules/playwright-core/index.mjs"
+          & ./scripts/build_windows_release.ps1 -BuildDirectory "$qa/build" -PythonHome $env:pythonLocation -Decoder "$qa/decoder" -ElectronZip $electron -Makensis $makensis -Version 0.1.0
+          python -B scripts/desktop/installer/smoke_packaged_studio.py "$qa/build/CallflowStudio-win-x64-Setup.exe" "$qa/tools/node_modules/playwright-core/index.mjs"

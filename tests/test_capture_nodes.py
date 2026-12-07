@@ -49,6 +49,40 @@ class CaptureNodeTests(unittest.TestCase):
             index = json.loads((output / "index.json").read_bytes())
         return [row["nodeParticipants"] for row in index["messages"]]
 
+    def test_nr_identity_conflict_preserves_only_independently_observed_roles(self):
+        def mac(frame, ue_id, direction, *, interface=0, decoded_direction=None):
+            wire = b'mac-nr' + bytes((1, direction, 3, 2, 0x46, 1, 3, 0, ue_id, 1, 0))
+            return f'''<packet>
+                <proto name="frame"><field name="frame.number" show="{frame}"/>
+                    <field name="frame.encap_type" show="47"/>
+                    <field name="frame.interface_id" show="{interface}"/></proto>
+                <proto name="user_dlt"/>
+                <proto name="udp"><field name="udp.srcport" show="48879"/>
+                    <field name="udp.dstport" show="57005"/>
+                    <field name="udp.payload" value="{wire.hex()}"/></proto>
+                <proto name="mac-nr"><field name="mac-nr.context">
+                    <field name="mac-nr.direction" show="{direction if decoded_direction is None else decoded_direction}"/>
+                    </field><proto name="nr-rrc">
+                    <field name="nr-rrc.rrcSetupComplete_element"/></proto>
+                </proto></packet>'''
+
+        one, two, separate, ambiguous = self.decode(
+            mac(1, 1, 0), mac(2, 2, 1), mac(3, 1, 0, interface=1),
+            mac(4, 1, 0, decoded_direction=1),
+        )
+        self.assertEqual([one['source']['role'], one['target']['role']], ['UE', 'gNB'])
+        self.assertEqual([two['source']['role'], two['target']['role']], ['gNB', 'UE'])
+        for frame, observation in enumerate((one, two), 1):
+            for node in observation.values():
+                self.assertEqual(node['reason'], 'Conflicting UEIds in the NR radio context')
+                self.assertEqual(node['evidence']['frame'], frame)
+        self.assertEqual(len({node['id'] for row in (one, two, separate) for node in row.values()}), 6)
+        self.assertEqual(separate['source']['role'], 'UE')
+        self.assertNotIn('reason', separate['source'])
+        for node in ambiguous.values():
+            self.assertEqual(node['status'], 'unresolved')
+            self.assertNotIn('role', node)
+
     def test_xn_setup_declares_only_the_scoped_global_ng_ran_node_id(self):
         def observe(identity, *, procedure="17"):
             proto = ET.fromstring(f"""
