@@ -96,6 +96,16 @@ SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
 SCTP_ADAPTATION_PPIDS = {'m2pa': '5', 'm2ua': '2', 'm3ua': '3'}
 M3UA_PPID0_PROFILE = 'm3ua-sctp-ppi0'
 MTP3_JAPAN_PROFILE = 'mtp3-japan'
+M2UA_MESSAGE_NAMES = {
+    '0': ('ERR', 'NTFY'),
+    '3': ('', 'ASP UP', 'ASP DOWN', 'HEARTBEAT', 'ASP UP ACK', 'ASP DOWN ACK', 'HEARTBEAT ACK'),
+    '4': ('', 'ASP ACTIVE', 'ASP INACTIVE', 'ASP ACTIVE ACK', 'ASP INACTIVE ACK'),
+    '6': ('', 'DATA', 'ESTABLISH REQUEST', 'ESTABLISH CONFIRM', 'RELEASE REQUEST', 'RELEASE CONFIRM',
+          'RELEASE INDICATION', 'STATE REQUEST', 'STATE CONFIRM', 'STATE INDICATION',
+          'DATA RETRIEVAL REQUEST', 'DATA RETRIEVAL CONFIRM', 'DATA RETRIEVAL INDICATION',
+          'DATA RETRIEVAL COMPLETE INDICATION', 'CONGESTION INDICATION', 'DATA ACKNOWLEDGE'),
+    '10': ('', 'REG REQ', 'REG RSP', 'DEREG REQ', 'DEREG RSP'),
+}
 M3UA_MESSAGE_NAMES = {
     '0': ('ERR', 'NTFY'),
     '1': ('', 'DATA'),
@@ -229,13 +239,12 @@ def _label(proto):
             return 'M2PA User Data ACK' if field(proto, 'm2pa.length') == '16' else 'M2PA User Data'
         status = message_label(proto, ['m2pa.status'], '').removeprefix('Link Status: ')
         return f'M2PA Link Status · {status}' if status else 'M2PA Link Status'
-    if name == 'm2ua':
-        return 'M2UA DATA'
-    if name == 'm3ua':
-        names = M3UA_MESSAGE_NAMES.get(field(proto, 'm3ua.message_class'), ())
-        kind = field(proto, 'm3ua.message_type')
+    if name in ('m2ua', 'm3ua'):
+        lookup = M2UA_MESSAGE_NAMES if name == 'm2ua' else M3UA_MESSAGE_NAMES
+        names = lookup.get(field(proto, name + '.message_class'), ())
+        kind = field(proto, name + '.message_type')
         if re.fullmatch(r'[0-9]{1,3}', kind) and int(kind) < len(names) and names[int(kind)]:
-            return 'M3UA ' + names[int(kind)]
+            return name.upper() + ' ' + names[int(kind)]
         return ''
     if name == 'pim':
         version = field(proto, 'pim.version')
@@ -1166,7 +1175,13 @@ def _sctp_adaptation_layers(packet, allow_m3ua_ppid0, frame):
                 messages.add(proto)
             continue
         if name == 'm2ua':
-            if int(size) > 8 and field(proto, 'm2ua.message_class') == '6' and field(proto, 'm2ua.message_type') == '1':
+            # RFC 3331 §§3.1.3–3.1.6. The complete PPID 2 chunk binds the
+            # sender and receiver even for control messages without a payload.
+            label = _label(proto)
+            if (label and int(size) % 4 == 0 and (label != 'M2UA DATA' or int(size) > 8)
+                    and proto.find('.//proto[@name="_ws.malformed"]') is None
+                    and all(len(fields(proto, 'm2ua.' + key)) == 1
+                            for key in ('version', 'message_class', 'message_type', 'message_length'))):
                 messages.add(proto)
             continue
         if field(proto, 'm2pa.class') != '11':
