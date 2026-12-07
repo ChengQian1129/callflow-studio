@@ -48,6 +48,73 @@ class CaptureNodeTests(unittest.TestCase):
             index = json.loads((output / "index.json").read_bytes())
         return [row["nodeParticipants"] for row in index["messages"]]
 
+    def test_x2_setup_scopes_global_enb_ids_to_distinct_sctp_peers(self):
+        def setup(frame, *, response=False, association="3", identifier="0019d0", ppid="27"):
+            body = "X2SetupResponse" if response else "X2SetupRequest"
+            kind = "successfulOutcome" if response else "initiatingMessage"
+            source, target = ("2", "1") if response else ("1", "2")
+            srcport, dstport = ("32002", "31001") if response else ("31001", "32002")
+            global_id = f"""
+              <field name="x2ap.protocolIEs"><field>
+                <field name="x2ap.ProtocolIE_Field_element">
+                  <field name="x2ap.id" show="21"/>
+                  <field name="x2ap.protocolIE_Field_value_element">
+                    <field name="x2ap.GlobalENB_ID_element">
+                      <field name="x2ap.pLMN_Identity" value="99f907"/>
+                      <field name="x2ap.eNB_ID"><field name="x2ap.macro_eNB_ID" value="{identifier}"/></field>
+                    </field>
+                  </field>
+                </field>
+              </field></field>""" if identifier else ""
+            return f"""<packet>
+              <proto name="frame"><field name="frame.number" show="{frame}"/></proto>
+              <proto name="ip">
+                <field name="ip.src" show="192.0.2.{source}"/><field name="ip.dst" show="192.0.2.{target}"/>
+              </proto>
+              <proto name="sctp">
+                <field name="sctp.srcport" show="{srcport}"/><field name="sctp.dstport" show="{dstport}"/>
+                <field name="sctp.assoc_index" show="{association}"/>
+                <field name="sctp.chunk" pos="40">
+                  <field name="sctp.chunk_type" show="0"/><field name="sctp.chunk_length" show="38"/>
+                  <field name="sctp.data_payload_proto_id" show="{ppid}"/>
+                  <field name="sctp.data_b_bit" show="True"/><field name="sctp.data_e_bit" show="True"/>
+                </field>
+              </proto>
+              <proto name="x2ap" pos="56" size="22">
+                <field name="x2ap.X2AP_PDU" pos="56" size="22">
+                  <field name="x2ap.{kind}_element">
+                    <field name="x2ap.procedureCode" show="6"/>
+                    <field name="x2ap.{kind}_value_element">
+                      <field name="x2ap.{body}_element">{global_id}</field>
+                    </field>
+                  </field>
+                </field>
+              </proto>
+            </packet>"""
+
+        request = setup(1)
+        for response, target, conflict in (
+            (setup(2, response=True, identifier="0019e0"), "999-70 / Macro 414", False),
+            (setup(2, response=True, identifier="0019e0", association="4"), None, False),
+            (setup(2, response=True, identifier="0019e0", association="65535"), None, False),
+            (setup(2, response=True, identifier="0019e1"), None, False),
+            (setup(2, response=True, identifier=None), None, False),
+            (setup(2, response=True), None, True),
+        ):
+            with self.subTest(target=target, conflict=conflict, response=response):
+                participants, _ = self.decode(request, response)
+                source, peer = participants["source"], participants["target"]
+                self.assertNotEqual(source["id"], peer["id"])
+                for side, node in enumerate((source, peer)):
+                    self.assertEqual(node["role"], "eNB")
+                    self.assertEqual(node["observedSocket"]["label"], ("192.0.2.1:31001", "192.0.2.2:32002")[side])
+                    self.assertEqual(node.get("reason"), "Conflicting node evidence" if conflict else None)
+                self.assertEqual(source.get("observedNodeId", {}).get("value"), None if conflict else "999-70 / Macro 413")
+                self.assertEqual(peer.get("observedNodeId", {}).get("value"), target)
+        unbound, = self.decode(setup(1, ppid="3"))
+        self.assertNotIn("observedNodeId", unbound["source"])
+        self.assertNotIn("role", unbound["source"])
+
     def test_pfcp_instance_conflict_retains_unambiguous_wire_function(self):
         def association_setup(frame, feature):
             feature_ie = f'<field><field name="pfcp.ie_type" show="{feature}"/></field>' if feature else ""

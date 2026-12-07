@@ -73,7 +73,7 @@ from utils.capture_participants import (
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
     ngap_amf_identity, ngap_n3_observation, ngap_nas_relay, ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
-    xn_handover_observation, zigbee_participants,
+    x2_setup_observation, xn_handover_observation, zigbee_participants,
 )
 from utils.capture_rotation import (
     MAX_CAPTURE_PACKETS, MAX_ROTATION_PARTS, capture_name, mergecap_path,
@@ -1013,7 +1013,15 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         # The message establishes roles for this observation only.
                         meta['_logicalRoles'] = local_roles
                         meta['_logicalRoleReason'] = 'SCTP association unavailable'
-                    if ((association or name in ('sctp', 'ngap', 's1ap', 'f1ap', 'e1ap')
+                    if (name == 'x2ap' and len(packet_frames) == 1 and vlan_stack is not None
+                            and packet.find('.//proto[@name="_ws.malformed"]') is None
+                            and (sockets := observed_transport_sockets(layers, physical_transport, node_ids))
+                            and sockets[0]['label'] != sockets[1]['label']
+                            and _native_x2ap_pdu(proto, physical_transport)
+                            and (setup := x2_setup_observation(proto, node_ids))):
+                        meta['_x2Setup'] = setup
+                        meta['_x2SetupSockets'] = dict(zip(('source', 'target'), sockets))
+                    if ((association or '_x2Setup' in meta or name in ('sctp', 'ngap', 's1ap', 'f1ap', 'e1ap')
                          or proto in adaptation_messages)
                             and all(len(items) == 1 for items in port_fields + addresses)
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
@@ -1296,6 +1304,17 @@ _AUTO_LINK_PROFILES = {
 _AUTO_SCTP_PROFILES = (M3UA_PPID0_PROFILE, 'x2ap-sctp-ppi0')
 _AUTO_PROFILE_GROUPS = (*_AUTO_LINK_PROFILES.values(), _AUTO_SCTP_PROFILES, (RLS_PROFILE,), (DIAMETER_TCP_PROFILE,))
 _RLS_CHANNEL_BYTES = frozenset(f'{channel:08x}' for channel in range(8))
+
+
+def _native_x2ap_pdu(proto, transport):
+    chunks = [chunk for chunk in transport.findall('./field[@name="sctp.chunk"]')
+              if field(chunk, 'sctp.chunk_type') == '0'
+              and field(chunk, 'sctp.data_payload_proto_id') == '27'
+              and field(chunk, 'sctp.data_e_bit') == 'True'
+              and re.fullmatch(r'[0-9]{1,9}', chunk.get('pos', ''))
+              and re.fullmatch(r'[0-9]{1,5}', field(chunk, 'sctp.chunk_length'))
+              and _complete_x2ap(proto, chunk)]
+    return len(chunks) == 1
 
 
 def _complete_x2ap(layer, chunk):

@@ -550,6 +550,56 @@ def _ran_pdu_message(proto, *, outer_only=False):
     return kind, name, witness
 
 
+def x2_setup_observation(proto, node_ids):
+    outer = _ran_pdu_message(proto, outer_only=True)
+    if outer is None or outer[:2] not in (('initiatingMessage', 'X2SetupRequest'),
+                                        ('successfulOutcome', 'X2SetupResponse')):
+        return None
+    kind, _, body = outer
+    wrapper = proto.find(f'./field[@name="x2ap.X2AP_PDU"]/field[@name="x2ap.{kind}_element"]')
+    if [node.get('show') for node in wrapper.findall('./field[@name="x2ap.procedureCode"]')] != ['6']:
+        return None
+    # TS 36.423 V18.4.0 §§8.3.3.2, 9.1.2.3–4 and 9.2.22. Each
+    # message identifies its own sender; served-cell PLMNs are unrelated.
+    identity = None
+    ies = body.findall('./field[@name="x2ap.protocolIEs"]/field/field[@name="x2ap.ProtocolIE_Field_element"]')
+    advertised = [ie for ie in ies if any(node.get('show') == '21'
+                  for node in ie.findall('./field[@name="x2ap.id"]'))]
+    if (len(advertised) == 1
+            and [node.get('show') for node in advertised[0].findall('./field[@name="x2ap.id"]')] == ['21']):
+        ids = advertised[0].findall('./field[@name="x2ap.protocolIE_Field_value_element"]'
+                                    '/field[@name="x2ap.GlobalENB_ID_element"]')
+        if len(ids) == 1 and (value := _global_enb_id(ids[0])):
+            identity = value, node_ids[ids[0]]
+    return node_ids[body], identity
+
+
+def _global_enb_id(node):
+    plmns = node.findall('./field[@name="x2ap.pLMN_Identity"]')
+    choices = node.findall('./field[@name="x2ap.eNB_ID"]')
+    if len(plmns) != 1 or len(choices) != 1:
+        return None
+    plmn = plmns[0].get('value', '').lower()
+    if not re.fullmatch(r'[0-9]{2}[0-9f][0-9]{3}', plmn):
+        return None
+    mcc = plmn[1] + plmn[0] + plmn[3]
+    mnc = plmn[5] + plmn[4] + (plmn[2] if plmn[2] != 'f' else '')
+    widths = {'macro_eNB_ID': ('Macro', 20), 'home_eNB_ID': ('Home', 28),
+              'short_Macro_eNB_ID': ('Short Macro', 18), 'long_Macro_eNB_ID': ('Long Macro', 21)}
+    identifiers = [(widths[name], child.get('value', '')) for child in choices[0]
+                   if (name := child.get('name', '').removeprefix('x2ap.')) in widths]
+    if len(identifiers) != 1:
+        return None
+    (kind, bits), identifier = identifiers[0]
+    padding = -bits % 8
+    if not re.fullmatch(f'[0-9a-fA-F]{{{(bits + padding) // 4}}}', identifier):
+        return None
+    value = int(identifier, 16)
+    if value & ((1 << padding) - 1):
+        return None
+    return f'{mcc}-{mnc} / {kind} {value >> padding}'
+
+
 RAN_PROCEDURE_DIRECTIONS = {
     # TS 36.423 V18.4.0 sections 8.7.4.2–8.7.4.3, SgNB Addition Preparation.
     'x2ap': {
@@ -1839,11 +1889,35 @@ def _radio_relay_bindings(bindings, relay_epochs):
     return result, conflicts
 
 
+def _x2_setup_evidence(messages):
+    setup, claims = {}, defaultdict(dict)
+    for message in messages:
+        observation = message.pop('_x2Setup', None)
+        if observation is None:
+            continue
+        field_id, identity = observation
+        evidence = {'basis': 'X2AP X2 Setup', 'messageId': message['id'],
+                    'frame': message['frames'][0], 'fieldId': field_id}
+        endpoints = [_selectors(message, side, None) for side in ('source', 'target')]
+        keys = tuple(_endpoint_key(message, side, selectors)
+                     for side, selectors in zip(('source', 'target'), endpoints))
+        scoped = all(selectors and selectors['connection'] for selectors in endpoints)
+        witness = None
+        if identity:
+            value, field_id = identity
+            witness = {**evidence, 'fieldId': field_id, 'value': value, 'kind': 'Global eNB ID'}
+            if scoped:
+                claims[keys[0]].setdefault(value, witness)
+        setup[message['id']] = evidence, scoped, witness
+    return setup, claims
+
+
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
     relay_epochs = {}
     n3_bindings = ngap_n3_bindings(messages, relay_epochs=relay_epochs)
     ambiguous_m3ua_networks = _ambiguous_m3ua_network_observations(messages)
     _link_xn_handover_releases(messages)
+    x2_setup, x2_claims = _x2_setup_evidence(messages)
     by_id = {message['id']: message for message in messages}
     rls_sockets = {message['id']: message.pop('_rlsSockets') for message in messages if '_rlsSockets' in message}
     diameter_peers = defaultdict(dict)
@@ -2195,6 +2269,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
         message_sockets.update(message.pop('_n3Sockets', {}))
         message_sockets.update(message.pop('_ngapSockets', {}))
+        message_sockets.update(message.pop('_x2SetupSockets', {}))
         message_sockets.update(rls_sockets.get(message['id']) or rls_sockets.get(
             message.get('decoderOccurrence', {}).get('carrierId'), {}))
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
@@ -2265,6 +2340,22 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'observedSocket': message_sockets[side]}
                 if side in pfcp_node_ids:
                     proof['observedNodeId'] = pfcp_node_ids[side]
+            if message['id'] in x2_setup:
+                role_evidence, scoped, sender = x2_setup[message['id']]
+                peer_ids = x2_claims.get(key, {})
+                other = 'target' if side == 'source' else 'source'
+                other_ids = x2_claims.get(keys[other], {})
+                conflict = scoped and (len(peer_ids) > 1 or peer_ids.keys() & other_ids.keys())
+                identity = sender if side == 'source' else None
+                if scoped and not conflict:
+                    identity = next(iter(peer_ids.values()), None)
+                if conflict or proof.get('role') not in (None, 'eNB'):
+                    lane, label = key, message_sockets[side]['label']
+                    proof = {**observed_sockets[key][2], 'observedSocket': message_sockets[side],
+                             'reason': 'Conflicting node evidence'}
+                proof = {**proof, 'status': 'observed', 'role': 'eNB', 'roleEvidence': role_evidence}
+                if identity and not conflict:
+                    proof['observedNodeId'] = identity
             matched_role = diameter_exchange_roles.get((message['id'], key))
             if matched_role and side in message_sockets and proof.get('observedIdentity'):
                 role, witness = matched_role
