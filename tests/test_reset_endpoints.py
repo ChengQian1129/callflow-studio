@@ -41,6 +41,22 @@ def decode(directory, *packets):
 
 
 class AccessEndpointTests(unittest.TestCase):
+    def test_conflicting_association_indexes_do_not_inherit_roles(self):
+        for protocol, reset in (("ngap", "NGReset"), ("s1ap", "Reset")):
+            with self.subTest(protocol=protocol), TemporaryDirectory() as directory:
+                ambiguous = packet(protocol, reset, 2).replace(
+                    "</proto>\n      <proto name=\"" + protocol + "\"",
+                    '<field name="sctp.assoc_index" show="2"/></proto>\n      <proto name="' + protocol + '"',
+                )
+                witness, observation = decode(directory, packet(protocol, "UplinkNASTransport", 1), ambiguous)
+                for side, socket in (("source", "192.0.2.1:41001"), ("target", "192.0.2.2:41002")):
+                    node = observation["nodeParticipants"][side]
+                    self.assertIn("role", witness["nodeParticipants"][side])
+                    self.assertNotEqual(node["id"], witness["nodeParticipants"][side]["id"])
+                    self.assertEqual(node["label"], socket)
+                    self.assertEqual(node["status"], "observed")
+                    self.assertNotIn("role", node)
+
     def test_reset_preserves_observed_sockets_without_an_association(self):
         for protocol, message in (("ngap", "NGReset"), ("s1ap", "Reset")):
             with self.subTest(protocol=protocol), TemporaryDirectory() as directory:

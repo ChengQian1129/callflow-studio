@@ -1490,9 +1490,12 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
 
 def _sctp_association(transport, location):
     if transport is not None and transport.get('name') == 'sctp':
-        index = field(transport, 'sctp.assoc_index')
+        indexes = fields(transport, 'sctp.assoc_index')
+        if len(indexes) != 1:
+            return None
+        index = indexes[0].get('show', '')
         # Wireshark exposes the unsigned value 65535 for disabled or missing indexes.
-        if index.isascii() and index.isdecimal() and int(index) < 65535:
+        if re.fullmatch(r'[0-9]{1,5}', index) and int(index) < 65535:
             section = location.get('sectionNumber', '')
             interface = location['interfaceId']
             return {'index': index, 'section': section, 'interfaceId': interface,
