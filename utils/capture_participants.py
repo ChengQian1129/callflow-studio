@@ -1571,7 +1571,9 @@ def _specific_roles(roles):
 def _radio_participants(message, radio, context_ids):
     scope = radio.get('scope')
     reason = radio.get('unresolved')
-    identity_conflict = scope and len(context_ids[scope]) > 1
+    identity_conflict = radio.get('identityConflict')
+    if scope and len(context_ids[scope]) > 1:
+        identity_conflict = 'Conflicting UEIds in the NR radio context'
     direction = radio.get('direction')
     if not reason:
         message['direction'] = direction
@@ -1585,7 +1587,7 @@ def _radio_participants(message, radio, context_ids):
                      'evidence': {'basis': 'NR radio direction (' + radio['directionField'] + ')',
                                   'messageId': message['id'], 'frame': message['packetLocations'][0]['frame']}}
             if identity_conflict:
-                proof['reason'] = 'Conflicting UEIds in the NR radio context'
+                proof['reason'] = identity_conflict
             yield side, key, (key if identity_conflict else (*scope, role), role, proof)
 
 

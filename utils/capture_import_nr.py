@@ -114,6 +114,7 @@ def nr_radio_observation(proto, parents, location, envelope, epochs):
 
     directions = {outer: _RADIO_DIRECTIONS[str(wire['direction'])]}
     ue_ids = set()
+    invalid_ue_id = False
     setup = bool(fields(proto, 'nr-rrc.rrcSetupRequest_element'))
     for name in NR_CONTEXTS.keys() & layers.keys():
         layer = layers[name]
@@ -130,16 +131,18 @@ def nr_radio_observation(proto, parents, location, envelope, epochs):
             if ids:
                 ue_id = _number(ids)
                 if ue_id is None or not 1 <= ue_id <= 65535:
-                    return {'unresolved': 'Conflicting or invalid NR radio UEId'}
-                ue_ids.add(ue_id)
+                    invalid_ue_id = True
+                else:
+                    ue_ids.add(ue_id)
     if wire['ueId'] and not (setup and outer == 'mac-nr'):
         ue_ids.add(wire['ueId'])
     if len(set(directions.values())) != 1:
         return {'unresolved': 'Conflicting or invalid NR radio direction'}
-    if len(ue_ids) > 1:
-        return {'unresolved': 'Conflicting or invalid NR radio UEId'}
-
     direction_layer = next(name for name in NR_CONTEXTS if name in directions)
+    direction = {'direction': directions[direction_layer], 'directionField': direction_layer + '.direction'}
+    if invalid_ue_id or len(ue_ids) > 1:
+        return {**direction, 'identityConflict': 'Conflicting or invalid NR radio UEId'}
+
     ue_id = next(iter(ue_ids), None)
     identity = ue_id
     if outer == 'mac-nr':
@@ -153,17 +156,15 @@ def nr_radio_observation(proto, parents, location, envelope, epochs):
         return {'unresolved': 'No scoped NR radio UEId'}
 
     scope = ('nr-radio', location.get('sectionNumber') or '0', location['interfaceId'] or '0', outer, identity)
-    direction = directions[direction_layer]
     epoch, previous_record = epochs.get(scope, (0, None))
-    if setup and direction == 'uplink':
+    if setup and direction['direction'] == 'uplink':
         # Only a timestamp- and byte-identical capture record reuses the epoch.
         at = location['timeEpoch']
         record = (at, sha256(original.encode('utf-8')).digest()) if at != '0' else None
         if record is None or record != previous_record:
             epoch = location['frame']
             epochs[scope] = (epoch, record)
-    return {'scope': (*scope, epoch), 'ueId': ue_id, 'direction': direction,
-            'directionField': direction_layer + '.direction'}
+    return {**direction, 'scope': (*scope, epoch), 'ueId': ue_id}
 
 
 def is_bearer_pdu(proto):

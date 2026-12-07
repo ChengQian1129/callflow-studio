@@ -88,8 +88,11 @@ class CaptureNodeTests(unittest.TestCase):
                 self.assertNotIn('observedSocket', node)
 
     def test_nr_identity_conflict_preserves_only_independently_observed_roles(self):
-        def mac(frame, ue_id, direction, *, interface=0, decoded_direction=None):
+        def mac(frame, ue_id, direction, *, interface=0, decoded_direction=None, inner=''):
             wire = b'mac-nr' + bytes((1, direction, 3, 2, 0x46, 1, 3, 0, ue_id, 1, 0))
+            rrc = '<proto name="nr-rrc"><field name="nr-rrc.rrcSetupComplete_element"/></proto>'
+            if inner:
+                rrc = f'<proto name="rlc-nr"><field name="rlc-nr.context">{inner}</field>{rrc}</proto>'
             return f'''<packet>
                 <proto name="frame"><field name="frame.number" show="{frame}"/>
                     <field name="frame.encap_type" show="47"/>
@@ -100,8 +103,7 @@ class CaptureNodeTests(unittest.TestCase):
                     <field name="udp.payload" value="{wire.hex()}"/></proto>
                 <proto name="mac-nr"><field name="mac-nr.context">
                     <field name="mac-nr.direction" show="{direction if decoded_direction is None else decoded_direction}"/>
-                    </field><proto name="nr-rrc">
-                    <field name="nr-rrc.rrcSetupComplete_element"/></proto>
+                    </field>{rrc}
                 </proto></packet>'''
 
         one, two, separate, ambiguous = self.decode(
@@ -120,6 +122,20 @@ class CaptureNodeTests(unittest.TestCase):
         for node in ambiguous.values():
             self.assertEqual(node['status'], 'unresolved')
             self.assertNotIn('role', node)
+
+        inner = '<field name="rlc-nr.ueid" show="2"/>'
+        normal, disputed_identity, disputed_direction = self.decode(
+            mac(1, 1, 0), mac(2, 1, 0, inner=inner),
+            mac(3, 1, 0, inner=inner + '<field name="rlc-nr.direction" show="1"/>'),
+        )
+        for side, role in (('source', 'UE'), ('target', 'gNB')):
+            node = disputed_identity[side]
+            self.assertEqual(node['role'], role)
+            self.assertEqual(node['evidence']['frame'], 2)
+            self.assertEqual(node['reason'], 'Conflicting or invalid NR radio UEId')
+            self.assertNotEqual(node['id'], normal[side]['id'])
+            self.assertEqual(disputed_direction[side]['status'], 'unresolved')
+            self.assertNotIn('role', disputed_direction[side])
 
     def test_xn_setup_declares_only_the_scoped_global_ng_ran_node_id(self):
         def observe(identity, *, procedure="17"):
