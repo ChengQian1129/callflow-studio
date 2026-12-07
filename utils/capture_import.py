@@ -791,19 +791,26 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                                and int(tag[0].get('show')) <= 4095 for tag in tags)
                         else ('unresolved', frame)
                     )
-            if (name == 'diameter' and parents.get(proto) is packet and meta['transport'] == 'TCP'
-                    and meta['tcp_stream'] and outer_icmp is None):
+            if (name == 'diameter' and parents.get(proto) is packet and meta['transport'] in ('TCP', 'SCTP')
+                    and outer_icmp is None):
                 networks = [layer for layer in protos[:index] if layer.get('name') in ('ip', 'ipv6')]
                 transports = [layer for layer in protos[:index] if layer.get('name') in ('tcp', 'udp', 'sctp')]
-                if len(networks) == 1 and transports == [physical_transport]:
-                    ports = [fields(physical_transport, f'tcp.{side}port') for side in ('src', 'dst')]
+                if (len(networks) == 1 and transports == [physical_transport]
+                        and protos.index(networks[0]) < protos.index(physical_transport)):
+                    transport_name = physical_transport.get('name')
+                    direct = bool(meta['tcp_stream']) if transport_name == 'tcp' else _diameter_sctp_payload(proto, physical_transport)
+                    diameter_association = _sctp_association(physical_transport, locators) if direct else None
+                    ports = [fields(physical_transport, f'{transport_name}.{side}port') for side in ('src', 'dst')]
                     addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
-                    if (all(len(items) == 1 for items in ports + addresses)
+                    if (direct and all(len(items) == 1 for items in ports + addresses)
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in ports)):
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'),
                             (node_ids[items[0]] for items in ports)))
-                        if packet.find('.//proto[@name="_ws.malformed"]') is None:
+                        if diameter_association:
+                            meta['_diameterAssociation'] = diameter_association
+                        if ((transport_name == 'tcp' or diameter_association)
+                                and packet.find('.//proto[@name="_ws.malformed"]') is None):
                             if capability := diameter_capability(proto, node_ids):
                                 meta['_diameterCapability'] = capability
             if name == 'sip':
@@ -1526,6 +1533,23 @@ def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
             return {MTP3_JAPAN_PROFILE: digest}
     trial.unlink(missing_ok=True)
     return {}
+
+
+def _diameter_sctp_payload(proto, transport):
+    # RFC 6733 §11.5. PPID zero can also carry a fully decoded, aligned message.
+    position = proto.get('pos', '')
+    length = field(proto, 'diameter.length')
+    if (not re.fullmatch(r'[0-9]{1,9}', position) or not re.fullmatch(r'[0-9]{1,5}', length)
+            or int(length) < 20 or int(length) % 4 or length != proto.get('size')):
+        return False
+    return sum(
+        field(chunk, 'sctp.chunk_type') == '0'
+        and field(chunk, 'sctp.data_payload_proto_id') in ('0', '46')
+        and field(chunk, 'sctp.data_b_bit') == field(chunk, 'sctp.data_e_bit') == 'True'
+        and chunk.get('pos') == str(int(position) - 16)
+        and field(chunk, 'sctp.chunk_length') == str(int(length) + 16)
+        for chunk in transport.findall('field[@name="sctp.chunk"]')
+    ) == 1
 
 
 def _sctp_association(transport, location):
