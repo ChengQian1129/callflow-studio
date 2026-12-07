@@ -1562,20 +1562,29 @@ def _japanese_mtp3_udt(packet):
 def _complete_sccp_udt(sccp, start, end):
     # Q.713 UDT: three mandatory variable parameters. Require the decoded
     # pointers and parameter lengths to account for the complete SCCP PDU.
-    lengths = {node.get('pos'): node for node in fields(sccp, 'sccp.parameter_length')}
+    return _sccp_udt_data_start(sccp, start, end) is not None
+
+
+def _sccp_udt_data_start(sccp, start, end):
+    lengths = {}
+    for node in fields(sccp, 'sccp.parameter_length'):
+        position, value = node.get('pos'), node.get('show', '')
+        if position in lengths or not re.fullmatch(r'[0-9]{1,3}', value):
+            return None
+        lengths[position] = int(value)
     next_parameter = start + 5
     for index in range(1, 4):
         pointer = fields(sccp, f'sccp.variable_pointer{index}')
         pointer_pos = start + 1 + index
-        size = lengths.get(str(next_parameter))
-        if (len(pointer) != 1 or pointer[0].get('pos') != str(pointer_pos) or size is None
+        length = lengths.get(str(next_parameter), 0)
+        if (len(pointer) != 1 or pointer[0].get('pos') != str(pointer_pos) or not 1 <= length <= 255
                 or pointer[0].get('show') != str(next_parameter - pointer_pos)):
-            return False
-        length = int(size.get('show', '0'))
-        if length <= 0 or next_parameter + 1 + length > end:
-            return False
-        next_parameter += 1 + length
-    return next_parameter == end
+            return None
+        parameter_value = next_parameter + 1
+        next_parameter = parameter_value + length
+        if next_parameter > end:
+            return None
+    return parameter_value if next_parameter == end else None
 
 
 def _try_japanese_mtp3(decoded, selected, run_decoder, cancelled, max_output):
@@ -1688,19 +1697,23 @@ def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output):
                     start = int(sccp.get('pos', ''))
                     end = start + int(sccp.get('size', ''))
                     tcap_start = int(tcap.get('pos', ''))
-                    tcap_end = tcap_start + int(tcap.get('size', ''))
+                    tcap_size = int(tcap.get('size', ''))
+                    carrier_start = int(carrier.get('pos', ''))
+                    carrier_end = carrier_start + int(field(carrier, 'm2ua.message_length'))
                 except ValueError:
                     continue
                 address_warnings = {marker for address in sccp.iter('field')
                                     if address.get('name') in ('sccp.called.ni', 'sccp.calling.ni')
                                     and address.find('.//field[@name="sccp.international_standard_address"]') is not None
                                     for marker in address.findall('proto[@name="_ws.malformed"]')}
-                if (mtp3.get('pos') == str(tag_pos + 4) and mtp3.get('size') == '8'
+                if (carrier_start + 8 <= tag_pos and end <= carrier_end
+                        and mtp3.get('pos') == str(tag_pos + 4) and mtp3.get('size') == '8'
                         and start == tag_pos + 12 and lengths == [end - tag_pos]
-                        and tcap_start > start and tcap_end == end
+                        and tcap_size > 0 and tcap_start + tcap_size == end
                         and field(sccp, 'sccp.message_type') == '0x09'
+                        and field(sccp, 'sccp.class') in ('0x00', '0x01')
                         and set(packet.findall('.//proto[@name="_ws.malformed"]')) <= address_warnings
-                        and _complete_sccp_udt(sccp, start, end)):
+                        and _sccp_udt_data_start(sccp, start, end) == tcap_start):
                     validated[frame] = MTP3_ANSI_PROFILE
         if not validated:
             return {}
