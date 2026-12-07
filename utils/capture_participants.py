@@ -1035,8 +1035,10 @@ def ss7_point_codes(carrier, node_ids):
         codes['fields'][side] = (prefix + suffix, node_ids[values[0]])
         point_code_sizes.append(values[0].get('size'))
     indicator = fields(carrier, prefix + ('ni' if name == 'm3ua' else 'network_indicator'))
-    if len(indicator) > 1:
-        return {}
+    network = ''
+    if indicator:
+        value = indicator[0].get('show', '') if len(indicator) == 1 else ''
+        network = str(int(value, 16)) if re.fullmatch(r'(?:0x0)?[0-3]', value) else None
     family = name
     if name == 'mtp3':
         if point_code_sizes == ['3', '3'] and carrier.get('size') == '8':
@@ -1045,7 +1047,7 @@ def ss7_point_codes(carrier, node_ids):
             family = 'mtp3-24-bit'
         elif fields(carrier, 'mtp3.sls_spare'):
             family = 'mtp3-japan'
-    codes['domain'] = (family, indicator[0].get('show', '') if indicator else '')
+    codes['domain'] = (family, network)
     # RFC 4666 section 3.3.1 scopes M3UA point codes to the Network Appearance.
     appearances = fields(carrier, 'm3ua.network_appearance') if name == 'm3ua' else []
     if appearances:
@@ -1397,7 +1399,7 @@ def _ss7_observed_lane(selectors):
     if not selectors or 'pointCode' not in selectors or not selectors['connection'].startswith('sctp:'):
         return None
     _, network = selectors['pointCodeDomain']
-    if network not in ('0', '1', '2', '3', '0x00', '0x01', '0x02', '0x03'):
+    if network not in ('0', '1', '2', '3'):
         return None
     if any(len(tag) != 1 or not re.fullmatch(r'[0-9]{1,4}', tag[0]) or int(tag[0]) > 4095
            for tag in selectors['pointCodeVlans']):
@@ -1692,7 +1694,7 @@ def _ambiguous_m3ua_network_observations(messages):
     for message in messages:
         codes = message.get('_ss7PointCodes', {})
         association = message.get('_ss7Association')
-        if not association or codes.get('domain', (None,))[0] != 'm3ua':
+        if not association or codes.get('domain', ('', None))[0] != 'm3ua' or codes['domain'][1] is None:
             continue
         scope = association['scope'], message.get('_ss7Vlans', ())
         appearance = codes.get('networkAppearance')
@@ -1876,13 +1878,16 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 cache[key] = (key, None, {'status': 'unresolved', 'reason': rls['unresolved']})
                 continue
             point_codes = message.get('_ss7PointCodes', {})
-            if side in point_codes and (point_codes.get('networkAppearance', '') is None
+            if side in point_codes and (point_codes['domain'][1] is None
+                                        or point_codes.get('networkAppearance', '') is None
                                         or message['id'] in ambiguous_m3ua_networks):
                 key = ('unresolved SS7 network', message['id'], side)
                 keys[side] = key
                 basis, field_id = point_codes['fields'][side]
                 cache[key] = (key, f'Point code {point_codes[side]}', {
-                    'status': 'observed', 'reason': 'Unresolved M3UA network',
+                    'status': 'observed',
+                    'reason': ('Unresolved M3UA network' if point_codes['domain'][0] == 'm3ua'
+                               else 'Unresolved SS7 network'),
                     'evidence': {'basis': basis, 'fieldId': field_id, 'messageId': message['id'],
                                  'frame': message['packetLocations'][0]['frame']},
                 })
