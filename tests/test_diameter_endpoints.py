@@ -10,7 +10,7 @@ from utils.capture_import import decode_pdml
 from utils.capture_participants import parse_node_config
 
 
-def packet(frame, command, request):
+def packet(frame, command, request, extra_avps='', *, transaction=None):
     source, target = ('192.0.2.1', '192.0.2.2') if request else ('192.0.2.2', '192.0.2.1')
     source_port, target_port = (41401, 41402) if request else (41402, 41401)
     name = 'ims' if request else 'subscriber'
@@ -20,11 +20,14 @@ def packet(frame, command, request):
     if command == 302:
         avps.update({'Public-Identity': 'sip:user@example.test'} if request
                     else {'Server-Name': 'sip:serving.example.test'})
-    application = 16777216 if command == 302 else 0
+    application = {302: 16777216, 316: 16777251, 317: 16777251}.get(command, 0)
+    if command in (316, 317):
+        avps['Session-Id'] = 'example.test;123;456'
+    transaction = command if transaction is None else transaction
     fields = {
         'version': '0x01', 'applicationId': application, 'cmd.code': command,
-        'flags.request': str(request), 'flags.error': 'False', 'flags.proxyable': str(command == 302),
-        'hopbyhopid': f'0x{command:08x}', 'endtoendid': f'0x{command:08x}',
+        'flags.request': str(request), 'flags.error': 'False', 'flags.proxyable': str(application != 0),
+        'hopbyhopid': f'0x{transaction:08x}', 'endtoendid': f'0x{transaction:08x}',
     }
     header = ''.join(f'<field name="diameter.{key}" show="{value}"/>' for key, value in fields.items())
     body = ''.join(f'<field name="diameter.avp"><field name="diameter.{key}" show="{value}"/></field>'
@@ -36,7 +39,7 @@ def packet(frame, command, request):
         <field name="tcp.srcport" show="{source_port}"/><field name="tcp.dstport" show="{target_port}"/>
         <field name="tcp.stream" show="1"/>
       </proto>
-      <proto name="diameter">{header}{body}</proto>
+      <proto name="diameter">{header}{body}{extra_avps}</proto>
     </packet>'''
 
 
@@ -46,6 +49,14 @@ def decode(packets, config=None):
         pdml = BytesIO(('<pdml>' + ''.join(packets) + '</pdml>').encode())
         decode_pdml(pdml, output, node_config=config)
         return json.loads((output / 'index.json').read_bytes())['messages']
+
+
+def avp_3gpp(code, name, value):
+    return f'''<field name="diameter.avp">
+      <field name="diameter.avp.code" show="{code}"/>
+      <field name="diameter.avp.vendorId" show="10415"/>
+      <field name="diameter.{name}" show="{value}"/>
+    </field>'''
 
 
 class DiameterEndpointTests(unittest.TestCase):
@@ -83,3 +94,32 @@ class DiameterEndpointTests(unittest.TestCase):
             self.assertIn('observedSocket', node)
             self.assertNotIn('observedIdentity', node)
             self.assertNotIn('role', node)
+
+    def test_update_location_uses_interface_indicator_for_serving_role(self):
+        for flag, role in ((2, 'MME'), (0, 'SGSN')):
+            with self.subTest(role=role):
+                request = packet(3, 316, True, avp_3gpp(1405, 'ULR-Flags', flag))
+                messages = decode([packet(1, 257, True), packet(2, 257, False), request, packet(4, 316, False)])
+                nodes = messages[-1]['nodeParticipants']
+                self.assertEqual((nodes['source']['role'], nodes['target']['role']), ('HSS', role))
+                self.assertEqual(nodes['target']['roleEvidence']['basis'], 'Diameter Update Location exchange')
+
+    def test_cancel_location_without_serving_indicator_keeps_hss_role(self):
+        request = packet(3, 317, True, avp_3gpp(1420, 'Cancellation-Type', 2))
+        messages = decode([packet(1, 257, True), packet(2, 257, False), request, packet(4, 317, False)])
+        nodes = messages[-1]['nodeParticipants']
+        self.assertIn('observedIdentity', nodes['source'])
+        self.assertNotIn('role', nodes['source'])
+        self.assertEqual(nodes['target']['role'], 'HSS')
+        self.assertEqual(nodes['target']['roleEvidence']['basis'], 'Diameter Cancel Location exchange')
+
+    def test_multiple_serving_roles_keep_the_shared_peers_identity(self):
+        mme = [packet(3, 316, True, avp_3gpp(1405, 'ULR-Flags', 2)), packet(4, 316, False)]
+        sgsn = [packet(5, 316, True, avp_3gpp(1405, 'ULR-Flags', 0), transaction=2),
+                packet(6, 316, False, transaction=2)]
+        messages = decode([packet(1, 257, True), packet(2, 257, False), *mme, *sgsn])
+        nodes = messages[-1]['nodeParticipants']
+        self.assertEqual(nodes['source']['role'], 'HSS')
+        self.assertEqual(nodes['target']['observedIdentity']['host'], 'ims.example.test')
+        self.assertEqual(nodes['target']['observedSocket']['label'], '192.0.2.1:41401')
+        self.assertNotIn('role', nodes['target'])

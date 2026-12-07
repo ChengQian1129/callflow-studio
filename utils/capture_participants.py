@@ -1446,7 +1446,51 @@ DIAMETER_ROLE_EXCHANGES = {
     '301': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
     '302': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
     '303': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
+    '316': (None, 'HSS', 'Diameter Update Location exchange'),
+    '317': ('HSS', None, 'Diameter Cancel Location exchange'),
 }
+
+
+def _diameter_location_evidence(proto, avps, code, request):
+    session = [node.get('show') for avp in avps for node in avp.findall('field[@name="diameter.Session-Id"]')]
+    destination = [node.get('show', '').rstrip('.').lower() for avp in avps
+                   for node in avp.findall('field[@name="diameter.Destination-Host"]')]
+    if len(session) != 1 or not session[0] or len(destination) > 1 or (destination and not destination[0]):
+        return None
+
+    def avp_number(name, avp_code):
+        matching = [(avp, node) for avp in avps for node in avp.findall(f'field[@name="diameter.{name}"]')]
+        if len(matching) != 1:
+            return None, None
+        (avp, node), = matching
+        value = node.get('show', '')
+        if ([field.get('show') for field in avp.findall('field[@name="diameter.avp.code"]')] != [avp_code]
+                or [field.get('show') for field in avp.findall('field[@name="diameter.avp.vendorId"]')] != ['10415']
+                or not re.fullmatch(r'[0-9]{1,10}', value) or int(value) > 0xffffffff):
+            return None, None
+        return int(value), node
+
+    role, evidence = None, None
+    if request and code == '316':
+        # TS 29.272 V17.8.0 §§7.2.3–4 and table 7.3.7/1.
+        flags, evidence = avp_number('ULR-Flags', '1405')
+        if flags is None:
+            return None
+        role = 'MME' if flags & 2 else 'SGSN'
+    elif request:
+        # TS 29.272 V17.8.0 §§7.2.7–8, 7.3.24 and 7.3.152.
+        cancellation, evidence = avp_number('Cancellation-Type', '1420')
+        if cancellation not in (0, 1, 2, 4):
+            return None
+        role = {0: 'MME', 1: 'SGSN'}.get(cancellation)
+        if fields(proto, 'diameter.CLR-Flags'):
+            flags, flag_field = avp_number('CLR-Flags', '1638')
+            if flags is None:
+                return None
+            indicated_role = 'MME' if flags & 1 else 'SGSN'
+            role = indicated_role if role is None or role == indicated_role else None
+            evidence = flag_field if role else evidence
+    return (session[0], next(iter(destination), None), role), evidence
 
 
 def _cx_authorization_success(proto, result):
@@ -1469,7 +1513,7 @@ def diameter_identity_message(proto, node_ids):
         return found[0].get('show', '') if len(found) == 1 else ''
 
     command = (unique('applicationId'), unique('cmd.code'))
-    if (command not in (('0', '257'), ('0', '280'), ('16777251', '318'),
+    if (command not in (('0', '257'), ('0', '280'), ('16777251', '316'), ('16777251', '317'), ('16777251', '318'),
                         ('16777216', '300'), ('16777216', '301'), ('16777216', '302'), ('16777216', '303'))
             or unique('version') != '0x01'):
         return None
@@ -1509,6 +1553,14 @@ def diameter_identity_message(proto, node_ids):
         if code != '300' and fields(proto, 'diameter.Experimental-Result-Code'):
             return None
     avps = proto.findall('field[@name="diameter.avp"]')
+    location = None
+    if code in ('316', '317'):
+        match = _diameter_location_evidence(proto, avps, code, request == 'True')
+        if match is None:
+            return None
+        location, evidence = match
+        if evidence is not None:
+            witness = node_ids[evidence]
     if code == '318':
         # TS 29.272 V17.8.0 §§5.2.3 and 7.2.5–6. Require the E-UTRAN branch.
         if any(fields(proto, 'diameter.' + name) for name in (
@@ -1548,7 +1600,7 @@ def diameter_identity_message(proto, node_ids):
         if not evidence or len({node.get('name') for node in evidence}) != len(evidence):
             return None
         witness = node_ids[evidence[0]]
-    return code, (request == 'True', hop, end, identity[0][0], identity[1][0], witness)
+    return code, (request == 'True', hop, end, identity[0][0], identity[1][0], witness, location)
 
 
 def _diameter_peer_evidence(messages, code, *, peers=None):
@@ -1557,14 +1609,15 @@ def _diameter_peer_evidence(messages, code, *, peers=None):
         capability = message.pop('_diameter' + code, None)
         if capability is None:
             continue
-        request, hop, end, host, realm, field_id = capability
+        request, hop, end, host, realm, field_id, location = capability
         sides = tuple(_selectors(message, side, None) for side in ('source', 'target'))
         if all(sides):
             source, target = (_endpoint_key(message, side, selectors)
                               for side, selectors in zip(('source', 'target'), sides))
             peer_pair = (source, target) if request else (target, source)
             frame = message['packetLocations'][0]['frame']
-            exchanges[peer_pair, hop, end][not request].append((source, host, realm, field_id, frame, message['id']))
+            exchanges[peer_pair, hop, end][not request].append(
+                (source, host, realm, field_id, frame, message['id'], location))
     claims = defaultdict(dict)
     for requests, answers in exchanges.values():
         if len(requests) != 1 or len(answers) != 1 or requests[0][4] >= answers[0][4]:
@@ -1575,9 +1628,17 @@ def _diameter_peer_evidence(messages, code, *, peers=None):
         if peers is not None and (pair[0][1:3] == pair[1][1:3]
                                   or any(set(peers.get(item[0], ())) != {item[1:3]} for item in pair)):
             continue
+        roles = DIAMETER_ROLE_EXCHANGES[code][:2] if peers is not None else ()
+        if code in ('316', '317'):
+            request_session, destination, serving_role = pair[0][6]
+            if request_session != pair[1][6][0] or (destination and destination != pair[1][1]):
+                continue
+            roles = (serving_role, 'HSS') if code == '316' else ('HSS', serving_role)
         for index, item in enumerate(pair):
-            key, host, realm, field_id, frame, message_id = item
-            label = (host, realm) if peers is None else DIAMETER_ROLE_EXCHANGES[code][index]
+            key, host, realm, field_id, frame, message_id, _ = item
+            label = (host, realm) if peers is None else roles[index]
+            if label is None:
+                continue
             basis = (DIAMETER_PEER_EXCHANGES[code] if peers is None
                      else DIAMETER_ROLE_EXCHANGES[code][2])
             claims[key].setdefault(label, {
@@ -1795,8 +1856,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 if conflict:
                     lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                     proof = {**proof, 'reason': 'Conflicting node evidence'}
-                    if hosts and len(matches) > 1 and len(roles) <= 1 and len(diameter_claims) == 1:
-                        # Conflicting display aliases do not invalidate on-wire Diameter evidence.
+                    alias_conflict = hosts and len(matches) > 1 and len(roles) <= 1
+                    wire_role_conflict = not matches and len(roles) > 1
+                    if len(diameter_claims) == 1 and (alias_conflict or wire_role_conflict):
+                        # The peer name can remain valid when its display alias or role is ambiguous.
                         ((host, realm), witness), = diameter_claims.items()
                         proof.update(evidence=witness, observedIdentity={'host': host, 'realm': realm})
                         if role:
