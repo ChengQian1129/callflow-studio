@@ -40,6 +40,25 @@ def packet(frame, protocol, message, *, vlan=10, association="1"):
     </packet>"""
 
 
+def radio_packet(frame, name, direction, *, interface=0, ue_id=0, inner='', decoded_direction=None):
+    wire = b'mac-nr' + bytes((1, direction, 3, 2, 0x46, 1, 3, 0, ue_id, 1, 0))
+    rrc = f'<proto name="nr-rrc"><field name="nr-rrc.{name}_element"/></proto>'
+    if inner:
+        rrc = f'<proto name="rlc-nr"><field name="rlc-nr.context">{inner}</field>{rrc}</proto>'
+    return f'''<packet>
+        <proto name="frame"><field name="frame.number" show="{frame}"/>
+            <field name="frame.encap_type" show="47"/>
+            <field name="frame.interface_id" show="{interface}"/></proto>
+        <proto name="user_dlt"/>
+        <proto name="udp"><field name="udp.srcport" show="48879"/>
+            <field name="udp.dstport" show="57005"/>
+            <field name="udp.payload" value="{wire.hex()}"/></proto>
+        <proto name="mac-nr"><field name="mac-nr.context">
+            <field name="mac-nr.direction" show="{direction if decoded_direction is None else decoded_direction}"/>
+            </field>{rrc}
+        </proto></packet>'''
+
+
 class CaptureNodeTests(unittest.TestCase):
     def decode(self, *packets, node_config=None):
         source = BytesIO(("<pdml>" + "".join(packets) + "</pdml>").encode())
@@ -89,22 +108,8 @@ class CaptureNodeTests(unittest.TestCase):
 
     def test_nr_identity_conflict_preserves_only_independently_observed_roles(self):
         def mac(frame, ue_id, direction, *, interface=0, decoded_direction=None, inner=''):
-            wire = b'mac-nr' + bytes((1, direction, 3, 2, 0x46, 1, 3, 0, ue_id, 1, 0))
-            rrc = '<proto name="nr-rrc"><field name="nr-rrc.rrcSetupComplete_element"/></proto>'
-            if inner:
-                rrc = f'<proto name="rlc-nr"><field name="rlc-nr.context">{inner}</field>{rrc}</proto>'
-            return f'''<packet>
-                <proto name="frame"><field name="frame.number" show="{frame}"/>
-                    <field name="frame.encap_type" show="47"/>
-                    <field name="frame.interface_id" show="{interface}"/></proto>
-                <proto name="user_dlt"/>
-                <proto name="udp"><field name="udp.srcport" show="48879"/>
-                    <field name="udp.dstport" show="57005"/>
-                    <field name="udp.payload" value="{wire.hex()}"/></proto>
-                <proto name="mac-nr"><field name="mac-nr.context">
-                    <field name="mac-nr.direction" show="{direction if decoded_direction is None else decoded_direction}"/>
-                    </field>{rrc}
-                </proto></packet>'''
+            return radio_packet(frame, 'rrcSetupComplete', direction, interface=interface,
+                                ue_id=ue_id, decoded_direction=decoded_direction, inner=inner)
 
         one, two, separate, ambiguous = self.decode(
             mac(1, 1, 0), mac(2, 2, 1), mac(3, 1, 0, interface=1),
@@ -136,6 +141,24 @@ class CaptureNodeTests(unittest.TestCase):
             self.assertNotEqual(node['id'], normal[side]['id'])
             self.assertEqual(disputed_direction[side]['status'], 'unresolved')
             self.assertNotIn('role', disputed_direction[side])
+
+    def test_downlink_setup_after_release_starts_a_new_radio_context(self):
+        rows = self.decode(
+            radio_packet(1, 'rrcSetupRequest', 0),
+            radio_packet(2, 'rrcSetup', 1),
+            radio_packet(3, 'rrcRelease', 1),
+            radio_packet(4, 'rrcRelease', 1),
+            radio_packet(5, 'rrcSetup', 1, interface=1),
+            radio_packet(6, 'rrcSetup', 1),
+            radio_packet(7, 'rrcSetup', 1),
+            radio_packet(8, 'rrcSetupComplete', 0),
+            radio_packet(9, 'rrcRelease', 0),
+            radio_packet(10, 'rrcSetup', 1),
+        )
+        lane = [next(node['id'] for node in row.values() if node['role'] == 'UE') for row in rows]
+        self.assertEqual(len(set(lane[:4])), 1)
+        self.assertEqual(len(set(lane[5:])), 1)
+        self.assertEqual(len({lane[0], lane[4], lane[5]}), 3)
 
     def test_xn_setup_declares_only_the_scoped_global_ng_ran_node_id(self):
         def observe(identity, *, procedure="17"):
