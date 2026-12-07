@@ -2194,6 +2194,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message_sockets = message.pop('_pfcpIdentitySockets', {})
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
         message_sockets.update(message.pop('_n3Sockets', {}))
+        message_sockets.update(message.pop('_ngapSockets', {}))
         message_sockets.update(rls_sockets.get(message['id']) or rls_sockets.get(
             message.get('decoderOccurrence', {}).get('carrierId'), {}))
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
