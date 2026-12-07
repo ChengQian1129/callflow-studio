@@ -1583,7 +1583,8 @@ def _observed_vlan_stack(packet):
 
 
 def _diameter_fragment_path(packet, transport, carrier, location):
-    if carrier['transport'] != 'SCTP' or transport not in list(packet):
+    if (carrier['transport'] != 'SCTP' or transport not in list(packet)
+            or packet.find('.//proto[@name="_ws.malformed"]') is not None):
         return None
     if len(fields(transport, 'sctp.assoc_index')) != 1:
         return None
@@ -1608,6 +1609,11 @@ def _diameter_fragment_path(packet, transport, carrier, location):
 
 
 def _diameter_data_fragment(chunk):
+    # RFC 9260 §§3.3.1 and 6.9. Each decoded field must be unambiguous.
+    names = ('chunk_type', 'chunk_length', 'data_tsn_raw', 'data_payload_proto_id',
+             'data_sid', 'data_ssn', 'data_u_bit', 'data_b_bit', 'data_e_bit')
+    if any(len(fields(chunk, 'sctp.' + name)) != 1 for name in names):
+        return None
     size, tsn = (field(chunk, f'sctp.{name}') for name in ('chunk_length', 'data_tsn_raw'))
     ppid = field(chunk, 'sctp.data_payload_proto_id')
     if (field(chunk, 'sctp.chunk_type') != '0' or ppid not in ('0', '46')
