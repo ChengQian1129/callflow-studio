@@ -61,7 +61,7 @@ from utils.capture_import_sessions import build_sip_sessions
 from utils.capture_job_locks import job_lock, try_lock
 from utils.capture_participants import (
     GTPV2_SCOPED_MESSAGES,
-    bundled_ss7_carriers,
+    bundled_ss7_carriers, diameter_capability,
     ethernet_participants, f1u_observation, gtpv2_control_header, gtpv2_control_role,
     icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
@@ -130,7 +130,9 @@ USER6_ENCAPSULATION = '51'
 USER7_ENCAPSULATION = '52'
 USER9_ENCAPSULATION = '54'
 F1U_PROFILE = 'f1u-dlt156'
+DIAMETER_TCP_PROFILE = 'diameter-tcp'
 DECODER_PROFILES = {
+    DIAMETER_TCP_PROFILE: ('diameter', ('--enable-heuristic', 'diameter_tcp')),
     RLS_PROFILE: ('ueransim_rls', ['-X', f'lua_script:{RLS_DISSECTOR}']),
     RAW_NGAP_PROFILE: ('ngap', ['-o', RAW_NGAP_PREFERENCE]),
     NR_RADIO_PROFILE: ('nr-rrc', NR_RADIO_OPTIONS),
@@ -779,7 +781,7 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     meta['templateFieldIds'] = selected
             if proto in template_matches:
                 record_template(meta, template_matches[proto], template_scope, template_packet, timestamp, node_ids, frame)
-            if name in ('sip', 'pfcp', 'gtpv2'):
+            if name in ('sip', 'pfcp', 'gtpv2', 'diameter'):
                 tags = [fields(layer, 'vlan.id') for layer in packet.findall('proto[@name="vlan"]')]
                 if tags:
                     # Ambiguous tags cannot contribute to another packet's scope.
@@ -789,6 +791,21 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                                and int(tag[0].get('show')) <= 4095 for tag in tags)
                         else ('unresolved', frame)
                     )
+            if (name == 'diameter' and parents.get(proto) is packet and meta['transport'] == 'TCP'
+                    and meta['tcp_stream'] and outer_icmp is None):
+                networks = [layer for layer in protos[:index] if layer.get('name') in ('ip', 'ipv6')]
+                transports = [layer for layer in protos[:index] if layer.get('name') in ('tcp', 'udp', 'sctp')]
+                if len(networks) == 1 and transports == [physical_transport]:
+                    ports = [fields(physical_transport, f'tcp.{side}port') for side in ('src', 'dst')]
+                    addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
+                    if (all(len(items) == 1 for items in ports + addresses)
+                            and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
+                                    and 1 <= int(items[0].get('show')) <= 65535 for items in ports)):
+                        meta['_peerSocketFields'] = dict(zip(('source', 'target'),
+                            (node_ids[items[0]] for items in ports)))
+                        if packet.find('.//proto[@name="_ws.malformed"]') is None:
+                            if capability := diameter_capability(proto, node_ids):
+                                meta['_diameterCapability'] = capability
             if name == 'sip':
                 if parents.get(proto) is packet and (sockets := sip_message_sockets(proto, protos[:index], physical_transport, node_ids)):
                     meta['_sipMessageSockets'] = sockets
@@ -1172,7 +1189,7 @@ _AUTO_LINK_PROFILES = {
     USER9_ENCAPSULATION: (F1U_PROFILE,),
 }
 _AUTO_SCTP_PROFILES = (M3UA_PPID0_PROFILE, 'x2ap-sctp-ppi0')
-_AUTO_PROFILE_GROUPS = (*_AUTO_LINK_PROFILES.values(), _AUTO_SCTP_PROFILES, (RLS_PROFILE,))
+_AUTO_PROFILE_GROUPS = (*_AUTO_LINK_PROFILES.values(), _AUTO_SCTP_PROFILES, (RLS_PROFILE,), (DIAMETER_TCP_PROFILE,))
 _RLS_CHANNEL_BYTES = frozenset(f'{channel:08x}' for channel in range(8))
 
 
@@ -1197,6 +1214,24 @@ def _complete_x2ap(layer, chunk):
             body = wrapper.find(f'field[@name="{name.removesuffix("_element")}_value_element"]')
             return body is not None and any(child.get('name', '').startswith('x2ap.') for child in body)
     return False
+
+
+def _diameter_tcp_probe(packet):
+    tcp = packet.findall('proto[@name="tcp"]')
+    if len(tcp) != 1:
+        return False
+    # Only probe previously opaque TCP data, or that same data after Diameter
+    # decoding. The candidate must consume a complete, aligned Diameter PDU.
+    layers = list(packet)
+    following = layers[layers.index(tcp[0]) + 1:]
+    if len(following) != 1 or following[0].get('name') not in ('diameter', 'fake-field-wrapper', 'data'):
+        return False
+    payload = tcp[0].find('field[@name="tcp.payload"]')
+    if payload is None:
+        return False
+    raw = payload.get('value', '')
+    return (len(raw) >= 56 and re.fullmatch(r'01[0-9a-f]{6}[0-9a-f]0[0-9a-f]{6}', raw[:16])
+            and int(raw[2:8], 16) * 2 == len(raw) and len(raw) % 8 == 0)
 
 
 def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
@@ -1230,6 +1265,8 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
                 and len(raw) == 52 + 2 * int(raw[44:52], 16)):
             eligible.append(RLS_PROFILE)
 
+        if _diameter_tcp_probe(packet):
+            eligible.append(DIAMETER_TCP_PROFILE)
         for name in eligible:
             counts.setdefault(name, [0, 0])[0] += 1
         # NR framing is checked from its outer UDP bytes, independently of
@@ -1240,7 +1277,11 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None):
                 continue
             protocol = DECODER_PROFILES[profile][0]
             layers = packet.findall(f'proto[@name="{protocol}"]')
-            if profile == M3UA_PPID0_PROFILE:
+            if profile == DIAMETER_TCP_PROFILE:
+                valid = (len(layers) == 1 and field(layers[0], 'diameter.version') == '0x01'
+                         and bool(field(layers[0], 'diameter.Origin-Host'))
+                         and bool(field(layers[0], 'diameter.Origin-Realm')))
+            elif profile == M3UA_PPID0_PROFILE:
                 valid = len(chunks) == len(layers) == 1 and layers[0] in _sctp_adaptation_layers(packet, True, frame)
                 valid = valid and field(layers[0], 'm3ua.reserved') == '0x00' and _label(layers[0]) == 'M3UA DATA'
             elif profile == RLS_PROFILE:
