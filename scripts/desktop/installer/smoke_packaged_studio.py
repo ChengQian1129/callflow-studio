@@ -21,8 +21,8 @@ def checksum(data):
     return total ^ 0xffff
 
 
-def write_classic_pcap(path, *frames):
-    header = struct.pack('<IHHIIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+def write_classic_pcap(path, *frames, link_type=1):
+    header = struct.pack('<IHHIIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, link_type)
     records = (struct.pack('<IIII', index, 0, len(frame), len(frame)) + frame
                for index, frame in enumerate(frames, 1))
     path.write_bytes(header + b''.join(records))
@@ -94,15 +94,30 @@ def write_ss7_probe(path):
     write_classic_pcap(path, *frames)
 
 
+def write_radio_probe(path):
+    frames = []
+    for identity in (1, 2):
+        # TS 38.331 UL-CCCH RRCSetupRequest: c1, randomValue (39 bits),
+        # establishmentCause mo-Signalling (3), and a zero spare bit.
+        request = ((1 << 44) | (identity << 5) | (3 << 1)).to_bytes(6, 'big')
+        # DLT 149 carries a synthetic UDP header and RLC-NR TM/UL/SRB0
+        # framing. The UEId tag is explicitly zero in both records.
+        payload = b'rlc-nr' + bytes.fromhex('0100 0200 030000 0401 0500 01') + request
+        frames.append(struct.pack('!HHHH', 48879, 57005, 8 + len(payload), 0) + payload)
+    write_classic_pcap(path, *frames, link_type=149)
+
+
 def exercise(setup, playwright, scratch):
     install = scratch / 'Installed Studio'
     capture = scratch / 'probe.pcap'
     multi_section = scratch / 'two-sections.pcapng'
     http2 = scratch / 'http2.pcap'
     ss7 = scratch / 'ss7.pcap'
+    radio = scratch / 'radio.pcap'
     write_probes(capture, multi_section)
     write_http2_probe(http2)
     write_ss7_probe(ss7)
+    write_radio_probe(radio)
     setup_hash = sha256(setup)
     require(setup.with_suffix('.exe.sha256').read_text(encoding='ascii').split()[0] == setup_hash,
             'Setup checksum mismatch.')
@@ -120,7 +135,7 @@ def exercise(setup, playwright, scratch):
             print(f'Verified {len(manifest["files"])} installed payload files. Setup SHA-256 {setup_hash}', flush=True)
             driver = Path(__file__).with_name('smoke_packaged_studio.mjs')
             subprocess.run(['node', str(driver), str(playwright), str(install), str(capture),
-                            str(multi_section), str(http2), str(ss7), str(scratch)],
+                            str(multi_section), str(http2), str(ss7), str(radio), str(scratch)],
                            check=True, timeout=150)
         finally:
             uninstall = install / 'Uninstall Callflow Studio.exe'

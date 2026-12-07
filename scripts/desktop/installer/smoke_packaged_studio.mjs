@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [playwright, install, capture, multiSection, http2, ss7, scratch] = process.argv.slice(2);
+const [playwright, install, capture, multiSection, http2, ss7, radio, scratch] = process.argv.slice(2);
 const { _electron } = await import(pathToFileURL(playwright));
 const app = await _electron.launch({
   executablePath: join(install, 'Callflow Studio.exe'),
@@ -33,6 +33,38 @@ async function checkCapture(page, path, { frame, section, protocol = 'ICMP' }) {
     throw new Error(`Could not import ${path}: ${await dialog.innerText()}`, { cause: error });
   }
   const { messages } = await listed.json();
+  if (protocol === 'RRC') {
+    await dialog.getByRole('combobox', { name: 'Protocol', exact: true }).selectOption('RRC');
+    const observations = messages.filter(row => row.protocol === 'RRC');
+    assert.deepEqual(observations.map(row => row.frames), [[1], [2]]);
+    const lanes = new Set();
+    for (const [index, row] of observations.entries()) {
+      const [preview] = await Promise.all([
+        successful('/preview'),
+        dialog.getByRole('button', { name: `Preview ${row.messageName}, frame ${row.frames[0]}`, exact: true }).click(),
+      ]);
+      const { steps } = await preview.json();
+      const step = steps.find(item => item.capture?.messageIds.includes(row.id));
+      const { source, target } = step.capture.nodeParticipants;
+      assert.deepEqual([source.role, target.role], ['UE', 'gNB']);
+      for (const node of [source, target]) {
+        assert.match(node.reason, /NR radio UEId/);
+        assert.equal(node.evidence.frame, row.frames[0]);
+        lanes.add(node.id);
+      }
+      const flow = dialog.locator('.callflow-preview');
+      const arrow = flow.locator(`[data-preview-step-id="${step.id}"]`).getByRole('button').first();
+      assert.match(await arrow.getAttribute('aria-label'), /UE.* to gNB/);
+      await arrow.click();
+      await flow.getByText(source.reason, { exact: false }).first().waitFor();
+      if (index === 0) await dialog.getByRole('button', { name: 'Back to messages', exact: true }).click();
+    }
+    assert.equal(lanes.size, 4);
+    await dialog.getByRole('button', { name: 'Select message', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create new draft', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    return;
+  }
   if (protocol === 'SCCP') {
     assert.deepEqual(messages.filter(row => row.protocol === 'SCCP').map(row => row.frames), [[frame]]);
     assert.deepEqual(messages.filter(row => row.protocol === 'M2PA').map(row => row.frames), [[1], [2], [3]]);
@@ -107,8 +139,10 @@ try {
   await checkCapture(page, multiSection, { frame: 2, section: '2' });
   await checkCapture(page, http2, { frame: 1, protocol: 'HTTP2' });
   await checkCapture(page, ss7, { frame: 1, protocol: 'SCCP' });
+  await checkCapture(page, radio, { protocol: 'RRC' });
   console.log('The installed app decoded classic PCAP and two-section PCAPNG, and opened both original HTTP/2 TCP port fields.');
   console.log('The installed app showed both 24-bit SCCP point codes and SCTP carrier sockets, and withheld SCCP on the malformed and ambiguous frames.');
+  console.log('The installed app showed UE to gNB on separate observation lanes when the NR UEId was unavailable.');
 } finally {
   await app.close();
 }
