@@ -118,7 +118,7 @@ def _pcapng_packets(stream, file_size):
         yield timestamp, interface.link_type, captured_length, original_length, packet
 
 
-def _packets(path, max_bytes):
+def capture_packets(path, max_bytes):
     with path.open('rb') as stream:
         file_size = os.fstat(stream.fileno()).st_size
         if file_size > max_bytes:
@@ -139,12 +139,12 @@ def verify_join(parts, joined, max_bytes):
 
     def originals():
         for index, part in enumerate(parts):
-            with closing(_packets(part, max_bytes)) as packets:
+            with closing(capture_packets(part, max_bytes)) as packets:
                 for record in packets:
                     counts[index] += 1
                     yield record
 
-    with closing(originals()) as source_packets, closing(_packets(joined, max_bytes)) as joined_packets:
+    with closing(originals()) as source_packets, closing(capture_packets(joined, max_bytes)) as joined_packets:
         for count, (source, derived) in enumerate(zip_longest(source_packets, joined_packets), 1):
             if source != derived or count > MAX_CAPTURE_PACKETS:
                 raise ValueError('The joined capture could not be matched to its original parts.')

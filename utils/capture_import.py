@@ -6,7 +6,7 @@ sequence. The importer projects observations and their capture-local roles.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, suppress
+from contextlib import closing, ExitStack, suppress
 from decimal import Decimal, InvalidOperation
 from errno import ENOSPC
 import gzip
@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import struct
 import threading
 import time
 import uuid
@@ -53,6 +54,9 @@ from utils.capture_import_nr import (
     NR_RADIO_ENCAPSULATION, NR_RADIO_OPTIONS, NR_RADIO_PROFILE, bearer_observation, is_bearer_pdu,
     nr_radio_envelope, nr_radio_observation,
 )
+from pcapng.exceptions import PcapngLoadError
+
+from utils.capture_import_mtp3 import limit_recovered_m2pa, m2pa_24bit_sccp_matches
 from utils.capture_import_n3 import gtpu_teid
 from utils.capture_import_pfcp import NODE_ID_MESSAGE_TYPES, collect_pfcp, pfcp_role_witnesses
 from utils.capture_import_rls import nas_relay_payload, rls_observation
@@ -73,7 +77,7 @@ from utils.capture_participants import (
 )
 from utils.capture_rotation import (
     MAX_CAPTURE_PACKETS, MAX_ROTATION_PARTS, capture_name, mergecap_path,
-    rotation_frame_sources, stage_rotation,
+    capture_packets, rotation_frame_sources, stage_rotation,
 )
 
 
@@ -937,10 +941,14 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if name == 'ngap':
                     meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
                     association = meta['ngap'].get('association')
-                    if (association and parents.get(proto) is packet and vlan_stack is not None
-                            and all(capture_domains.get(number) == capture_domain for number in packet_frames)
-                            and packet.find('.//proto[@name="_ws.malformed"]') is None
-                            and observed_transport_sockets(protos[:index], physical_transport, node_ids)):
+                    sockets = None
+                    if (parents.get(proto) is packet and meta['transport'] == 'SCTP' and vlan_stack is not None
+                            and packet.find('.//proto[@name="_ws.malformed"]') is None):
+                        sockets = observed_transport_sockets(protos[:index], physical_transport, node_ids)
+                        if sockets and len(packet_frames) == 1:
+                            meta['_ngapSockets'] = dict(zip(('source', 'target'), sockets))
+                    if (association and sockets
+                            and all(capture_domains.get(number) == capture_domain for number in packet_frames)):
                         if event := ngap_n3_observation(proto, capture_domain, node_ids):
                             meta['_n3Event'] = event
                         if relay := ngap_nas_relay(proto, node_ids):
@@ -1348,7 +1356,7 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, 
         eligible = list(_AUTO_LINK_PROFILES.get(encap, ()))
         if not profiles and packet.find('proto[@name="mtp3"]') is not None:
             counts.setdefault(MTP3_JAPAN_PROFILE, [0, 0])[0] += 1
-            if packet.find('proto[@name="m2ua"]') is not None:
+            if any(packet.find(f'proto[@name="{name}"]') is not None for name in ('m2ua', 'm2pa')):
                 counts.setdefault(MTP3_ANSI_PROFILE, [0, 0])[0] += 1
         chunks = [chunk for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]')
                   if field(chunk, 'sctp.chunk_type') == '0' and field(chunk, 'sctp.data_e_bit') == 'True'
@@ -1474,7 +1482,7 @@ def _pdml_packets(stream):
             root.clear()
 
 
-def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *, sparse=False):
+def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *, sparse=False, project=None):
     merged = decoded.with_name('merged.pdml.gz' if sparse else 'merged.pdml')
     with ExitStack() as stack:
         paths = [decoded, *alternatives.values()]
@@ -1497,6 +1505,8 @@ def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *,
                 raise ET.ParseError('Decoder outputs disagree on packet sequence')
             alternative_packets = dict(zip(alternatives, packets[1:], strict=not sparse))
             packet = alternative_packets.get(choices.get(frame), packets[0])
+            if project:
+                packet = project(frame, packet)
             size += output.write(ET.tostring(packet, encoding='utf-8'))
             if size > max_output:
                 raise CaptureImportError('Decoded output exceeds the configured import limit.')
@@ -1697,8 +1707,38 @@ def _m2ua_ansi_candidate(packet, frame):
     return carriers[0] if len(carriers) == 1 else None
 
 
-def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output):
-    frames = set()
+def _m2pa_24bit_candidates(original, trial, frames, cancelled):
+    if not frames:
+        return set()
+    accepted = set()
+    try:
+        with trial.open('rb') as stream, closing(capture_packets(original, original.stat().st_size)) as records:
+            for frame, (packet, record) in enumerate(zip(_pdml_packets(stream), records, strict=True), 1):
+                if cancelled():
+                    raise CaptureImportError('Import cancelled.')
+                if frame not in frames:
+                    continue
+                _, _, captured, _, raw = record
+                # Reject bundled payloads: projection retains exactly one
+                # application PDU beyond the verified SCTP DATA chunk.
+                chunks = packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]')
+                if (sum(field(chunk, 'sctp.chunk_type') in ('0', '64') for chunk in chunks) != 1
+                        or field(packet, 'frame.number') != str(frame)
+                        or field(packet, 'frame.cap_len') != str(captured)):
+                    continue
+                if (parts := _checked_m2pa_sccp(packet, 8)) and m2pa_24bit_sccp_matches(raw, *parts):
+                    accepted.add(frame)
+    except CaptureImportError:
+        raise
+    except (ValueError, PcapngLoadError, KeyError, AttributeError, RuntimeError, struct.error):
+        # Keep the baseline decode if the independent record reader could
+        # not bind its packet offsets to this capture.
+        return set()
+    return accepted
+
+
+def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output, *, original):
+    frames, m2pa_frames = set(), set()
     with decoded.open('rb') as stream:
         for packet in _pdml_packets(stream):
             if cancelled():
@@ -1707,7 +1747,9 @@ def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output):
             if (field(packet, 'sccp.message_type') in ('0x00', '0x01')
                     and _m2ua_ansi_candidate(packet, frame) is not None):
                 frames.add(frame)
-    if not frames:
+            if (parts := _checked_m2pa_sccp(packet, 5)) and field(parts[1], 'sccp.message_type') == '0x00':
+                m2pa_frames.add(frame)
+    if not (frames or m2pa_frames):
         return {}
     trial = decoded.with_name('mtp3-ansi.pdml')
     options = [flag for name in selected for flag in DECODER_PROFILES[name][1]]
@@ -1755,9 +1797,15 @@ def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output):
                         and set(packet.findall('.//proto[@name="_ws.malformed"]')) <= address_warnings
                         and _sccp_udt_data_start(sccp, start, end) == tcap_start):
                     validated[frame] = MTP3_ANSI_PROFILE
+        m2pa_verified = _m2pa_24bit_candidates(original, trial, m2pa_frames, cancelled)
+        validated.update(dict.fromkeys(m2pa_verified, MTP3_ANSI_PROFILE))
         if not validated:
             return {}
-        _merge_pdml_frames(decoded, {MTP3_ANSI_PROFILE: trial}, validated, cancelled, max_output)
+
+        def project(frame, packet):
+            return limit_recovered_m2pa(packet) if frame in m2pa_verified else packet
+
+        _merge_pdml_frames(decoded, {MTP3_ANSI_PROFILE: trial}, validated, cancelled, max_output, project=project)
         return {MTP3_ANSI_PROFILE: _profile_digest(MTP3_ANSI_PROFILE)}
     finally:
         trial.unlink(missing_ok=True)
@@ -2456,7 +2504,7 @@ class CaptureImportStore:
                         selected_profiles.update(_try_ansi_mtp3(
                             decoded, {name: digest for name, digest in selected_profiles.items()
                                       if name != MTP3_JAPAN_PROFILE},
-                            run_decoder, projection_cancelled, self.max_output))
+                            run_decoder, projection_cancelled, self.max_output, original=directory / 'original'))
                     if RLS_PROFILE in available and RLS_PROFILE in eligible:
                         decoded, recovered = _recover_rls_frames(
                             decoded, selected_profiles, run_decoder, projection_cancelled, self.max_output)
