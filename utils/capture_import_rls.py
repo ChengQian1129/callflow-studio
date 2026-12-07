@@ -1,5 +1,8 @@
 """Read the physical hop carried by the fixed UERANSIM RLS decoder profile."""
-from lab_capture import field
+import hashlib
+import re
+
+from lab_capture import field, fields
 
 
 def rls_observation(proto, rls, udp, carrier):
@@ -41,3 +44,16 @@ def rls_observation(proto, rls, udp, carrier):
     if src_is_gnb != (not uplink) or dst_is_gnb != uplink:
         return {'unresolved': 'UERANSIM RLS channel and UDP endpoint disagree'}
     return {'direction': 'uplink' if uplink else 'downlink'}
+
+
+def nas_relay_payload(proto, field_name, node_ids):
+    witnesses = fields(proto, field_name)
+    if len(witnesses) != 1:
+        return None
+    witness, = witnesses
+    raw = witness.get('value', '')
+    size = witness.get('size', '')
+    if (not re.fullmatch(r'[0-9]{1,5}', size) or not 3 <= int(size) <= 65535
+            or len(raw) != 2 * int(size) or not re.fullmatch(r'[0-9a-fA-F]+', raw)):
+        return None
+    return hashlib.sha256(bytes.fromhex(raw)).digest(), node_ids[witness]

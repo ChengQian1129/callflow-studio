@@ -1,6 +1,7 @@
 """Capture-local endpoint identity, declarations and wire observations."""
 from collections import Counter, defaultdict
 import hashlib
+from math import isfinite
 from ipaddress import ip_address
 from itertools import groupby
 import json
@@ -8,6 +9,7 @@ import re
 
 from lab_capture import field, fields
 from utils.capture_import_n3 import ngap_n3_bindings, ngap_n3_event
+from utils.capture_import_rls import nas_relay_payload
 
 
 CONFIG_LIMIT = 64 * 1024
@@ -188,6 +190,18 @@ def parse_node_config(source):
 def ngap_n3_observation(proto, scope, node_ids):
     if observation := _ran_pdu_message(proto, outer_only=True):
         return ngap_n3_event(observation, scope, node_ids)
+
+
+def ngap_nas_relay(proto, node_ids):
+    outer = _ran_pdu_message(proto, outer_only=True)
+    if not outer or outer[0] != 'initiatingMessage':
+        return None
+    _, message, body = outer
+    # TS 38.413 V17.4.0 §8.6.1–3 specifies transparent NAS relay.
+    directions = {'InitialUEMessage': 'uplink', 'UplinkNASTransport': 'uplink',
+                  'DownlinkNASTransport': 'downlink'}
+    if message in directions and (payload := nas_relay_payload(body, 'ngap.NAS_PDU', node_ids)):
+        return directions[message], *payload
 
 
 def ngap_roles(proto):
@@ -1715,11 +1729,54 @@ def _ambiguous_m3ua_network_observations(messages):
     return {identity for identity, scope in observations.items() if len(networks[scope]) > 1}
 
 
+def _radio_relay_bindings(bindings):
+    copies = defaultdict(lambda: {'RRC': [], 'NGAP': []})
+    for message, keys, _ in bindings:
+        if not (relay := message.pop('_nasRelay', None)):
+            continue
+        direction, digest, field_id, domain = relay
+        protocol = message['protocol']
+        ran_side = 'target' if (protocol, direction) in (('RRC', 'uplink'), ('NGAP', 'downlink')) else 'source'
+        copies[domain, direction, digest][protocol].append((keys[ran_side], message, field_id))
+
+    peers = defaultdict(set)
+    contexts = defaultdict(dict)
+    for (_, direction, _), bucket in copies.items():
+        if len(bucket['RRC']) != 1 or len(bucket['NGAP']) != 1:
+            continue
+        (radio_key, radio, _), = bucket['RRC']
+        (core_key, core, field_id), = bucket['NGAP']
+        first, last = (radio, core) if direction == 'uplink' else (core, radio)
+        try:
+            delay = float(last['timestamp']) - float(first['timestamp'])
+        except (ValueError, TypeError):
+            continue
+        # Limit correlation to nearby packets in verified forwarding order.
+        if not isfinite(delay) or not 0 <= delay <= 1 or first['order'][0] >= last['order'][0]:
+            continue
+        peers[radio_key].add(core_key)
+        ngap = core['ngap']
+        if 'ranUeId' in ngap and 'amfUeId' in ngap:
+            context = (radio_key, core_key, ngap['ranUeId'], ngap['amfUeId'])
+            contexts[context].setdefault(direction, {
+                'basis': 'Bidirectional RRC and NGAP NAS relay',
+                'messageId': core['id'], 'fieldId': field_id, 'frame': core['order'][0],
+                'peerFrame': radio['order'][0],
+            })
+
+    result = {}
+    for (radio_key, core_key, _, _), witnesses in contexts.items():
+        if len(peers[radio_key]) == 1 and witnesses.keys() == RLS_ROLES.keys():
+            result.setdefault(radio_key, (core_key, witnesses['uplink']))
+    return result
+
+
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
     n3_bindings = ngap_n3_bindings(messages)
     ambiguous_m3ua_networks = _ambiguous_m3ua_network_observations(messages)
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
+    rls_sockets = {message['id']: message.pop('_rlsSockets') for message in messages if '_rlsSockets' in message}
     diameter_peers = defaultdict(dict)
     for purpose in DIAMETER_IDENTITY_EVIDENCE:
         for key, identities in _diameter_peer_evidence(messages, purpose).items():
@@ -2007,6 +2064,16 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             distinct_point_codes = 'source' in codes and 'target' in codes and codes['source'] != codes['target']
             if distinct_point_codes or (source in observed_sockets and target in observed_sockets):
                 conflicts.add(lane)
+    radio_relays = {}
+    for radio, (core, evidence) in _radio_relay_bindings(bindings).items():
+        radio_lane, _, radio_proof = cache[radio]
+        core_lane, _, core_proof = cache[core]
+        if (radio_lane not in conflicts and core_lane not in conflicts
+                and not radio_proof.get('reason') and not core_proof.get('reason')
+                and radio_proof.get('role') == 'gNB' and core_proof.get('role') in ('gNB', 'NG-RAN')
+                and (not radio_proof.get('declaration') or radio_lane == core_lane)):
+            radio_relays[radio] = (core, evidence)
+    radio_core_lanes = {cache[core][0] for core, _ in radio_relays.values()}
     ngap_keys = {message['id']: keys for message, keys, _ in bindings if message['protocol'] == 'NGAP'} if n3_bindings else {}
     endpoint_labels, used_labels = {}, set()
     unknown = 0
@@ -2017,6 +2084,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message_sockets = message.pop('_pfcpIdentitySockets', {})
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
         message_sockets.update(message.pop('_n3Sockets', {}))
+        message_sockets.update(rls_sockets.get(message['id']) or rls_sockets.get(
+            message.get('decoderOccurrence', {}).get('carrierId'), {}))
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
         message.pop('_pfcpIdentityAccepted', None)
         message.pop('_pfcpInvalidNodeId', None)
@@ -2067,6 +2136,15 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     proof['roleEvidence'] = wire_role_evidence
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
+            if radio_witness and key in radio_relays:
+                core, relay_evidence = radio_relays[key]
+                core_lane, core_label, _ = cache[core]
+                other = 'target' if side == 'source' else 'source'
+                if cache[keys[other]][0] != core_lane:
+                    lane, label = core_lane, core_label
+                    proof = {**proof, 'roleEvidence': proof['evidence'], 'evidence': relay_evidence}
+            if lane in radio_core_lanes and label == 'NG-RAN':
+                label = 'gNB'
             if side in message_sockets:
                 proof = {**proof, 'observedSocket': message_sockets[side]}
                 if side in pfcp_node_ids:

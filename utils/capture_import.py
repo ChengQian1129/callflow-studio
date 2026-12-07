@@ -55,7 +55,7 @@ from utils.capture_import_nr import (
 )
 from utils.capture_import_n3 import gtpu_teid
 from utils.capture_import_pfcp import NODE_ID_MESSAGE_TYPES, collect_pfcp, pfcp_role_witnesses
-from utils.capture_import_rls import rls_observation
+from utils.capture_import_rls import nas_relay_payload, rls_observation
 from utils.capture_import_sip import (
     collect_sip, label_sip_participants, link_sip_transactions, scope_sip_vlans, sip_message_sockets,
 )
@@ -67,7 +67,7 @@ from utils.capture_participants import (
     ethernet_participants, f1u_observation, gtpv2_control_header, gtpv2_control_role,
     icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
-    ngap_n3_observation, ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
+    ngap_n3_observation, ngap_nas_relay, ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
@@ -940,9 +940,11 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                     if (association and parents.get(proto) is packet and vlan_stack is not None
                             and all(capture_domains.get(number) == capture_domain for number in packet_frames)
                             and packet.find('.//proto[@name="_ws.malformed"]') is None
-                            and observed_transport_sockets(protos[:index], physical_transport, node_ids)
-                            and (event := ngap_n3_observation(proto, capture_domain, node_ids))):
-                        meta['_n3Event'] = event
+                            and observed_transport_sockets(protos[:index], physical_transport, node_ids)):
+                        if event := ngap_n3_observation(proto, capture_domain, node_ids):
+                            meta['_n3Event'] = event
+                        if relay := ngap_nas_relay(proto, node_ids):
+                            meta['_nasRelay'] = (*relay, capture_domain)
                     roles = ngap_roles(proto)
                     if roles is None and (event := meta.get('_n3Event')) and event[0] in ('request', 'response'):
                         roles = ('AMF', 'NG-RAN') if event[0] == 'request' else ('NG-RAN', 'AMF')
@@ -1049,6 +1051,15 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 radio = rls_observation(proto, rls_envelopes[0], physical_transport, carrier)
                 if radio:
                     meta['rlsRadio'] = radio
+                    if capture_domain[2]:
+                        meta['_udpTcpPathVlans'] = capture_domain[2]
+                    if ('direction' in radio and parents.get(proto) is packet
+                            and (sockets := observed_transport_sockets(protos[:index], physical_transport, node_ids))):
+                        meta['_rlsSockets'] = dict(zip(('source', 'target'), sockets))
+                        if (vlan_stack is not None and len(packet_frames) == 1
+                                and packet.find('.//proto[@name="_ws.malformed"]') is None
+                                and (payload := nas_relay_payload(proto, 'nr-rrc.dedicatedNAS_Message', node_ids))):
+                            meta['_nasRelay'] = (radio['direction'], *payload, capture_domain)
             save_message(meta, [packet_fields])
         if camel_sessions and template_packet.all.get('tcap') and node_ids:
             observations = [(message, match) for message in messages[packet_start:]
