@@ -1436,6 +1436,10 @@ def _observed_host_alias(rules, port):
     return candidates[0] if len(candidates) == 1 else None
 
 
+DIAMETER_PEER_EXCHANGES = {
+    '257': 'Diameter Capabilities Exchange Origin-Host',
+    '280': 'Diameter Device Watchdog Origin-Host',
+}
 DIAMETER_ROLE_EXCHANGES = {
     '318': ('MME', 'HSS', 'Diameter S6a E-UTRAN authentication exchange'),
     '300': ('I-CSCF', 'HSS', 'Diameter Cx User Authorization'),
@@ -1459,13 +1463,13 @@ def _cx_authorization_success(proto, result):
 
 
 def diameter_identity_message(proto, node_ids):
-    # RFC 6733 §§5.3.1–5.3.2 and 6.3. Origin-Host names a Diameter identity.
+    # RFC 6733 §§5.3.1–5.3.2, 5.5.1–5.5.2 and 6.3.
     def unique(name):
         found = fields(proto, 'diameter.' + name)
         return found[0].get('show', '') if len(found) == 1 else ''
 
     command = (unique('applicationId'), unique('cmd.code'))
-    if (command not in (('0', '257'), ('16777251', '318'),
+    if (command not in (('0', '257'), ('0', '280'), ('16777251', '318'),
                         ('16777216', '300'), ('16777216', '301'), ('16777216', '302'), ('16777216', '303'))
             or unique('version') != '0x01'):
         return None
@@ -1494,6 +1498,10 @@ def diameter_identity_message(proto, node_ids):
         identity.append((value.rstrip('.').lower(), node_ids.get(matching[0])))
     witness = identity[0][1]
     code = command[1]
+    if code == '280' and (unique('flags.proxyable') != 'False' or unique('flags.error') != 'False'
+                          or any(fields(proto, 'diameter.' + name) for name in (
+                              'Proxy-Info', 'Route-Record', 'Experimental-Result', 'Experimental-Result-Code'))):
+        return None
     if code in DIAMETER_ROLE_EXCHANGES:
         if unique('flags.error') != 'False' or any(fields(proto, 'diameter.' + name) for name in (
                 'Proxy-Info', 'Route-Record')):
@@ -1562,13 +1570,15 @@ def _diameter_peer_evidence(messages, code, *, peers=None):
         if len(requests) != 1 or len(answers) != 1 or requests[0][4] >= answers[0][4]:
             continue
         pair = requests[0], answers[0]
+        if code == '280' and pair[0][1:3] == pair[1][1:3]:
+            continue
         if peers is not None and (pair[0][1:3] == pair[1][1:3]
                                   or any(set(peers.get(item[0], ())) != {item[1:3]} for item in pair)):
             continue
         for index, item in enumerate(pair):
             key, host, realm, field_id, frame, message_id = item
             label = (host, realm) if peers is None else DIAMETER_ROLE_EXCHANGES[code][index]
-            basis = ('Diameter Capabilities Exchange Origin-Host' if peers is None
+            basis = (DIAMETER_PEER_EXCHANGES[code] if peers is None
                      else DIAMETER_ROLE_EXCHANGES[code][2])
             claims[key].setdefault(label, {
                 'basis': basis, 'fieldId': field_id,
@@ -1578,7 +1588,11 @@ def _diameter_peer_evidence(messages, code, *, peers=None):
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
-    diameter_peers = _diameter_peer_evidence(messages, '257')
+    diameter_peers = defaultdict(dict)
+    for code in DIAMETER_PEER_EXCHANGES:
+        for key, identities in _diameter_peer_evidence(messages, code).items():
+            for identity, witness in identities.items():
+                diameter_peers[key].setdefault(identity, witness)
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
     declarations = defaultdict(list)
