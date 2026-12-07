@@ -1992,10 +1992,14 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         bindings.append((message, keys, radio_witness))
 
     conflicts = {lane for lane, roles in instance_roles.items() if len(_specific_roles(roles)) > 1}
-    for _, keys, _ in bindings:
+    for message, keys, _ in bindings:
         source, target = keys['source'], keys['target']
-        if source in observed_sockets and target in observed_sockets and cache[source][0] == cache[target][0]:
-            conflicts.add(cache[source][0])
+        lane = cache[source][0]
+        if lane == cache[target][0]:
+            codes = message.get('_ss7PointCodes', {})
+            distinct_point_codes = 'source' in codes and 'target' in codes and codes['source'] != codes['target']
+            if distinct_point_codes or (source in observed_sockets and target in observed_sockets):
+                conflicts.add(lane)
     endpoint_labels, used_labels = {}, set()
     unknown = 0
     for message, keys, radio_witness in bindings:
@@ -2047,13 +2051,16 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     and (field_id := message.get('_peerSocketFields', {}).get(side))):
                 proof = {**proof, 'evidence': {**proof['evidence'], 'fieldId': field_id,
                     'messageId': message['id'], 'frame': message['packetLocations'][0]['frame']}}
-            if (side in point_codes and proof['status'] == 'unresolved' and label and label.startswith('Point code ')
-                    and proof.get('reason') != 'Conflicting node evidence'):
+            if side in point_codes and proof['status'] == 'unresolved':
+                label = f'Point code {point_codes[side]}'
                 basis, field_id = point_codes['fields'][side]
+                conflicting = proof.get('reason') == 'Conflicting node evidence'
                 proof = {'status': 'observed', 'evidence': {
                     'basis': basis, 'fieldId': field_id, 'messageId': message['id'],
                     'frame': message['packetLocations'][0]['frame'],
                 }}
+                if conflicting:
+                    proof['reason'] = 'Conflicting node evidence'
             if lane not in endpoint_labels:
                 if label is None:
                     unknown += 1
