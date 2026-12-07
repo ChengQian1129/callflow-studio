@@ -96,6 +96,7 @@ SS7_MESSAGES = {'gsm_map', 'ansi_map', 'sccp', 'isup', 'mtp3mg'}
 SCTP_ADAPTATION_PPIDS = {'m2pa': '5', 'm2ua': '2', 'm3ua': '3'}
 M3UA_PPID0_PROFILE = 'm3ua-sctp-ppi0'
 MTP3_JAPAN_PROFILE = 'mtp3-japan'
+MTP3_ANSI_PROFILE = 'mtp3-ansi'
 M2UA_MESSAGE_NAMES = {
     '0': ('ERR', 'NTFY'),
     '3': ('', 'ASP UP', 'ASP DOWN', 'HEARTBEAT', 'ASP UP ACK', 'ASP DOWN ACK', 'HEARTBEAT ACK'),
@@ -157,6 +158,7 @@ DECODER_PROFILES = {
     'x2ap-sctp-ppi0': ('x2ap', ('-d', 'sctp.ppi==0,x2ap')),
     M3UA_PPID0_PROFILE: ('m3ua', ('-d', 'sctp.ppi==0,m3ua')),
     MTP3_JAPAN_PROFILE: ('mtp3', ('-o', 'mtp3.standard:Japan')),
+    MTP3_ANSI_PROFILE: ('mtp3', ('-o', 'mtp3.standard:ANSI')),
     F1U_PROFILE: ('gtp', ('-o', 'uat:user_dlts:"User 9 (DLT=156)","gtp","0","","0",""')),
 }
 BARE_SPLIT_RAN_ENCAPSULATIONS = {'e1ap': USER6_ENCAPSULATION, 'f1ap': USER7_ENCAPSULATION}
@@ -1306,6 +1308,8 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, 
         eligible = list(_AUTO_LINK_PROFILES.get(encap, ()))
         if not profiles and packet.find('proto[@name="mtp3"]') is not None:
             counts.setdefault(MTP3_JAPAN_PROFILE, [0, 0])[0] += 1
+            if packet.find('proto[@name="m2ua"]') is not None:
+                counts.setdefault(MTP3_ANSI_PROFILE, [0, 0])[0] += 1
         chunks = [chunk for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]')
                   if field(chunk, 'sctp.chunk_type') == '0' and field(chunk, 'sctp.data_e_bit') == 'True'
                   and field(chunk, 'sctp.data_payload_proto_id') == '0']
@@ -1552,6 +1556,10 @@ def _japanese_mtp3_udt(packet):
     if (field(mtp3, 'mtp3.sls_spare') != '0x00' or field(sccp, 'sccp.message_type') != '0x09'
             or field(sccp, 'sccp.class') not in ('0x00', '0x01')):
         return False
+    return _complete_sccp_udt(sccp, start, end)
+
+
+def _complete_sccp_udt(sccp, start, end):
     # Q.713 UDT: three mandatory variable parameters. Require the decoded
     # pointers and parameter lengths to account for the complete SCCP PDU.
     lengths = {node.get('pos'): node for node in fields(sccp, 'sccp.parameter_length')}
@@ -1629,6 +1637,77 @@ def _observed_vlan_stack(packet):
                and int(tag[0].get('show')) <= 4095 for tag in tags):
         return None
     return tuple(int(tag[0].get('show')) for tag in tags)
+
+
+def _m2ua_ansi_candidate(packet, frame):
+    chunks = packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]')
+    if sum(field(chunk, 'sctp.chunk_type') in ('0', '64') for chunk in chunks) != 1:
+        return None
+    carriers = [layer for layer in _sctp_adaptation_layers(packet, False, frame)
+                if layer.get('name') == 'm2ua' and _label(layer) == 'M2UA DATA']
+    return carriers[0] if len(carriers) == 1 else None
+
+
+def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output):
+    frames = set()
+    with decoded.open('rb') as stream:
+        for packet in _pdml_packets(stream):
+            if cancelled():
+                raise CaptureImportError('Import cancelled.')
+            frame = int(field(packet, 'frame.number', '0'))
+            if (field(packet, 'sccp.message_type') in ('0x00', '0x01')
+                    and _m2ua_ansi_candidate(packet, frame) is not None):
+                frames.add(frame)
+    if not frames:
+        return {}
+    trial = decoded.with_name('mtp3-ansi.pdml')
+    options = [flag for name in selected for flag in DECODER_PROFILES[name][1]]
+    try:
+        if not run_decoder(trial, MTP3_ANSI_PROFILE, [*options, *DECODER_PROFILES[MTP3_ANSI_PROFILE][1]]):
+            return {}
+        validated = {}
+        with trial.open('rb') as stream:
+            for packet in _pdml_packets(stream):
+                if cancelled():
+                    raise CaptureImportError('Import cancelled.')
+                frame = int(field(packet, 'frame.number', '0'))
+                if frame not in frames or (carrier := _m2ua_ansi_candidate(packet, frame)) is None:
+                    continue
+                layers = [packet.findall(f'proto[@name="{name}"]')
+                          for name in ('mtp3', 'sccp', 'ansi_tcap', 'ansi_map')]
+                if any(len(nodes) != 1 for nodes in layers):
+                    continue
+                mtp3, sccp, tcap, _ = (nodes[0] for nodes in layers)
+                tags = [tag for tag in fields(carrier, 'm2ua.parameter_tag') if tag.get('show') == '0x0300']
+                if len(tags) != 1:
+                    continue
+                try:
+                    tag_pos = int(tags[0].get('pos', ''))
+                    lengths = [int(node.get('show', '')) for node in fields(carrier, 'm2ua.parameter_length')
+                               if node.get('pos') == str(tag_pos + 2)]
+                    start = int(sccp.get('pos', ''))
+                    end = start + int(sccp.get('size', ''))
+                    tcap_start = int(tcap.get('pos', ''))
+                    tcap_end = tcap_start + int(tcap.get('size', ''))
+                except ValueError:
+                    continue
+                address_warnings = {marker for address in sccp.iter('field')
+                                    if address.get('name') in ('sccp.called.ni', 'sccp.calling.ni')
+                                    and address.find('.//field[@name="sccp.international_standard_address"]') is not None
+                                    for marker in address.findall('proto[@name="_ws.malformed"]')}
+                if (mtp3.get('pos') == str(tag_pos + 4) and mtp3.get('size') == '8'
+                        and start == tag_pos + 12 and lengths == [end - tag_pos]
+                        and tcap_start > start and tcap_end == end
+                        and field(sccp, 'sccp.message_type') == '0x09'
+                        and set(packet.findall('.//proto[@name="_ws.malformed"]')) <= address_warnings
+                        and _complete_sccp_udt(sccp, start, end)):
+                    validated[frame] = MTP3_ANSI_PROFILE
+        if not validated:
+            return {}
+        _merge_pdml_frames(decoded, {MTP3_ANSI_PROFILE: trial}, validated, cancelled, max_output)
+        return {MTP3_ANSI_PROFILE: _profile_digest(MTP3_ANSI_PROFILE)}
+    finally:
+        trial.unlink(missing_ok=True)
 
 
 def _diameter_fragment_path(packet, transport, carrier, location):
@@ -2310,6 +2389,11 @@ class CaptureImportStore:
                             decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output,
                             preserve_frames=diameter_sctp_frames)
                         selected_profiles.update(recovered)
+                    if MTP3_ANSI_PROFILE in available and MTP3_ANSI_PROFILE in eligible:
+                        selected_profiles.update(_try_ansi_mtp3(
+                            decoded, {name: digest for name, digest in selected_profiles.items()
+                                      if name != MTP3_JAPAN_PROFILE},
+                            run_decoder, projection_cancelled, self.max_output))
                     if RLS_PROFILE in available and RLS_PROFILE in eligible:
                         decoded, recovered = _recover_rls_frames(
                             decoded, selected_profiles, run_decoder, projection_cancelled, self.max_output)
