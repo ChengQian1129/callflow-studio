@@ -169,3 +169,11 @@ class DiameterEndpointTests(unittest.TestCase):
         self.assertEqual(nodes['target']['observedIdentity']['host'], 'ims.example.test')
         self.assertEqual(nodes['target']['observedSocket']['label'], '192.0.2.1:41401')
         self.assertNotIn('role', nodes['target'])
+        self.assertNotIn('procedureRole', messages[0]['nodeParticipants']['source'])
+        for pair, role, frames in ((messages[2:4], 'MME', {3, 4}), (messages[4:6], 'SGSN', {5, 6})):
+            for message, side in zip(pair, ('source', 'target'), strict=True):
+                serving = message['nodeParticipants'][side]
+                self.assertNotIn('role', serving)
+                self.assertEqual(serving['procedureRole']['name'], role)
+                evidence = serving['roleEvidence']
+                self.assertEqual({evidence['frame'], evidence['peerFrame']}, frames)
