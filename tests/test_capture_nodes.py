@@ -111,6 +111,27 @@ class CaptureNodeTests(unittest.TestCase):
                     self.assertEqual(node.get("reason"), "Conflicting node evidence" if conflict else None)
                 self.assertEqual(source.get("observedNodeId", {}).get("value"), None if conflict else "999-70 / Macro 413")
                 self.assertEqual(peer.get("observedNodeId", {}).get("value"), target)
+        def handover(frame, *, association="3"):
+            return (setup(frame, association=association, identifier=None)
+                    .replace('show="6"', 'show="0"')
+                    .replace("X2SetupRequest_element", "HandoverRequest_element"))
+
+        for before, after, scope, expected in (
+            ((request, setup(2, response=True, identifier="0019e0")), (), "3", (413, 414)),
+            ((request,), (), "3", (413, None)),
+            ((request, setup(2, response=True)), (), "3", (None, None)),
+            ((request,), (), "4", (None, None)),
+            ((), (setup(4),), "3", (None, None)),
+        ):
+            with self.subTest(inherited=expected, association=scope, messages_before=len(before)):
+                observed = self.decode(*before, handover(3, association=scope), *after)[len(before)]
+                self.assertNotEqual(observed["source"]["id"], observed["target"]["id"])
+                for node, identity in zip(observed.values(), expected, strict=True):
+                    self.assertEqual(node["observedSocket"]["transport"], "SCTP")
+                    self.assertEqual(node.get("role"), "eNB" if before and scope == "3" else None)
+                    self.assertEqual(node.get("observedNodeId", {}).get("value"),
+                                     f"999-70 / Macro {identity}" if identity is not None else None)
+
         unbound, = self.decode(setup(1, ppid="3"))
         self.assertNotIn("observedNodeId", unbound["source"])
         self.assertNotIn("role", unbound["source"])

@@ -1017,10 +1017,11 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             and packet.find('.//proto[@name="_ws.malformed"]') is None
                             and (sockets := observed_transport_sockets(layers, physical_transport, node_ids))
                             and sockets[0]['label'] != sockets[1]['label']
-                            and _native_x2ap_pdu(proto, physical_transport)
-                            and (setup := x2_setup_observation(proto, node_ids))):
-                        meta['_x2Setup'] = setup
-                        meta['_x2SetupSockets'] = dict(zip(('source', 'target'), sockets))
+                            and _native_x2ap_pdu(proto, physical_transport)):
+                        if setup := x2_setup_observation(proto, node_ids):
+                            meta['_x2Setup'] = setup
+                        if setup or association:
+                            meta['_x2Sockets'] = dict(zip(('source', 'target'), sockets))
                     if ((association or '_x2Setup' in meta or name in ('sctp', 'ngap', 's1ap', 'f1ap', 'e1ap')
                          or proto in adaptation_messages)
                             and all(len(items) == 1 for items in port_fields + addresses)

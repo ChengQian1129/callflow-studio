@@ -1890,7 +1890,7 @@ def _radio_relay_bindings(bindings, relay_epochs):
 
 
 def _x2_setup_evidence(messages):
-    setup, claims = {}, defaultdict(dict)
+    setup, claims, roles = {}, defaultdict(dict), {}
     for message in messages:
         observation = message.pop('_x2Setup', None)
         if observation is None:
@@ -1902,6 +1902,9 @@ def _x2_setup_evidence(messages):
         keys = tuple(_endpoint_key(message, side, selectors)
                      for side, selectors in zip(('source', 'target'), endpoints))
         scoped = all(selectors and selectors['connection'] for selectors in endpoints)
+        if scoped:
+            for key in keys:
+                roles.setdefault(key, evidence)
         witness = None
         if identity:
             value, field_id = identity
@@ -1909,7 +1912,7 @@ def _x2_setup_evidence(messages):
             if scoped:
                 claims[keys[0]].setdefault(value, witness)
         setup[message['id']] = evidence, scoped, witness
-    return setup, claims
+    return setup, claims, roles
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
@@ -1917,7 +1920,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     n3_bindings = ngap_n3_bindings(messages, relay_epochs=relay_epochs)
     ambiguous_m3ua_networks = _ambiguous_m3ua_network_observations(messages)
     _link_xn_handover_releases(messages)
-    x2_setup, x2_claims = _x2_setup_evidence(messages)
+    x2_setup, x2_claims, x2_roles = _x2_setup_evidence(messages)
     by_id = {message['id']: message for message in messages}
     rls_sockets = {message['id']: message.pop('_rlsSockets') for message in messages if '_rlsSockets' in message}
     diameter_peers = defaultdict(dict)
@@ -2269,7 +2272,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
         message_sockets.update(message.pop('_n3Sockets', {}))
         message_sockets.update(message.pop('_ngapSockets', {}))
-        message_sockets.update(message.pop('_x2SetupSockets', {}))
+        x2_sockets = message.pop('_x2Sockets', {})
+        message_sockets.update(x2_sockets)
         message_sockets.update(rls_sockets.get(message['id']) or rls_sockets.get(
             message.get('decoderOccurrence', {}).get('carrierId'), {}))
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
@@ -2340,22 +2344,28 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'observedSocket': message_sockets[side]}
                 if side in pfcp_node_ids:
                     proof['observedNodeId'] = pfcp_node_ids[side]
-            if message['id'] in x2_setup:
-                role_evidence, scoped, sender = x2_setup[message['id']]
-                peer_ids = x2_claims.get(key, {})
-                other = 'target' if side == 'source' else 'source'
-                other_ids = x2_claims.get(keys[other], {})
-                conflict = scoped and (len(peer_ids) > 1 or peer_ids.keys() & other_ids.keys())
-                identity = sender if side == 'source' else None
-                if scoped and not conflict:
-                    identity = next(iter(peer_ids.values()), None)
-                if conflict or proof.get('role') not in (None, 'eNB'):
-                    lane, label = key, message_sockets[side]['label']
-                    proof = {**observed_sockets[key][2], 'observedSocket': message_sockets[side],
-                             'reason': 'Conflicting node evidence'}
-                proof = {**proof, 'status': 'observed', 'role': 'eNB', 'roleEvidence': role_evidence}
-                if identity and not conflict:
-                    proof['observedNodeId'] = identity
+            if side in x2_sockets:
+                setup = x2_setup.get(message['id'])
+                prior_role = x2_roles.get(key)
+                frame = message['frames'][0]
+                if setup or (prior_role and prior_role['frame'] < frame):
+                    role_evidence, scoped, sender = setup or (prior_role, True, None)
+                    peer_ids = x2_claims.get(key, {})
+                    other = 'target' if side == 'source' else 'source'
+                    other_ids = x2_claims.get(keys[other], {})
+                    # Conflicting declarations invalidate its association-wide ID.
+                    # Subsequent observations only inherit an already witnessed claim.
+                    conflict = scoped and (len(peer_ids) > 1 or peer_ids.keys() & other_ids.keys())
+                    identity = sender if side == 'source' else None
+                    if scoped and not conflict:
+                        identity = next(iter(peer_ids.values()), None)
+                    if conflict or proof.get('role') not in (None, 'eNB'):
+                        lane, label = key, x2_sockets[side]['label']
+                        proof = {**observed_sockets[key][2], 'observedSocket': x2_sockets[side],
+                                 'reason': 'Conflicting node evidence'}
+                    proof = {**proof, 'status': 'observed', 'role': 'eNB', 'roleEvidence': role_evidence}
+                    if identity and not conflict and (setup or identity['frame'] < frame):
+                        proof['observedNodeId'] = identity
             matched_role = diameter_exchange_roles.get((message['id'], key))
             if matched_role and side in message_sockets and proof.get('observedIdentity'):
                 role, witness = matched_role
