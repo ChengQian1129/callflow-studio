@@ -2311,6 +2311,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         projected = {}
         procedure_roles = message.pop('_ranPeerProcedureRoles', {})
         point_codes = message.pop('_ss7PointCodes', {})
+        carrier_sockets = message.pop('_ss7CarrierSockets', {})
         message_sockets = message.pop('_pfcpIdentitySockets', {})
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
         message_sockets.update(message.pop('_n3Sockets', {}))
@@ -2442,6 +2443,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 }}
                 if conflicting:
                     proof['reason'] = 'Conflicting node evidence'
+            if side in carrier_sockets:
+                proof = {**proof, 'observedSocket': {**carrier_sockets[side], 'carrier': True}}
             if lane not in endpoint_labels:
                 if label is None:
                     unknown += 1

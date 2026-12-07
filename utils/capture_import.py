@@ -930,7 +930,9 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if codes := ss7_point_codes(routing, node_ids):
                     meta['_ss7PointCodes'] = codes
                     if (physical_transport is not None and parents.get(physical_transport) is packet
-                            and len(fields(physical_transport, 'sctp.assoc_index')) == 1):
+                            and physical_transport.get('name') == 'sctp'):
+                        if sockets := observed_transport_sockets(protos[:index], physical_transport, node_ids):
+                            meta['_ss7CarrierSockets'] = dict(zip(('source', 'target'), sockets))
                         if association := _sctp_association(physical_transport, locators):
                             meta['_ss7Association'] = association
                             meta['_ss7Vlans'] = ss7_vlans

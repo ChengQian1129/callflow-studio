@@ -184,7 +184,7 @@ type CaptureParticipantWitness = {
     id: string; label: string; frame: number; messageId: string;
 };
 
-type CaptureObservedSocket = { label: string; transport: string; fieldIds: string[] };
+type CaptureObservedSocket = { label: string; transport: string; fieldIds: string[]; carrier?: boolean };
 
 export type CapturedRadioBearer = {
     direction: 'uplink' | 'downlink' | 'unknown';

@@ -625,7 +625,7 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
               </>}
               {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
               {node.observedSocket && node.observedSocket.label !== node.label
-                ? <> · {fieldLink(node.observedSocket.transport + ' ' + node.observedSocket.label, node.observedSocket.fieldIds[1])}</> : ''}
+                ? <> · {fieldLink(node.observedSocket.transport + (node.observedSocket.carrier ? ' carrier ' : ' ') + node.observedSocket.label, node.observedSocket.fieldIds[1])}</> : ''}
               {node.observedNodeId
                 ? ' · ' + (node.observedNodeId.kind || 'PFCP Node ID') + ' ' + node.observedNodeId.value + ' · frame ' + node.observedNodeId.frame
                 : step.protocol === 'PFCP' && node.observedSocket ? ' · PFCP Node ID unresolved'
