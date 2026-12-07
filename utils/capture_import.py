@@ -67,7 +67,7 @@ from utils.capture_participants import (
     ethernet_participants, f1u_observation, gtpv2_control_header, gtpv2_control_role,
     icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
-    ngap_n3_observation, ngap_nas_relay, ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
+    ngap_amf_identity, ngap_n3_observation, ngap_nas_relay, ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
@@ -945,6 +945,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             meta['_n3Event'] = event
                         if relay := ngap_nas_relay(proto, node_ids):
                             meta['_nasRelay'] = (*relay, capture_domain)
+                        if len(packet_frames) == 1 and (claim := ngap_amf_identity(proto, node_ids)):
+                            meta['_ngapAmfIdentity'] = (*claim, capture_domain)
                     roles = ngap_roles(proto)
                     if roles is None and (event := meta.get('_n3Event')) and event[0] in ('request', 'response'):
                         roles = ('AMF', 'NG-RAN') if event[0] == 'request' else ('NG-RAN', 'AMF')

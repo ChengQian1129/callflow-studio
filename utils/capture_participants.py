@@ -205,6 +205,36 @@ def ngap_nas_relay(proto, node_ids):
         return directions[message], *payload
 
 
+def ngap_amf_identity(proto, node_ids):
+    outer = _ran_pdu_message(proto, outer_only=True)
+    if outer is None or outer[:2] != ('successfulOutcome', 'NGSetupResponse'):
+        return None
+    body = outer[2]
+    names = fields(body, 'ngap.AMFName')
+    served = fields(body, 'ngap.ServedGUAMIList')
+    if len(names) != 1 or len(served) != 1:
+        return None
+    name, = names
+    advertised, = served
+    items = fields(advertised, 'ngap.ServedGUAMIItem_element')
+    # TS 38.413 V17.4.0 §§8.7.1.2 and 9.2.6.2. A display name alone
+    # does not establish identity. Require one explicit served GUAMI.
+    if advertised.get('show') != '1' or len(items) != 1:
+        return None
+    guamis = fields(items[0], 'ngap.gUAMI_element')
+    if len(guamis) != 1 or not name.get('show'):
+        return None
+    identity = []
+    for field_name, width in (('pLMNIdentity', 6), ('aMFRegionID', 2), ('aMFSetID', 4), ('aMFPointer', 2)):
+        values = fields(guamis[0], 'ngap.' + field_name)
+        if len(values) != 1 or not re.fullmatch(f'[0-9a-fA-F]{{{width}}}', values[0].get('value', '')):
+            return None
+        identity.append(values[0].get('value').lower())
+    if int(identity[2], 16) & 0x3f or int(identity[3], 16) & 3:
+        return None
+    return (name.get('show'), *identity), node_ids[guamis[0]]
+
+
 def ngap_roles(proto):
     if proto.find('.//proto[@name="_ws.malformed"]') is not None:
         return None
@@ -2118,6 +2148,39 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 and (not radio_proof.get('declaration') or radio_lane == core_lane)):
             radio_relays[radio] = (core, evidence)
     radio_core_lanes = {cache[core][0] for core, _ in radio_relays.values()}
+    amf_claims = defaultdict(dict)
+    for message, keys, _ in bindings:
+        if not (claim := message.pop('_ngapAmfIdentity', None)):
+            continue
+        identity, field_id, domain = claim
+        key = keys['source']
+        selector = _selectors(message, 'source', message['ngap'])
+        if not selector or not selector['connection']:
+            continue
+        scope = (domain, selector['address'], selector['port'])
+        amf_claims[scope].setdefault((key, identity), {
+            'basis': 'NG Setup Response served GUAMI', 'messageId': message['id'],
+            'frame': message['order'][0], 'fieldId': field_id,
+        })
+    amf_bindings = {}
+    for scope, claims in amf_claims.items():
+        identities = {identity for _, identity in claims}
+        if len(claims) < 2 or len(identities) != 1:
+            continue
+        observed = []
+        for (key, _), evidence in claims.items():
+            lane, _, proof = cache[key]
+            if (proof.get('role') == 'AMF' and not proof.get('reason')
+                    and not proof.get('declaration') and lane not in conflicts):
+                observed.append((key, evidence))
+        if len(observed) < 2:
+            continue
+        identity, = identities
+        group = ('confirmed NGAP AMF', scope, identity)
+        first, second = observed[:2]
+        for key, evidence in observed:
+            peer = second if key == first[0] else first
+            amf_bindings[key] = (group, {**evidence, 'peerFrame': peer[1]['frame']})
     ngap_keys = {message['id']: keys for message, keys, _ in bindings if message['protocol'] == 'NGAP'} if n3_bindings else {}
     endpoint_labels, used_labels = {}, set()
     unknown = 0
@@ -2191,6 +2254,9 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     proof = {**proof, 'roleEvidence': proof['evidence'], 'evidence': relay_evidence}
             if lane in radio_core_lanes and label == 'NG-RAN':
                 label = 'gNB'
+            if key in amf_bindings:
+                lane, witness = amf_bindings[key]
+                proof = {**proof, 'roleEvidence': proof['evidence'], 'evidence': witness}
             if side in message_sockets:
                 proof = {**proof, 'observedSocket': message_sockets[side]}
                 if side in pfcp_node_ids:
