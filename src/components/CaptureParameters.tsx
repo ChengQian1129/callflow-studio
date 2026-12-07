@@ -617,9 +617,13 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
             (node.evidence || node.observedSocket || node.declaration || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
               {node.reason === 'Transport endpoints unavailable' ? node.role || node.label : node.label}
               {node.observedIdentity && node.observedIdentity.host !== node.label && ' · ' + node.observedIdentity.host}
-              {node.evidence ? ' · ' + node.evidence.basis + ' · frame ' + node.evidence.frame : ''}
+              {node.evidence && <> · {node.evidence.basis}
+                {node.evidence.downlink
+                  ? <> · uplink frames {node.evidence.peerFrame}, {node.evidence.frame}
+                    {' · downlink frames '}{node.evidence.downlink.frame}, {node.evidence.downlink.peerFrame}</>
+                  : <> · frame {node.evidence.frame}{node.evidence.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}</>}
+              </>}
               {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
-              {node.evidence?.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}
               {node.observedSocket && node.observedSocket.label !== node.label
                 ? <> · {fieldLink(node.observedSocket.transport + ' ' + node.observedSocket.label, node.observedSocket.fieldIds[1])}</> : ''}
               {node.observedNodeId

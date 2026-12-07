@@ -291,7 +291,10 @@ export interface MessageStep extends StepBase {
         nodeParticipants?: Record<'source' | 'target', {
             id: string; label: string; role?: string | null; status: 'observed' | 'declared' | 'unresolved';
             reason?: string;
-            evidence?: { basis: string; messageId: string; frame: number; peerFrame?: number } | null;
+            evidence?: {
+                basis: string; messageId: string; frame: number; peerFrame?: number; fieldId?: string;
+                downlink?: { messageId: string; frame: number; peerFrame: number; fieldId: string };
+            } | null;
             roleEvidence?: { basis: string; messageId: string; frame: number; peerFrame?: number };
             observedIdentity?: { host: string; realm: string };
             procedureRole?: { name: string; fieldId: string };

@@ -1,4 +1,5 @@
 """Capture-local endpoint identity, declarations and wire observations."""
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 import hashlib
 from math import isfinite
@@ -1735,40 +1736,77 @@ def _radio_relay_bindings(bindings):
         if not (relay := message.pop('_nasRelay', None)):
             continue
         direction, digest, field_id, domain = relay
+        try:
+            timestamp = float(message['timestamp'])
+        except (ValueError, TypeError):
+            continue
+        if not isfinite(timestamp):
+            continue
         protocol = message['protocol']
         ran_side = 'target' if (protocol, direction) in (('RRC', 'uplink'), ('NGAP', 'downlink')) else 'source'
-        copies[domain, direction, digest][protocol].append((keys[ran_side], message, field_id))
+        copies[domain, direction, digest][protocol].append((timestamp, keys[ran_side], message, field_id))
 
     peers = defaultdict(set)
     contexts = defaultdict(dict)
+    ambiguous = []
     for (_, direction, _), bucket in copies.items():
-        if len(bucket['RRC']) != 1 or len(bucket['NGAP']) != 1:
+        radio_copies, core_copies = bucket['RRC'], bucket['NGAP']
+        if not radio_copies or not core_copies:
             continue
-        (radio_key, radio, _), = bucket['RRC']
-        (core_key, core, field_id), = bucket['NGAP']
-        first, last = (radio, core) if direction == 'uplink' else (core, radio)
-        try:
-            delay = float(last['timestamp']) - float(first['timestamp'])
-        except (ValueError, TypeError):
+        if len(radio_copies) != 1 or len(core_copies) != 1:
+            ambiguous.append((direction, radio_copies, core_copies))
             continue
-        # Limit correlation to nearby packets in verified forwarding order.
-        if not isfinite(delay) or not 0 <= delay <= 1 or first['order'][0] >= last['order'][0]:
+        (radio_time, radio_key, radio, _), = radio_copies
+        (core_time, core_key, core, field_id), = core_copies
+        uplink = direction == 'uplink'
+        delay = core_time - radio_time if uplink else radio_time - core_time
+        if not 0 <= delay <= 1 or radio['order'][0] == core['order'][0]:
+            continue
+        if (radio['order'][0] < core['order'][0]) != uplink:
             continue
         peers[radio_key].add(core_key)
         ngap = core['ngap']
         if 'ranUeId' in ngap and 'amfUeId' in ngap:
             context = (radio_key, core_key, ngap['ranUeId'], ngap['amfUeId'])
             contexts[context].setdefault(direction, {
-                'basis': 'Bidirectional RRC and NGAP NAS relay',
                 'messageId': core['id'], 'fieldId': field_id, 'frame': core['order'][0],
                 'peerFrame': radio['order'][0],
             })
 
-    result = {}
+    result, conflicts = {}, set()
     for (radio_key, core_key, _, _), witnesses in contexts.items():
-        if len(peers[radio_key]) == 1 and witnesses.keys() == RLS_ROLES.keys():
-            result.setdefault(radio_key, (core_key, witnesses['uplink']))
-    return result
+        if witnesses.keys() != RLS_ROLES.keys():
+            continue
+        if len(peers[radio_key]) > 1:
+            conflicts.add(radio_key)
+            continue
+        result.setdefault(radio_key, (core_key, {
+            'basis': 'Bidirectional RRC and NGAP NAS relay',
+            **witnesses['uplink'], 'downlink': witnesses['downlink'],
+        }))
+
+    # Repeated NAS cannot prove a relay. A plausible copy on another association
+    # still defeats a prior unique binding for this radio endpoint.
+    for direction, radio_copies, core_copies in ambiguous:
+        core_copies.sort(key=lambda copy: copy[0])
+        timestamps = [copy[0] for copy in core_copies]
+        uplink = direction == 'uplink'
+        for radio_time, radio_key, radio, _ in radio_copies:
+            if radio_key not in result:
+                continue
+            core_key, _ = result[radio_key]
+            first_time, last_time = (radio_time, radio_time + 1) if uplink else (radio_time - 1, radio_time)
+            first = bisect_left(timestamps, first_time)
+            last = bisect_right(timestamps, last_time)
+            radio_frame = radio['order'][0]
+            for index in range(first, last):
+                _, candidate, core, _ = core_copies[index]
+                core_frame = core['order'][0]
+                if candidate != core_key and radio_frame != core_frame and (radio_frame < core_frame) == uplink:
+                    conflicts.add(radio_key)
+                    result.pop(radio_key)
+                    break
+    return result, conflicts
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
@@ -2065,7 +2103,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if distinct_point_codes or (source in observed_sockets and target in observed_sockets):
                 conflicts.add(lane)
     radio_relays = {}
-    for radio, (core, evidence) in _radio_relay_bindings(bindings).items():
+    relay_candidates, relay_conflicts = _radio_relay_bindings(bindings)
+    for radio, (core, evidence) in relay_candidates.items():
         radio_lane, _, radio_proof = cache[radio]
         core_lane, _, core_proof = cache[core]
         if (radio_lane not in conflicts and core_lane not in conflicts
@@ -2136,6 +2175,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     proof['roleEvidence'] = wire_role_evidence
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
+            if radio_witness and key in relay_conflicts:
+                proof = {**proof, 'reason': 'Conflicting node evidence'}
             if radio_witness and key in radio_relays:
                 core, relay_evidence = radio_relays[key]
                 core_lane, core_label, _ = cache[core]
