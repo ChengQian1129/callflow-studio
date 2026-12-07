@@ -941,10 +941,14 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if name == 'ngap':
                     meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
                     association = meta['ngap'].get('association')
-                    if (association and parents.get(proto) is packet and vlan_stack is not None
-                            and all(capture_domains.get(number) == capture_domain for number in packet_frames)
-                            and packet.find('.//proto[@name="_ws.malformed"]') is None
-                            and observed_transport_sockets(protos[:index], physical_transport, node_ids)):
+                    sockets = None
+                    if (parents.get(proto) is packet and meta['transport'] == 'SCTP' and vlan_stack is not None
+                            and packet.find('.//proto[@name="_ws.malformed"]') is None):
+                        sockets = observed_transport_sockets(protos[:index], physical_transport, node_ids)
+                        if sockets and len(packet_frames) == 1:
+                            meta['_ngapSockets'] = dict(zip(('source', 'target'), sockets))
+                    if (association and sockets
+                            and all(capture_domains.get(number) == capture_domain for number in packet_frames)):
                         if event := ngap_n3_observation(proto, capture_domain, node_ids):
                             meta['_n3Event'] = event
                         if relay := ngap_nas_relay(proto, node_ids):
