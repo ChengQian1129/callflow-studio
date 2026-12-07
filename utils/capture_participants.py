@@ -1446,9 +1446,9 @@ DIAMETER_PEER_PURPOSES = {
 }
 DIAMETER_ROLE_EVIDENCE = {
     'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
-    'UserAuthorization': ('I-CSCF', 'HSS', 'Diameter Cx User Authorization'),
     'ServerAssignment': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
     'LocationQuery': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
+    'UserAuthorization': ('I-CSCF', 'HSS', 'Diameter Cx User Authorization'),
     'MultimediaAuthentication': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
 }
 
@@ -1768,7 +1768,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     # association. Keep each observed local socket distinct.
                     observed_lane = ('sctp-control', sctp_control['scope'], selectors['address'],
                                      selectors['port'], selectors['peerPort'], selectors.get('sctpPathVlans', ()))
-                socket_basis = ('TCP socket in observed Diameter connection' if message['protocol'] == 'DIAMETER'
+                socket_basis = ('TCP socket in observed Diameter packet' if message['protocol'] == 'DIAMETER'
                                 and message['transport'] == 'TCP'
                                 else 'SCTP socket in observed association' if selectors and selectors['connection']
                                 else 'SCTP socket in observed packet')
