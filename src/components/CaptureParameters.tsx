@@ -657,6 +657,9 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
             {capture.sipParticipants.responseSender.socket && !capture.sipParticipants.responseSender.label.startsWith('Unknown ')
               ? ' · ' + capture.sipParticipants.responseSender.label : ''}
           </div>}
+          {capture.sipDiagnostic && <div>
+            Error origin · {capture.sipDiagnostic.origin?.sender ?? capture.sipDiagnostic.function} · frame {capture.sipDiagnostic.origin?.frame ?? capture.frames[0]}
+          </div>}
         </div>}
         {compactRecordedDetails ? <div className="capture-recorded-source">
           <div className="capture-recorded-source-meta">

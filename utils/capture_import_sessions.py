@@ -291,6 +291,24 @@ def summarize(root, group, attempts, by_transaction, cancellations, origins_by_f
             relayed['sipDiagnostic'] = {**diagnostic, 'fieldId': relayed['_sipSession']['statusFieldId'],
                                         'origin': witness(item)}
             current = relayed
+    confirmed_responses = {}
+    for item in group:
+        sip = item['sip']
+        evidence = item['_sipSession']
+        if (not sip.get('transactionId') or not (udp_response := evidence.get('udpResponse'))
+                or not item.get('sipParticipants', {}).get('responseSender', {}).get('socket')):
+            continue
+        origin_key = (dialog(item), sip['cseq'], sip['status'])
+        if len(origins.get(origin_key, ())) != 1:
+            continue
+        # Keep each response's wire sender and field reference. Reuse the
+        # confirmed origin only for an identical datagram on the same hop.
+        key = (origin_key, sip['transactionId'], item['sourceKey'], item['targetKey'], udp_response)
+        if diagnostic := item.get('sipDiagnostic'):
+            confirmed_responses[key] = (diagnostic, diagnostic.get('origin') or witness(item))
+        elif key in confirmed_responses:
+            diagnostic, origin = confirmed_responses[key]
+            item['sipDiagnostic'] = {**diagnostic, 'fieldId': evidence['statusFieldId'], 'origin': origin}
     for result in [*results.values(), *branches.values()]:
         observed = group_by_id[result['messageId']]
         if diagnostic := observed.get('sipDiagnostic'):

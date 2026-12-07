@@ -849,7 +849,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name == 'sip':
                 if parents.get(proto) is packet and (sockets := sip_message_sockets(proto, protos[:index], physical_transport, node_ids)):
                     meta['_sipMessageSockets'] = sockets
-                collect_sip(proto, meta, sip_groups, (section, locators['interfaceId']))
+                direct_udp = (physical_transport if parents.get(proto) is packet
+                              and physical_transport is not None and physical_transport.get('name') == 'udp'
+                              and outer_icmp is None and not carrier_id else None)
+                collect_sip(proto, meta, sip_groups, (section, locators['interfaceId']), direct_udp)
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
             if name == 'pfcp':
@@ -2515,7 +2518,7 @@ class CaptureImportStore:
                         'mappingStatus': 'unresolved', 'warnings': message['warnings'],
                         'packetLocations': message['packetLocations'], 'fileFormat': job['format'],
                         **({'rotationSources': rotation_frame_sources(job, message['frames'])} if job.get('rotationParts') else {}),
-                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'icmpQueryPeer', 'icmpQuotedEndpoints', 'sctpAddressChangePeer', 'templateFieldIds', 'templateMatches', 'radioBearer')
+                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'sipDiagnostic', 'icmpQueryPeer', 'icmpQuotedEndpoints', 'sctpAddressChangePeer', 'templateFieldIds', 'templateMatches', 'radioBearer')
                            if key in message}}})
             if not review and not job['retained']:
                 job['retained'] = True
@@ -2588,6 +2591,7 @@ def capture_binding_matches(job, asset, message, capture, revision=None):
                 'rotationSources': rotation_frame_sources(job, message['frames']),
                 **({'readingFieldIds': message['readingFieldIds']} if 'readingFieldIds' in message else {})}
     return (job.get('retained') and all(capture.get(key) == value for key, value in expected.items())
+            and ('sipDiagnostic' not in capture or capture['sipDiagnostic'] == message.get('sipDiagnostic'))
             and (revision is None or 'decodeRevision' not in capture or capture['decodeRevision'] == revision))
 
 
