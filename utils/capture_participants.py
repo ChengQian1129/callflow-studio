@@ -185,6 +185,8 @@ def parse_node_config(source):
 
 
 def ngap_roles(proto):
+    if proto.find('.//proto[@name="_ws.malformed"]') is not None:
+        return None
     body = proto
     message_name = None
     if proto.find('./field[@name="ngap.NGAP_PDU"]') is not None:
@@ -215,7 +217,7 @@ def ngap_roles(proto):
                 branches = [child for child in identity if child.get('name', '').startswith('ngap.')
                             and child.get('name', '').endswith('_element')]
                 if len(branches) == 1 and (choice := choices.get(branches[0].get('name'))):
-                    if identity.get('show') == choice[0] and body.find('.//proto[@name="_ws.malformed"]') is None:
+                    if identity.get('show') == choice[0]:
                         ran = choice[1]
         return ran, 'AMF', 'NG Setup request'
     if matches('NGSetupResponse') or matches('NGSetupFailure'):
@@ -312,6 +314,8 @@ def ngap_roles(proto):
 
 
 def s1ap_roles(proto):
+    if proto.find('.//proto[@name="_ws.malformed"]') is not None:
+        return None
     # TS 36.413 V17.6.0 sections 8.2.1–8.2.4, 8.3.1–8.3.3, 8.4.1–8.4.4,
     # 8.6.2.1–8.6.2.3 and 8.7.3.
     directions = {
