@@ -1406,6 +1406,14 @@ def _observed_host_alias(rules, port):
     return candidates[0] if len(candidates) == 1 else None
 
 
+DIAMETER_ROLE_EXCHANGES = {
+    '318': ('MME', 'HSS', 'Diameter S6a E-UTRAN authentication exchange'),
+    '301': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
+    '302': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
+    '303': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
+}
+
+
 def diameter_identity_message(proto, node_ids):
     # RFC 6733 §§5.3.1–5.3.2 and 6.3. Origin-Host names a Diameter identity.
     def unique(name):
@@ -1413,7 +1421,9 @@ def diameter_identity_message(proto, node_ids):
         return found[0].get('show', '') if len(found) == 1 else ''
 
     command = (unique('applicationId'), unique('cmd.code'))
-    if command not in (('0', '257'), ('16777251', '318')) or unique('version') != '0x01':
+    if (command not in (('0', '257'), ('16777251', '318'),
+                        ('16777216', '301'), ('16777216', '302'), ('16777216', '303'))
+            or unique('version') != '0x01'):
         return None
     request = unique('flags.request')
     if request not in ('True', 'False') or (request == 'False' and unique('Result-Code') != '2001'):
@@ -1435,14 +1445,19 @@ def diameter_identity_message(proto, node_ids):
             return None
         identity.append((value.rstrip('.').lower(), node_ids.get(matching[0])))
     witness = identity[0][1]
-    if command == ('16777251', '318'):
-        # TS 29.272 V17.8.0 §§5.2.3 and 7.2.5–6. Require the E-UTRAN branch.
+    code = command[1]
+    if code in DIAMETER_ROLE_EXCHANGES:
         if unique('flags.error') != 'False' or any(fields(proto, 'diameter.' + name) for name in (
-                'Proxy-Info', 'Route-Record', 'Experimental-Result-Code',
+                'Proxy-Info', 'Route-Record', 'Experimental-Result-Code')):
+            return None
+    avps = proto.findall('field[@name="diameter.avp"]')
+    if code == '318':
+        # TS 29.272 V17.8.0 §§5.2.3 and 7.2.5–6. Require the E-UTRAN branch.
+        if any(fields(proto, 'diameter.' + name) for name in (
                 'Requested-UTRAN-GERAN-Authentication-Info', 'UTRAN-Vector', 'GERAN-Vector')):
             return None
         if request == 'True':
-            evidence = [node for avp in proto.findall('field[@name="diameter.avp"]')
+            evidence = [node for avp in avps
                         for node in avp.findall('field[@name="diameter.Requested-EUTRAN-Authentication-Info"]')]
             if len(evidence) != 1:
                 return None
@@ -1451,13 +1466,31 @@ def diameter_identity_message(proto, node_ids):
             if not evidence:
                 return None
         witness = node_ids[evidence[0]]
-    return command[1], (request == 'True', hop, end, identity[0][0], identity[1][0], witness)
+    elif code == '303':
+        # TS 29.228 V19.2.0 §6.3 and TS 29.229 V17.3.0 §§6.1.7–8, 6.3.13.
+        auth_items = [avp for avp in avps
+                      if [node.get('show') for node in avp.findall('field[@name="diameter.avp.code"]')] == ['612']
+                      and [node.get('show') for node in avp.findall('field[@name="diameter.avp.vendorId"]')] == ['10415']]
+        if not auth_items or (request == 'True' and not unique('Server-Name')):
+            return None
+        witness = node_ids[auth_items[0]]
+    elif code in ('301', '302'):
+        # TS 29.228 V19.2.0 §§6.1.2 and 6.1.4; TS 29.229 V17.3.0 §§6.1.3–6.
+        if code == '301':
+            names = ('Server-Assignment-Type',) if request == 'True' else ('Result-Code',)
+        else:
+            names = ('Public-Identity',) if request == 'True' else ('Server-Name', 'Server-Capabilities')
+        evidence = [node for avp in avps for name in names for node in avp.findall(f'field[@name="diameter.{name}"]')]
+        if not evidence or len({node.get('name') for node in evidence}) != len(evidence):
+            return None
+        witness = node_ids[evidence[0]]
+    return code, (request == 'True', hop, end, identity[0][0], identity[1][0], witness)
 
 
-def _diameter_peer_evidence(messages, field_name, *, peers=None):
+def _diameter_peer_evidence(messages, code, *, peers=None):
     exchanges = defaultdict(lambda: ([], []))
     for message in messages:
-        capability = message.pop(field_name, None)
+        capability = message.pop('_diameter' + code, None)
         if capability is None:
             continue
         request, hop, end, host, realm, field_id = capability
@@ -1478,9 +1511,9 @@ def _diameter_peer_evidence(messages, field_name, *, peers=None):
             continue
         for index, item in enumerate(pair):
             key, host, realm, field_id, frame, message_id = item
-            label = (host, realm) if peers is None else ('MME', 'HSS')[index]
+            label = (host, realm) if peers is None else DIAMETER_ROLE_EXCHANGES[code][index]
             basis = ('Diameter Capabilities Exchange Origin-Host' if peers is None
-                     else 'Diameter S6a E-UTRAN authentication exchange')
+                     else DIAMETER_ROLE_EXCHANGES[code][2])
             claims[key].setdefault(label, {
                 'basis': basis, 'fieldId': field_id,
                 'frame': frame, 'peerFrame': pair[1 - index][4], 'messageId': message_id,
@@ -1489,7 +1522,7 @@ def _diameter_peer_evidence(messages, field_name, *, peers=None):
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
-    diameter_peers = _diameter_peer_evidence(messages, '_diameter257')
+    diameter_peers = _diameter_peer_evidence(messages, '257')
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
     declarations = defaultdict(list)
@@ -1502,7 +1535,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if radio and radio.get('scope') and radio.get('ueId') is not None:
             radio_context_ids[radio['scope']].add(radio['ueId'])
     votes = defaultdict(dict)
-    votes.update(_diameter_peer_evidence(messages, '_diameter318', peers=diameter_peers))
+    for code in DIAMETER_ROLE_EXCHANGES:
+        for key, roles in _diameter_peer_evidence(messages, code, peers=diameter_peers).items():
+            for role, witness in roles.items():
+                votes[key].setdefault(role, witness)
     gtp_advertised = defaultdict(list)
     gtp_allocations = {}
     gtp_witnesses = {}
