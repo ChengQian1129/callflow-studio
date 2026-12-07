@@ -3,10 +3,13 @@
 from io import BytesIO
 import json
 from pathlib import Path
+from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from utils.capture_import import decode_pdml
+from utils.capture_import import CaptureImportStore, decode_pdml
 from utils.capture_participants import parse_node_config
 
 
@@ -60,6 +63,29 @@ def avp_3gpp(code, name, value):
 
 
 class DiameterEndpointTests(unittest.TestCase):
+    def test_profile_probe_timeout_keeps_support_inconclusive(self):
+        profiles = {
+            'confirmed': ('s1ap', ('confirmed',)),
+            'unavailable': ('s1ap', ('unavailable',)),
+            'indeterminate': ('diameter', ('indeterminate',)),
+        }
+
+        def verify(args, **options):
+            if args[-1] == 'indeterminate':
+                raise TimeoutExpired(args, options['timeout'])
+            output = 'S1 Application Protocol\tS1AP\ts1ap\n' if args[-1] == 'confirmed' else ''
+            return SimpleNamespace(returncode=0, stdout=output)
+
+        with TemporaryDirectory() as directory:
+            store = CaptureImportStore(directory, 'tshark')
+            self.addCleanup(store.workers.shutdown)
+            with patch.dict('utils.capture_import.DECODER_PROFILES', profiles, clear=True), \
+                    patch('utils.capture_import.subprocess.run', side_effect=verify) as probe:
+                self.assertEqual(store._verified_profiles(), ['confirmed'])
+                self.assertEqual(store.inconclusive_profiles, {'indeterminate'})
+                self.assertEqual(store._verified_profiles(), ['confirmed'])
+                self.assertEqual(probe.call_count, 3)
+
     def test_conflicting_aliases_keep_socket_identity_and_role(self):
         config = parse_node_config({'filename': 'hosts.txt',
                                     'text': '192.0.2.1:41401 Alias one\n192.0.2.1:41401 Alias two\n'})
