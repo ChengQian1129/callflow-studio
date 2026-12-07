@@ -8,6 +8,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, suppress
 from decimal import Decimal, InvalidOperation
+from errno import ENOSPC
 import gzip
 import hashlib
 from io import BufferedWriter
@@ -164,6 +165,9 @@ DECODER_PROFILES = {
 BARE_SPLIT_RAN_ENCAPSULATIONS = {'e1ap': USER6_ENCAPSULATION, 'f1ap': USER7_ENCAPSULATION}
 BASE_PREFERENCES = ('tcp.desegment_tcp_streams:TRUE', 'sctp.reassembly:TRUE')
 SCTP_ASSOCIATION_PREFERENCE = 'sctp.association_index:TRUE'
+# Wireshark v4.6.9, include/ws_exit_codes.h. PDML is printed to stdout.
+TSHARK_OUTPUT_ERRORS = (15, 16)
+DECODE_STORAGE_ERROR = 'The decoded capture could not be written. Free up disk space or check the workspace, then retry decoding.'
 
 
 class CaptureImportError(ValueError):
@@ -2373,6 +2377,10 @@ class CaptureImportStore:
                         time.sleep(0.1)
                     if target.stat().st_size > self.max_output:
                         raise CaptureImportError('Decoded output exceeds the configured import limit.')
+                    if process.returncode in TSHARK_OUTPUT_ERRORS:
+                        # A failed candidate write cannot establish that the
+                        # default decode represents all supported messages.
+                        raise CaptureImportError(DECODE_STORAGE_ERROR)
                     if process.returncode:
                         logger.debug('Capture decoder returned %s for %s', process.returncode, name)
                     return process.returncode == 0
@@ -2477,10 +2485,18 @@ class CaptureImportStore:
                             data['decoderProfileSha256'] = profile_digest
                     _json_write(directory / 'job.json', data)
         except Exception as exc:
+            if isinstance(exc, OSError) and exc.errno == ENOSPC:
+                exc = CaptureImportError(DECODE_STORAGE_ERROR)
             if not isinstance(exc, CaptureImportError):
                 logger.exception('Unexpected capture import failure')
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
             with job_lock(directory):
                 data = self.read(owner, identity)
+                # Free the unpublished output before atomically writing the
+                # failure record, particularly when this attempt filled the disk.
+                self._prune_attempts(directory, data.get('resultDirectory'))
                 if data['state'] != 'cancelled' and data.get('attempt') == attempt:
                     data.update(state='failed', error=str(exc) if isinstance(exc, CaptureImportError)
                                 else 'The decoded capture could not be imported. No draft was created.')
