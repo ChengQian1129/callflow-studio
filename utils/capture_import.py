@@ -1761,6 +1761,7 @@ class CaptureImportStore:
         self.running = {}
         self.version = None
         self.available_profiles = None
+        self.inconclusive_profiles = set()
         self.decoder_preferences = None
 
     def _decoder_environment(self):
@@ -1784,8 +1785,10 @@ class CaptureImportStore:
                     if result.returncode == 0 and any(
                             row.split('\t')[2:3] == [protocol] for row in result.stdout.splitlines()):
                         profiles.append(profile)
-                except (OSError, subprocess.SubprocessError):
-                    continue
+                except (OSError, subprocess.SubprocessError) as error:
+                    self.inconclusive_profiles.add(profile)
+                    logger.debug('Capture decoder profile probe interrupted for %s (%s)',
+                                 profile, type(error).__name__)
             self.available_profiles = profiles
         return self.available_profiles
 
@@ -2269,7 +2272,9 @@ class CaptureImportStore:
             m3ua_ppid0_frames = None
             if requested == 'auto':
                 try:
-                    available = self.preflight()['profiles']
+                    # A timed-out startup probe cannot rule out a profile. Auto detection
+                    # still requires an eligible recording and a successful, verified decode.
+                    available = set(self.preflight()['profiles']) | self.inconclusive_profiles
                     diameter_sctp_frames = set()
                     eligible = _auto_decoder_probe(decoded, projection_cancelled,
                                                    diameter_sctp_frames=diameter_sctp_frames)
