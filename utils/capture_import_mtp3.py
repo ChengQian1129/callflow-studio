@@ -38,10 +38,7 @@ def m2pa_24bit_sccp_matches(raw, mtp3, sccp, start, end):
             or header[:4] != bytes((1, 0, 11, 1)) or int.from_bytes(header[4:8], 'big') != end - m2pa_start):
         return False
     label = raw[routing_start:start]
-    # Q.713 Table 1 assigns SCCP types 1 through 20. A plausible message
-    # type at either shorter routing-label boundary leaves the width unresolved.
-    if (label[0] & 0x0f != 3 or any(1 <= type_code <= 20 for type_code in label[5:7])
-            or not _complete_unitdata(raw[start:end])):
+    if label[0] & 0x0f != 3 or not _complete_unitdata(raw[start:end]):
         return False
     layout = (('mtp3.dpc', 1), ('mtp3.opc', 4))
     for name, offset in layout:
@@ -53,6 +50,25 @@ def m2pa_24bit_sccp_matches(raw, mtp3, sccp, start, end):
             return False
     return (field(mtp3, 'mtp3.network_indicator') == f'0x{label[0] >> 6:02x}'
             and field(sccp, 'sccp.message_type') == f'0x{raw[start]:02x}')
+
+
+def has_competing_sccp_layout(raw, start, end):
+    # Q.713 Table 1 assigns types 1 through 20. Validate the complete
+    # envelope for UDT and XUDT and leave other assigned types plausible.
+    for boundary in (start - 3, start - 2):
+        candidate = raw[boundary:end]
+        if candidate[0] in (0x09, 0x11):
+            if _complete_unitdata(candidate):
+                return True
+        elif 1 <= candidate[0] <= 20:
+            return True
+    return False
+
+
+def without_m2pa_routing(packet):
+    mtp3 = packet.find('proto[@name="mtp3"]')
+    del packet[list(packet).index(mtp3):]
+    return packet
 
 
 def limit_recovered_m2pa(packet):
