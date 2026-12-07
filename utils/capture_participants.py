@@ -1955,6 +1955,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if lane in conflicts:
                 lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
+                roles = _specific_roles(votes.get(key, {}))
+                if len(diameter_peers.get(key, {})) == 1 and len(roles) == 1:
+                    role, = roles
+                    proof.update(role=role, roleEvidence=votes[key][role])
             identity_claims = diameter_peers.get(key, {})
             if len(identity_claims) == 1:
                 ((host, realm), identity_evidence), = identity_claims.items()
