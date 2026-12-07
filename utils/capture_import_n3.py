@@ -1,0 +1,148 @@
+"""Correlate observed N3 tunnels with NGAP PDU session setup exchanges."""
+from collections import Counter, defaultdict
+from ipaddress import ip_address
+
+
+_SETUP = {
+    ('initiatingMessage', 'PDUSessionResourceSetupRequest'):
+        ('request', 'PDUSessionResourceSetupItemSUReq_element', 'PDUSessionResourceSetupRequestTransfer_element'),
+    ('successfulOutcome', 'PDUSessionResourceSetupResponse'):
+        ('response', 'PDUSessionResourceSetupItemSURes_element', 'PDUSessionResourceSetupResponseTransfer_element'),
+}
+_PATH_CHANGE = ('PDUSessionResourceModify', 'PDUSessionResourceRelease',
+                'UEContextRelease', 'Handover', 'PathSwitch')
+
+
+def _one(parent, name, *, descendant=False):
+    query = './/' if descendant else './'
+    nodes = parent.findall(f'{query}field[@name="{name}"]')
+    return nodes[0] if len(nodes) == 1 else None
+
+
+def _teid(node):
+    if node is None:
+        return None
+    value = node.get('value', '')
+    if len(value) != 8:
+        return None
+    try:
+        return int(value, 16) or None
+    except ValueError:
+        return None
+
+
+def gtpu_teid(proto):
+    message = _one(proto, 'gtp.message')
+    return _teid(_one(proto, 'gtp.teid')) if message is not None and message.get('value') == 'ff' else None
+
+
+def _ngap_tunnel(transfer, request, node_ids):
+    if request:
+        ies = [ie for ie in transfer.findall('.//field[@name="ngap.ProtocolIE_Field_element"]')
+               if any(node.get('show') == '139' for node in ie.findall('./field[@name="ngap.id"]'))]
+        if len(ies) != 1:
+            return None
+        container = _one(ies[0], 'ngap.UPTransportLayerInformation', descendant=True)
+    else:
+        info = _one(transfer, 'ngap.dLQosFlowPerTNLInformation_element')
+        container = _one(info, 'ngap.uPTransportLayerInformation') if info is not None else None
+    tunnel = _one(container, 'ngap.gTPTunnel_element') if container is not None else None
+    if tunnel is None:
+        return None
+    address = _one(tunnel, 'ngap.transportLayerAddress')
+    teid = _one(tunnel, 'ngap.gTP_TEID')
+    if address is None or not (identifier := _teid(teid)):
+        return None
+    try:
+        endpoint = ip_address(bytes.fromhex(address.get('value', '')))
+    except ValueError:
+        return None
+    if endpoint.is_unspecified or endpoint.is_multicast:
+        return None
+    return str(endpoint), identifier, node_ids[teid]
+
+
+def ngap_n3_event(outer, scope, node_ids):
+    kind, name, body = outer
+    if (kind, name) not in _SETUP:
+        if name.startswith(_PATH_CHANGE) or name in ('NGReset', 'NGResetAcknowledge'):
+            return ('reset' if name.startswith('NGReset') else 'change', scope, {})
+        return None
+    event, item_name, transfer_name = _SETUP[kind, name]
+    sessions = []
+    for item in body.findall(f'.//field[@name="ngap.{item_name}"]'):
+        session = _one(item, 'ngap.pDUSessionID')
+        if session is None:
+            continue
+        transfer = _one(item, f'ngap.{transfer_name}', descendant=True)
+        tunnel = _ngap_tunnel(transfer, event == 'request', node_ids) if transfer is not None else None
+        sessions.append((session.get('show', ''), tunnel))
+    counts = Counter(session for session, _ in sessions)
+    return event, scope, {session: tunnel for session, tunnel in sessions
+                          if counts[session] == 1 and session.isascii() and session.isdecimal()}
+
+
+def ngap_n3_bindings(messages):
+    """Return only PDUs on a uniquely confirmed, active directed tunnel."""
+    pending = {}
+    active = {}
+    tunnels = defaultdict(dict)
+    matched = {}
+
+    def clear(key):
+        if previous := active.pop(key, None):
+            for path in previous:
+                del tunnels[path][key]
+
+    for message in messages:
+        if packet := message.pop('_n3Packet', None):
+            scope, teid = packet
+            matches = tunnels.get((scope, message['src'], message['dst'], teid), {})
+            if len(matches) == 1:
+                matched[message['id']], = matches.values()
+        if not (event := message.pop('_n3Event', None)):
+            continue
+        kind, scope, sessions = event
+        ngap = message['ngap']
+        association = ngap['association']['scope']
+        ran, amf = ngap.get('ranUeId'), ngap.get('amfUeId')
+        if kind in ('reset', 'change'):
+            for key in pending.keys() | active.keys():
+                domain, connection, ran_id, amf_id, _ = key
+                same_ue = (ran is None or ran == ran_id) and (amf is None or amf == amf_id)
+                if scope == domain and connection == association and (kind == 'reset' or same_ue):
+                    pending.pop(key, None)
+                    clear(key)
+            continue
+        if ran is None or amf is None:
+            continue
+        for session, tunnel in sessions.items():
+            key = (scope, association, ran, amf, session)
+            if kind == 'request':
+                clear(key)
+                # Until the latest request has a matching reply, neither the
+                # old tunnel nor the new one can provide cross-interface evidence.
+                previous = pending.get(key)
+                if previous is None:
+                    pending[key] = (message, tunnel)
+                elif (previous[1] is None or tunnel is None or previous[1][:2] != tunnel[:2]
+                      or (previous[0]['sourceKey'], previous[0]['targetKey'])
+                      != (message['sourceKey'], message['targetKey'])):
+                    pending[key] = (None, None)
+                continue
+            request = pending.pop(key, None)
+            if request is None or tunnel is None or request[1] is None:
+                continue
+            setup, uplink = request
+            if (setup['sourceKey'], setup['targetKey']) != (message['targetKey'], message['sourceKey']):
+                continue
+            up_address, up_teid, _ = uplink
+            down_address, down_teid, down_field = tunnel
+            if up_address == down_address:
+                continue
+            up = (scope, down_address, up_address, up_teid)
+            down = (scope, up_address, down_address, down_teid)
+            active[key] = (up, down)
+            tunnels[up][key] = ('source', message, setup, down_field)
+            tunnels[down][key] = ('target', message, setup, down_field)
+    return matched

@@ -53,6 +53,7 @@ from utils.capture_import_nr import (
     NR_RADIO_ENCAPSULATION, NR_RADIO_OPTIONS, NR_RADIO_PROFILE, bearer_observation, is_bearer_pdu,
     nr_radio_envelope, nr_radio_observation,
 )
+from utils.capture_import_n3 import gtpu_teid
 from utils.capture_import_pfcp import NODE_ID_MESSAGE_TYPES, collect_pfcp, pfcp_role_witnesses
 from utils.capture_import_rls import rls_observation
 from utils.capture_import_sip import (
@@ -66,7 +67,7 @@ from utils.capture_participants import (
     ethernet_participants, f1u_observation, gtpv2_control_header, gtpv2_control_role,
     icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
-    ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
+    ngap_n3_observation, ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
@@ -818,7 +819,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             if name == 'sip':
                 if parents.get(proto) is packet and (sockets := sip_message_sockets(proto, protos[:index], physical_transport, node_ids)):
                     meta['_sipMessageSockets'] = sockets
-                collect_sip(proto, meta, sip_groups, (section, locators['interfaceId']))
+                direct_udp = (physical_transport if parents.get(proto) is packet
+                              and physical_transport is not None and physical_transport.get('name') == 'udp'
+                              and outer_icmp is None and not carrier_id else None)
+                collect_sip(proto, meta, sip_groups, (section, locators['interfaceId']), direct_udp)
                 if evidence := meta.get('_sipSession'):
                     evidence['statusFieldId'] = node_ids.get(evidence.pop('statusField'), '')
             if name == 'pfcp':
@@ -871,6 +875,12 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             if peer_message := diameter_peer_message(proto, node_ids):
                                 purpose, witness = peer_message
                                 meta['_diameter' + purpose] = witness
+            if name == 'gtp' and parents.get(proto) is packet and meta['transport'] == 'UDP':
+                if (identifier := gtpu_teid(proto)) and (sockets := observed_transport_sockets(
+                        protos[:index], physical_transport, node_ids)):
+                    meta['_n3Sockets'] = dict(zip(('source', 'target'), sockets))
+                    if vlan_stack is not None and packet.find('.//proto[@name="_ws.malformed"]') is None:
+                        meta['_n3Packet'] = (capture_domain, identifier)
             if name == 'gtpv2':
                 transports = [layer.get('name') for layer in without_ipv4_decode_stub(protos[:index])
                               if layer.get('name') in ('ip', 'ipv6', 'udp', 'tcp', 'sctp')]
@@ -923,7 +933,16 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                 if name == 'ngap':
                     meta['ngap'] = _ngap_observation(proto, physical_transport, locators)
                     association = meta['ngap'].get('association')
+                    if (association and parents.get(proto) is packet and vlan_stack is not None
+                            and all(capture_domains.get(number) == capture_domain for number in packet_frames)
+                            and packet.find('.//proto[@name="_ws.malformed"]') is None
+                            and observed_transport_sockets(protos[:index], physical_transport, node_ids)
+                            and (event := ngap_n3_observation(proto, capture_domain, node_ids))):
+                        meta['_n3Event'] = event
                     roles = ngap_roles(proto)
+                    if roles is None and (event := meta.get('_n3Event')) and event[0] in ('request', 'response'):
+                        roles = ('AMF', 'NG-RAN') if event[0] == 'request' else ('NG-RAN', 'AMF')
+                        roles = (*roles, 'NGAP PDU Session Resource Setup')
                     bare_profile, bare_encap = RAW_NGAP_PROFILE, USER5_ENCAPSULATION
                 else:
                     association = _sctp_association(physical_transport, locators)
@@ -2621,7 +2640,7 @@ class CaptureImportStore:
                         'mappingStatus': 'unresolved', 'warnings': message['warnings'],
                         'packetLocations': message['packetLocations'], 'fileFormat': job['format'],
                         **({'rotationSources': rotation_frame_sources(job, message['frames'])} if job.get('rotationParts') else {}),
-                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'icmpQueryPeer', 'icmpQuotedEndpoints', 'sctpAddressChangePeer', 'templateFieldIds', 'templateMatches', 'radioBearer')
+                        **{key: message[key] for key in ('http', 'relayEvidence', 'nodeParticipants', 'sipParticipants', 'sipDiagnostic', 'icmpQueryPeer', 'icmpQuotedEndpoints', 'sctpAddressChangePeer', 'templateFieldIds', 'templateMatches', 'radioBearer')
                            if key in message}}})
             if not review and not job['retained']:
                 job['retained'] = True
@@ -2694,6 +2713,7 @@ def capture_binding_matches(job, asset, message, capture, revision=None):
                 'rotationSources': rotation_frame_sources(job, message['frames']),
                 **({'readingFieldIds': message['readingFieldIds']} if 'readingFieldIds' in message else {})}
     return (job.get('retained') and all(capture.get(key) == value for key, value in expected.items())
+            and ('sipDiagnostic' not in capture or capture['sipDiagnostic'] == message.get('sipDiagnostic'))
             and (revision is None or 'decodeRevision' not in capture or capture['decodeRevision'] == revision))
 
 

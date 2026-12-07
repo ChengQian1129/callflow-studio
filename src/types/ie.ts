@@ -311,6 +311,10 @@ export interface MessageStep extends StepBase {
             cancelHop?: { source: CaptureObservedSocket; target: CaptureObservedSocket };
             requestHop?: { source: CaptureObservedSocket; target: CaptureObservedSocket };
         };
+        sipDiagnostic?: {
+            function: string;
+            origin?: { sender: string; frame: number };
+        };
         /** Load decoded fields when this message is opened, keeping long traces light. */
         detailUrl?: string;
         detailLayers?: { id: string; label: string; url: string; aliasesCarrier: boolean }[];

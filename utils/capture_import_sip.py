@@ -1,5 +1,6 @@
 """SIP transaction observations extracted from one decoded capture."""
 from collections import defaultdict
+from hashlib import sha256
 import re
 
 from lab_capture import field, fields
@@ -39,7 +40,7 @@ def via_hops(proto):
              hop.get('sip.Via.sent-by.port', ''), hop.get('sip.Via.transport', '')) for hop in hops]
 
 
-def collect_sip(proto, message, groups, scope):
+def collect_sip(proto, message, groups, scope, direct_udp=None):
     method = field(proto, 'sip.CSeq.method')
     cseq = field(proto, 'sip.CSeq.seq')
     request_method = field(proto, 'sip.Method')
@@ -78,6 +79,19 @@ def collect_sip(proto, message, groups, scope):
             'credentials': bool(fields(proto, 'sip.Authorization') or fields(proto, 'sip.Proxy-Authorization')),
             'statusField': next(iter(fields(proto, 'sip.Status-Code')), None),
         }
+        if method == 'INVITE' and status >= '300' and direct_udp is not None:
+            payloads = direct_udp.findall('field[@name="udp.payload"]')
+            if len(payloads) == 1:
+                payload, = payloads
+                raw = payload.get('value', '')
+                if (payload.get('pos') == proto.get('pos')
+                        and payload.get('size') == proto.get('size')
+                        and re.fullmatch(r'(?:[0-9a-fA-F]{2})+', raw)):
+                    data = bytes.fromhex(raw)
+                    if str(len(data)) == proto.get('size'):
+                        message['_sipSession']['udpResponse'] = (
+                            message.get('_udpTcpPathVlans', ()), sha256(data).digest(),
+                        )
     if method == 'ACK':
         return
     # The response may come through a local shim. Request-side peer identity

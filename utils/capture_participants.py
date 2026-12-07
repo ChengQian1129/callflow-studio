@@ -7,6 +7,7 @@ import json
 import re
 
 from lab_capture import field, fields
+from utils.capture_import_n3 import ngap_n3_bindings, ngap_n3_event
 
 
 CONFIG_LIMIT = 64 * 1024
@@ -182,6 +183,11 @@ def parse_node_config(source):
     return {'filename': filename, 'kind': kind, 'sha256': hashlib.sha256(raw).hexdigest(),
             'pcapSha256': pcap, 'declarations': declarations,
             **({'sipErrorOrigins': origins} if origins else {})}
+
+
+def ngap_n3_observation(proto, scope, node_ids):
+    if observation := _ran_pdu_message(proto, outer_only=True):
+        return ngap_n3_event(observation, scope, node_ids)
 
 
 def ngap_roles(proto):
@@ -1710,6 +1716,7 @@ def _ambiguous_m3ua_network_observations(messages):
 
 
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
+    n3_bindings = ngap_n3_bindings(messages)
     ambiguous_m3ua_networks = _ambiguous_m3ua_network_observations(messages)
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
@@ -2000,6 +2007,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             distinct_point_codes = 'source' in codes and 'target' in codes and codes['source'] != codes['target']
             if distinct_point_codes or (source in observed_sockets and target in observed_sockets):
                 conflicts.add(lane)
+    ngap_keys = {message['id']: keys for message, keys, _ in bindings if message['protocol'] == 'NGAP'} if n3_bindings else {}
     endpoint_labels, used_labels = {}, set()
     unknown = 0
     for message, keys, radio_witness in bindings:
@@ -2008,6 +2016,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         point_codes = message.pop('_ss7PointCodes', {})
         message_sockets = message.pop('_pfcpIdentitySockets', {})
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
+        message_sockets.update(message.pop('_n3Sockets', {}))
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
         message.pop('_pfcpIdentityAccepted', None)
         message.pop('_pfcpInvalidNodeId', None)
@@ -2024,6 +2033,22 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 if len(diameter_peers.get(key, {})) == 1 and len(roles) == 1:
                     role, = roles
                     proof.update(role=role, roleEvidence=votes[key][role])
+            if (n3 := n3_bindings.get(message['id'])) and side == n3[0]:
+                _, response, request, field_id = n3
+                ran_lane, ran_label, ran_proof = cache[ngap_keys[response['id']]['source']]
+                request_lane = cache[ngap_keys[request['id']]['target']][0]
+                ran_role = ran_proof.get('role')
+                if (ran_role in ('NG-RAN', 'gNB', 'ng-eNB') and ran_lane == request_lane
+                        and ran_lane not in conflicts and proof.get('reason') != 'Conflicting node evidence'
+                        and (not proof.get('declaration') or lane == ran_lane)
+                        and cache[keys['target' if side == 'source' else 'source']][0] != ran_lane):
+                    lane, label = ran_lane, ran_label
+                    proof = {**ran_proof, 'status': 'observed', 'evidence': {
+                        'basis': 'NGAP PDU Session Resource Setup tunnel',
+                        'messageId': response['id'], 'fieldId': field_id,
+                        'frame': response['frames'][0], 'peerFrame': request['frames'][0],
+                    }}
+                    message['direction'] = 'uplink' if side == 'source' else 'downlink'
             identity_claims = diameter_peers.get(key, {})
             if len(identity_claims) == 1:
                 ((host, realm), identity_evidence), = identity_claims.items()
