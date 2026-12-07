@@ -1051,8 +1051,9 @@ def ss7_point_codes(carrier, node_ids):
     if appearances:
         value = appearances[0].get('show', '') if len(appearances) == 1 else ''
         if not re.fullmatch(r'[0-9]{1,10}', value) or int(value) > 0xffffffff:
-            return {}
-        codes['networkAppearance'] = str(int(value))
+            codes['networkAppearance'] = None
+        else:
+            codes['networkAppearance'] = str(int(value))
     return codes
 
 
@@ -1853,6 +1854,17 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 key = ('rls-observation', message['id'], side)
                 keys[side] = key
                 cache[key] = (key, None, {'status': 'unresolved', 'reason': rls['unresolved']})
+                continue
+            point_codes = message.get('_ss7PointCodes', {})
+            if point_codes.get('networkAppearance', '') is None and side in point_codes:
+                key = ('unresolved SS7 network', message['id'], side)
+                keys[side] = key
+                basis, field_id = point_codes['fields'][side]
+                cache[key] = (key, f'Point code {point_codes[side]}', {
+                    'status': 'observed', 'reason': 'Unresolved M3UA network',
+                    'evidence': {'basis': basis, 'fieldId': field_id, 'messageId': message['id'],
+                                 'frame': message['packetLocations'][0]['frame']},
+                })
                 continue
             selectors = _selectors(endpoint_message, side, carrier)
             key = _endpoint_key(message, side, selectors)
