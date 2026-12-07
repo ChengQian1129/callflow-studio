@@ -1936,6 +1936,14 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if lane in conflicts:
                 lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                 proof = {**proof, 'reason': 'Conflicting node evidence'}
+                identities = diameter_peers.get(key, {})
+                if len(identities) == 1:
+                    ((host, realm), witness), = identities.items()
+                    proof.update(evidence=witness, observedIdentity={'host': host, 'realm': realm})
+                    roles = _specific_roles(votes.get(key, {}))
+                    if len(roles) == 1:
+                        role, = roles
+                        proof.update(role=role, roleEvidence=votes[key][role])
             if radio_witness and proof['status'] == 'observed':
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:

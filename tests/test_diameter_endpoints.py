@@ -63,6 +63,26 @@ def avp_3gpp(code, name, value):
 
 
 class DiameterEndpointTests(unittest.TestCase):
+    def test_conflicting_topology_preserves_distinct_diameter_peers(self):
+        config = parse_node_config({'filename': 'topology.json', 'text': json.dumps({
+            'version': 1,
+            'nodes': [{'id': 'same', 'name': 'Same device', 'endpoints': [
+                {'address': '192.0.2.1', 'port': 41401, 'transport': 'TCP'},
+                {'address': '192.0.2.2', 'port': 41402, 'transport': 'TCP'},
+            ]}],
+        })})
+        messages = decode([packet(1, 257, True), packet(2, 257, False),
+                           packet(3, 302, True), packet(4, 302, False)], config)
+        source = messages[2]['nodeParticipants']['source']
+        target = messages[2]['nodeParticipants']['target']
+        self.assertNotEqual(source['id'], target['id'])
+        for node, host, role in ((source, 'ims.example.test', 'I-CSCF'),
+                                 (target, 'subscriber.example.test', 'HSS')):
+            self.assertEqual(node['reason'], 'Conflicting node evidence')
+            self.assertNotIn('declaration', node)
+            self.assertEqual(node['observedIdentity']['host'], host)
+            self.assertEqual(node['role'], role)
+
     def test_profile_probe_timeout_keeps_support_inconclusive(self):
         profiles = {
             'confirmed': ('s1ap', ('confirmed',)),
