@@ -16,10 +16,22 @@ async function checkCapture(page, path, frame, section) {
   const dialog = page.getByRole('dialog', { name: 'Import PCAP' });
   await dialog.getByLabel('Capture file', { exact: true }).setInputFiles(path);
   const successful = suffix => page.waitForResponse(response =>
-    response.ok() && new URL(response.url()).pathname.endsWith(suffix));
-  const [listed] = await Promise.all([
-    successful('/messages'), dialog.getByRole('button', { name: 'Decode capture' }).click(),
-  ]);
+    response.ok() && new URL(response.url()).pathname.endsWith(suffix), { timeout: 45_000 });
+  let listed;
+  const failed = dialog.getByRole('alert').first();
+  try {
+    [listed] = await Promise.all([
+      Promise.race([
+        successful('/messages'),
+        failed.waitFor({ state: 'visible', timeout: 45_000 }).then(async () => {
+          throw new Error(await failed.innerText());
+        }),
+      ]),
+      dialog.getByRole('button', { name: 'Decode capture' }).click(),
+    ]);
+  } catch (error) {
+    throw new Error(`Could not import ${path}: ${await dialog.innerText()}`, { cause: error });
+  }
   const { messages } = await listed.json();
   assert.equal(messages.length, frame);
   const message = messages.find(row => row.frames[0] === frame);
@@ -33,13 +45,15 @@ async function checkCapture(page, path, frame, section) {
   const selected = steps.find(step => step.capture?.messageIds.includes(message.id));
   const { source, target } = selected.capture.nodeParticipants;
   assert.notEqual(source.id, target.id);
-  assert.equal(source.label, '192.0.2.10');
-  assert.equal(target.label, '198.51.100.20');
+  const suffix = section ? ' (2)' : '';
+  assert.equal(source.label, '192.0.2.10' + suffix);
+  assert.equal(target.label, '198.51.100.20' + suffix);
   assert(!source.role && !target.role);
   if (section) {
     assert.equal(String(selected.capture.packetLocations[0].sectionNumber), section);
   }
-  await dialog.getByRole('button', { name: 'Close capture import', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Select message', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create new draft', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
 }
 
