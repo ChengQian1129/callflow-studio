@@ -1663,7 +1663,27 @@ def _diameter_peer_evidence(messages, code, *, peers=None, exchange_roles=None):
     return claims
 
 
+def _ambiguous_m3ua_network_observations(messages):
+    networks = defaultdict(set)
+    observations = {}
+    for message in messages:
+        codes = message.get('_ss7PointCodes', {})
+        association = message.get('_ss7Association')
+        if not association or codes.get('domain', (None,))[0] != 'm3ua':
+            continue
+        scope = association['scope'], message.get('_ss7Vlans', ())
+        appearance = codes.get('networkAppearance')
+        if appearance:
+            networks[scope].add(appearance)
+        elif 'networkAppearance' not in codes:
+            observations[message['id']] = scope
+    # A capture can show multiple network contexts without identifying the
+    # peer's configured default for a message that omits Network Appearance.
+    return {identity for identity, scope in observations.items() if len(networks[scope]) > 1}
+
+
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
+    ambiguous_m3ua_networks = _ambiguous_m3ua_network_observations(messages)
     diameter_peers = defaultdict(dict)
     for code in DIAMETER_PEER_EXCHANGES:
         for key, identities in _diameter_peer_evidence(messages, code).items():
@@ -1833,7 +1853,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 cache[key] = (key, None, {'status': 'unresolved', 'reason': rls['unresolved']})
                 continue
             point_codes = message.get('_ss7PointCodes', {})
-            if point_codes.get('networkAppearance', '') is None and side in point_codes:
+            if side in point_codes and (point_codes.get('networkAppearance', '') is None
+                                        or message['id'] in ambiguous_m3ua_networks):
                 key = ('unresolved SS7 network', message['id'], side)
                 keys[side] = key
                 basis, field_id = point_codes['fields'][side]
