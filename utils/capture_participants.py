@@ -1797,8 +1797,11 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 conflict = len(matches) > 1 or len(combined_roles) > 1 or len(diameter_claims) > 1
                 if conflict and diameter_identity:
                     (host, _realm), witness = diameter_identity
-                    cache[key] = (key, host, {'status': 'observed', 'evidence': witness,
-                                              'reason': 'Conflicting node evidence'})
+                    lane, label, _ = observed_sockets.get(key, (key, host, None))
+                    proof = {'status': 'observed', 'evidence': witness, 'reason': 'Conflicting node evidence'}
+                    if role:
+                        proof.update(role=role, roleEvidence=evidence)
+                    cache[key] = (lane, label, proof)
                 elif conflict:
                     lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
                     cache[key] = (lane, label, {**proof, 'reason': 'Conflicting node evidence'})
