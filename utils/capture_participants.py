@@ -2033,22 +2033,31 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 if len(diameter_peers.get(key, {})) == 1 and len(roles) == 1:
                     role, = roles
                     proof.update(role=role, roleEvidence=votes[key][role])
-            if (n3 := n3_bindings.get(message['id'])) and side == n3[0]:
-                _, response, request, field_id = n3
+            if n3 := n3_bindings.get(message['id']):
+                ran_side, response, request, field_id = n3
                 ran_lane, ran_label, ran_proof = cache[ngap_keys[response['id']]['source']]
                 request_lane = cache[ngap_keys[request['id']]['target']][0]
                 ran_role = ran_proof.get('role')
                 if (ran_role in ('NG-RAN', 'gNB', 'ng-eNB') and ran_lane == request_lane
-                        and ran_lane not in conflicts and proof.get('reason') != 'Conflicting node evidence'
-                        and (not proof.get('declaration') or lane == ran_lane)
-                        and cache[keys['target' if side == 'source' else 'source']][0] != ran_lane):
-                    lane, label = ran_lane, ran_label
-                    proof = {**ran_proof, 'status': 'observed', 'evidence': {
-                        'basis': 'NGAP PDU Session Resource Setup tunnel',
-                        'messageId': response['id'], 'fieldId': field_id,
-                        'frame': response['frames'][0], 'peerFrame': request['frames'][0],
-                    }}
-                    message['direction'] = 'uplink' if side == 'source' else 'downlink'
+                        and ran_lane not in conflicts):
+                    if side == ran_side:
+                        evidence = {'basis': 'NGAP PDU Session Resource Setup tunnel',
+                                    'messageId': response['id'], 'fieldId': field_id,
+                                    'frame': response['frames'][0], 'peerFrame': request['frames'][0]}
+                        other = 'target' if side == 'source' else 'source'
+                        if (proof.get('reason') == 'Conflicting node evidence'
+                                or (proof.get('declaration') and lane != ran_lane)
+                                or cache[keys[other]][0] == ran_lane):
+                            lane, label = key, message_sockets[side]['label']
+                            proof = {'status': 'observed', 'role': ran_role, 'evidence': evidence,
+                                     'reason': 'Conflicting node evidence'}
+                        else:
+                            lane, label = ran_lane, ran_label
+                            proof = {**ran_proof, 'status': 'observed', 'evidence': evidence}
+                        message['direction'] = 'uplink' if side == 'source' else 'downlink'
+                    elif lane == ran_lane:
+                        lane, label = key, message_sockets[side]['label']
+                        proof = {'status': 'unresolved', 'reason': 'Conflicting node evidence'}
             identity_claims = diameter_peers.get(key, {})
             if len(identity_claims) == 1:
                 ((host, realm), identity_evidence), = identity_claims.items()
