@@ -631,8 +631,12 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
                 : step.protocol === 'PFCP' && node.observedSocket ? ' · PFCP Node ID unresolved'
                   : step.protocol === 'X2AP' && node.role === 'eNB' ? ' · Global eNB ID unresolved'
                     : step.protocol === 'XNAP' && node.role ? ' · Global NG-RAN Node ID unresolved' : ''}
-              {node.roleEvidence && <> · {node.role} · {node.roleEvidence.basis} · frame {node.roleEvidence.frame}
-                {node.roleEvidence.peerFrame !== undefined ? ', ' + node.roleEvidence.peerFrame : ''}</>}
+              {node.roleEvidence && <> · {node.role} · {node.roleEvidence.basis}
+                {node.roleEvidence.downlink
+                  ? <> · uplink frames {node.roleEvidence.peerFrame}, {node.roleEvidence.frame}
+                    {' · downlink frames '}{node.roleEvidence.downlink.frame}, {node.roleEvidence.downlink.peerFrame}</>
+                  : <> · frame {node.roleEvidence.frame}{node.roleEvidence.peerFrame !== undefined ? ', ' + node.roleEvidence.peerFrame : ''}</>}
+              </>}
               {node.declaration ? ' · ' + node.declaration.filename : ''}{node.reason === 'Transport endpoints unavailable' ? ' · Device instance unknown' : node.reason ? ' · ' + node.reason : ''}
             </div>)}
           {capture.sipParticipants?.caller && <div>SIP From · {capture.sipParticipants.caller}</div>}
