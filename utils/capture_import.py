@@ -963,7 +963,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         # The message establishes roles for this observation only.
                         meta['_logicalRoles'] = local_roles
                         meta['_logicalRoleReason'] = 'SCTP association unavailable'
-                    if ((association or name == 'sctp' or proto in adaptation_messages)
+                    if ((association or name in ('sctp', 'ngap', 's1ap', 'f1ap', 'e1ap')
+                         or proto in adaptation_messages)
                             and all(len(items) == 1 for items in port_fields + addresses)
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
@@ -1702,9 +1703,12 @@ def _diameter_sctp_payload(proto, chunks):
 
 def _sctp_association(transport, location):
     if transport is not None and transport.get('name') == 'sctp':
-        index = field(transport, 'sctp.assoc_index')
+        indexes = fields(transport, 'sctp.assoc_index')
+        if len(indexes) != 1:
+            return None
+        index = indexes[0].get('show', '')
         # Wireshark exposes the unsigned value 65535 for disabled or missing indexes.
-        if index.isascii() and index.isdecimal() and int(index) < 65535:
+        if re.fullmatch(r'[0-9]{1,5}', index) and int(index) < 65535:
             section = location.get('sectionNumber', '')
             interface = location['interfaceId']
             return {'index': index, 'section': section, 'interfaceId': interface,
