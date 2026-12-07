@@ -38,10 +38,10 @@ def m2pa_24bit_sccp_matches(raw, mtp3, sccp, start, end):
             or header[:4] != bytes((1, 0, 11, 1)) or int.from_bytes(header[4:8], 'big') != end - m2pa_start):
         return False
     label = raw[routing_start:start]
-    # The method only recovers the shared point codes. An alternate label
-    # boundary with a valid envelope is incompatible with automatic recovery.
-    if (label[0] & 0x0f != 3 or not _complete_unitdata(raw[start:end])
-            or _complete_unitdata(raw[routing_start + 6:end])):
+    # Q.713 Table 1 assigns SCCP types 1 through 20. A plausible message
+    # type at either shorter routing-label boundary leaves the width unresolved.
+    if (label[0] & 0x0f != 3 or any(1 <= type_code <= 20 for type_code in label[5:7])
+            or not _complete_unitdata(raw[start:end])):
         return False
     layout = (('mtp3.dpc', 1), ('mtp3.opc', 4))
     for name, offset in layout:
