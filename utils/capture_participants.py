@@ -2051,6 +2051,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     cache[key] = (lane, label, proof)
                 elif conflict:
                     lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
+                    if message['protocol'] == 'PFCP' and evidence:
+                        # A disputed instance does not invalidate the observed PFCP function.
+                        label = role
+                        proof = {'status': 'observed', 'role': role, 'evidence': evidence}
                     cache[key] = (lane, label, {**proof, 'reason': 'Conflicting node evidence'})
                 elif declared:
                     identity, name, _ = declared

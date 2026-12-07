@@ -48,6 +48,49 @@ class CaptureNodeTests(unittest.TestCase):
             index = json.loads((output / "index.json").read_bytes())
         return [row["nodeParticipants"] for row in index["messages"]]
 
+    def test_pfcp_instance_conflict_retains_unambiguous_wire_function(self):
+        def association_setup(frame, feature):
+            feature_ie = f'<field><field name="pfcp.ie_type" show="{feature}"/></field>' if feature else ""
+            return f"""<packet>
+              <proto name="frame"><field name="frame.number" show="{frame}"/></proto>
+              <proto name="ip">
+                <field name="ip.src" show="192.0.2.1"/>
+                <field name="ip.dst" show="192.0.2.2"/>
+              </proto>
+              <proto name="udp">
+                <field name="udp.srcport" show="31001"/>
+                <field name="udp.dstport" show="32002"/>
+              </proto>
+              <proto name="pfcp">
+                <field name="pfcp.version" show="1"/>
+                <field name="pfcp.msg_type" show="5"/>
+                <field name="pfcp.seqno" show="{frame}"/>
+                {feature_ie}
+              </proto>
+            </packet>"""
+
+        config = parse_node_config({
+            "filename": "topology.json",
+            "text": json.dumps({"version": 1, "nodes": [
+                {"id": instance, "name": instance, "role": "SMF", "endpoints": [
+                    {"address": "192.0.2.1", "port": 31001, "transport": "UDP", "protocol": "PFCP"},
+                ]} for instance in ("smf-one", "smf-two")
+            ]}),
+        })
+        for features, expected in (((89,), "PFCP CP function"), ((None,), None), ((89, 43), None)):
+            with self.subTest(features=features):
+                packets = [association_setup(frame, feature) for frame, feature in enumerate(features, 1)]
+                for row in self.decode(*packets, node_config=config):
+                    source = row["source"]
+                    self.assertEqual(source["reason"], "Conflicting node evidence")
+                    self.assertEqual(source.get("role"), expected)
+                    self.assertNotIn("declaration", source)
+                    self.assertEqual(source["observedSocket"]["label"], "192.0.2.1:31001")
+                    if expected:
+                        self.assertEqual(source["status"], "observed")
+                        self.assertEqual(source["evidence"]["basis"], "PFCP CP Function Features IE")
+                        self.assertEqual(source["evidence"]["frame"], 1)
+
     def test_role_evidence_stays_with_its_association_and_vlan(self):
         for protocol, setup, roles in (
             ("f1ap", "F1SetupRequest", ("gNB-DU", "gNB-CU")),
