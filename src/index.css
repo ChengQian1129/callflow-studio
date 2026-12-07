@@ -535,6 +535,19 @@ textarea:focus-visible {
 }
 .studio-scope-icon { display: grid; width: 100%; height: 100%; place-items: center; }
 .studio-flow-scope .lg-tab[aria-checked="true"] { color: #15529a; }
+.studio-glass-action.lg-button {
+  --lg-fill: #205dc4;
+  --lg-ring: #3269ba;
+  --lg-foreground: #23354d;
+  font-weight: 500;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .studio-glass-action.lg-button {
+    --lg-glass: #fff;
+    --lg-filter: none !important;
+    --lg-blur: 0px;
+  }
+}
 /* Keep the real labels above the moving lens and remove its optical label copy. */
 .studio-flow-scope .lg-segmented .lg-tab-lensed { opacity: 0; }
 .studio-flow-scope .lg-segmented .lg-tab-labels:not(.lg-tab-lensed) {

@@ -1,4 +1,5 @@
 import WorkspaceDialog from './WorkspaceDialog';
+import StudioActionButton from './StudioActionButton';
 import { SegmentedControl } from 'glisse';
 import { desktopEnvironment } from '../utils/desktopEnvironment';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -572,6 +573,7 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
     ? { stepId: review.focusId, fieldId: review.fieldId, revision: 1, inspect: true } : undefined, [review]);
   const canShowNearby = Boolean(review && review.steps.length > review.exchangeIds.length);
   const showGlassScope = canShowNearby && Boolean(desktopEnvironment()?.openFileMenu);
+  const ReviewPrimaryButton = review ? StudioActionButton : 'button';
   const selectableReview = review?.exchangeIds.filter(id => !included.has(id) && !selected.has(id)) ?? [];
   const resultButton = (result: CaptureSessionResult, label: string) => <button type="button" className={MESSAGE_LINK}
     disabled={busy} onClick={event => void openPreview({ id: result.messageId }, event.currentTarget, result.fieldId)}
@@ -985,16 +987,16 @@ export default function CaptureImportDialog({ open = true, onExited, onClose, on
         {!review && <button type="button" className={BUTTON} disabled={busy && ready} onClick={requestClose}>Close</button>}
         {!review && !source && taskId && (job || !busy) &&
           <button type="button" className={BUTTON} disabled={busy && ready} onClick={cancelTask}>Cancel import</button>}
-        {review && <button type="button" className={BUTTON} disabled={busy || !selectableReview.length}
-          onClick={() => addToSelection(selectableReview)}>{review.exchangeIds.length > 1 ? 'Select exchange' : 'Select message'}</button>}
+        {review && <StudioActionButton className={BUTTON} disabled={busy || !selectableReview.length}
+          onClick={() => addToSelection(selectableReview)}>{review.exchangeIds.length > 1 ? 'Select exchange' : 'Select message'}</StudioActionButton>}
         {ready && !source && !review && !!descriptionLimit && (view === 'messages' || selected.size > 0) && <button type="button" className={BUTTON}
           title={selected.size ? 'Review descriptions for the selected observations in a new draft'
             : descriptionFilters ? 'Review descriptions for the filtered observations in a new draft'
             : 'Review descriptions for this capture in a new draft'}
           disabled={busy || !descriptionCount || descriptionCount > descriptionLimit} onClick={() => void confirmImport(true)}>{view === 'sessions' ? 'Generate for selection' : 'Generate descriptions'}</button>}
-        {ready ? <button type="button" disabled={busy || !selected.size} onClick={() => void confirmImport()} className={PRIMARY}>
+        {ready ? <ReviewPrimaryButton type="button" {...(review && { primary: true })} disabled={busy || !selected.size} onClick={() => void confirmImport()} className={PRIMARY}>
           {source ? (busy ? 'Adding…' : 'Add to Case') : (busy ? 'Creating draft…' : 'Create new draft')}
-        </button> : source ? (error && <button type="button" className={BUTTON} onClick={() => setRetry(value => value + 1)}>Retry</button>)
+        </ReviewPrimaryButton> : source ? (error && <button type="button" className={BUTTON} onClick={() => setRetry(value => value + 1)}>Retry</button>)
           : isDecoding(job) || (taskId && (statusUnknown || (!job && !file))) ?
             <button type="button" disabled={busy} onClick={() => void checkTask(taskId)} className={PRIMARY}>Check import status</button>
           : <button type="button" disabled={(!file && !retryDecode) || !capabilities?.available || busy} onClick={start} className={PRIMARY}>

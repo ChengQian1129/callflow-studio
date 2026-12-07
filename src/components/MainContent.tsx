@@ -15,6 +15,7 @@ import {
   useId,
 } from 'react';
 import { ArrowLeft, Check, ChevronDown, ClipboardList, FileText, FolderOpen, GripVertical, LayoutGrid, Maximize2, Monitor, PanelLeft, PanelRight, RotateCcw, Undo2, Redo2, Upload, X } from 'lucide-react';
+import StudioActionButton from './StudioActionButton';
 import clsx from 'clsx';
 import RetainedMode from './RetainedMode';
 import WorkspaceLoading from './WorkspaceLoading';
@@ -4318,16 +4319,16 @@ const handleAppendPreviewToActiveDraft = async (entry: AIPreviewEntry) => {
                           <h1>Start a Case</h1>
                           <p>{isAuthenticated ? 'Import a PCAP or PCAPNG file, open a saved Case, or start with a blank flow.' : 'Sign in to import a capture or open a saved Case. You can also build a blank flow locally.'}</p>
                           <div className="studio-start-actions">
-                            <button type="button" disabled={!isAuthenticated} title={!isAuthenticated ? 'Sign in required' : undefined}
+                            <StudioActionButton primary disabled={!isAuthenticated} title={!isAuthenticated ? 'Sign in required' : undefined}
                               onClick={event => caseActionsRef.current?.openCaptureImport(event.currentTarget)}
                               className="workspace-button workspace-button--primary">
                               <Upload className="h-4 w-4" aria-hidden="true" />Import PCAP
-                            </button>
-                            <button type="button" disabled={!isAuthenticated} title={!isAuthenticated ? 'Sign in required' : undefined}
+                            </StudioActionButton>
+                            <StudioActionButton disabled={!isAuthenticated} title={!isAuthenticated ? 'Sign in required' : undefined}
                               onClick={event => caseActionsRef.current?.openMyCases(event.currentTarget)}
                               className="workspace-button">
                               <FolderOpen className="h-4 w-4" aria-hidden="true" />Open existing Case
-                            </button>
+                            </StudioActionButton>
                           </div>
                           <button type="button" className="workspace-button workspace-button--ghost" onClick={() => {
                             setBuildFocusMode('split');
