@@ -906,7 +906,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         # The message establishes roles for this observation only.
                         meta['_logicalRoles'] = local_roles
                         meta['_logicalRoleReason'] = 'SCTP association unavailable'
-                    if ((association or name == 'sctp' or proto in adaptation_messages)
+                    if ((association or name in ('sctp', 'ngap', 's1ap', 'f1ap', 'e1ap')
+                         or proto in adaptation_messages)
                             and all(len(items) == 1 for items in port_fields + addresses)
                             and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
                                     and 1 <= int(items[0].get('show')) <= 65535 for items in port_fields)):
