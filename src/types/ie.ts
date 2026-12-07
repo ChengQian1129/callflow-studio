@@ -294,6 +294,7 @@ export interface MessageStep extends StepBase {
             evidence?: { basis: string; messageId: string; frame: number; peerFrame?: number } | null;
             roleEvidence?: { basis: string; messageId: string; frame: number; peerFrame?: number };
             observedIdentity?: { host: string; realm: string };
+            observedSocket?: { label: string; transport: string; fieldIds: [string, string] };
             procedureRole?: { name: string; fieldId: string };
             declaration?: { filename: string; sha256: string; id: string };
         }>;

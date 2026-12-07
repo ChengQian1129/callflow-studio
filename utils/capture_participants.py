@@ -919,6 +919,36 @@ def _header_participants(network, namespace, node_ids):
     return (namespace, sides) if any(sides) else None
 
 
+def observed_transport_sockets(layers, transport, node_ids):
+    networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
+    transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
+    if len(networks) != 1 or len(transports) != 1 or transports[0] is not transport:
+        return None
+    network, = networks
+    protocol = transport.get('name')
+    if layers.index(network) >= layers.index(transport):
+        return None
+    sockets = []
+    for side in ('src', 'dst'):
+        addresses = fields(network, f'{network.get("name")}.{side}')
+        ports = fields(transport, f'{protocol}.{side}port')
+        if len(addresses) != 1 or len(ports) != 1:
+            return None
+        address_field, = addresses
+        port_field, = ports
+        try:
+            address = ip_address(address_field.get('show', ''))
+        except ValueError:
+            return None
+        port = port_field.get('show', '')
+        if address.is_unspecified or address.is_multicast or not re.fullmatch(r'[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
+            return None
+        host = f'[{address}]' if address.version == 6 else str(address)
+        sockets.append({'label': f'{host}:{port}', 'transport': protocol.upper(),
+                        'fieldIds': [node_ids[address_field], node_ids[port_field]]})
+    return sockets
+
+
 def zigbee_participants(proto, protos, node_ids):
     name = proto.get('name')
     if name == 'wpan':
@@ -1750,7 +1780,14 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 conflict = len(matches) > 1 or len(combined_roles) > 1 or len(diameter_claims) > 1
                 if conflict:
                     lane, label, proof = observed_sockets.get(key, (key, None, {'status': 'unresolved'}))
-                    cache[key] = (lane, label, {**proof, 'reason': 'Conflicting node evidence'})
+                    proof = {**proof, 'reason': 'Conflicting node evidence'}
+                    if hosts and len(matches) > 1 and len(roles) <= 1 and len(diameter_claims) == 1:
+                        # Conflicting display aliases do not invalidate on-wire Diameter evidence.
+                        ((host, realm), witness), = diameter_claims.items()
+                        proof.update(evidence=witness, observedIdentity={'host': host, 'realm': realm})
+                        if role:
+                            proof.update(role=role, roleEvidence=evidence)
+                    cache[key] = (lane, label, proof)
                 elif declared:
                     identity, name, _ = declared
                     # A hosts name is an endpoint alias. Only topology IDs can join sockets.
@@ -1778,8 +1815,9 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                         if evidence:
                             proof['roleEvidence'] = evidence
                 elif diameter_claims:
-                    ((host, _realm), witness), = diameter_claims.items()
-                    proof = {'status': 'observed', 'evidence': witness}
+                    ((host, realm), witness), = diameter_claims.items()
+                    proof = {'status': 'observed', 'evidence': witness,
+                             'observedIdentity': {'host': host, 'realm': realm}}
                     if role:
                         proof.update(role=role, roleEvidence=evidence)
                     cache[key] = (key, host, proof)
@@ -1812,6 +1850,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         projected = {}
         procedure_roles = message.pop('_ranPeerProcedureRoles', {})
         point_codes = message.pop('_ss7PointCodes', {})
+        diameter_sockets = message.pop('_diameterObservedSockets', {})
         for side, key in keys.items():
             lane, label, proof = cache[key]
             candidates = access_socket_lanes.get(control_socket_paths.get((message['id'], side)), ())
@@ -1824,6 +1863,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'evidence': radio_witness}
             if key in observed_sockets and side in procedure_roles:
                 proof = {**proof, 'procedureRole': procedure_roles[side]}
+            if side in diameter_sockets:
+                proof = {**proof, 'observedSocket': diameter_sockets[side]}
             if (message['protocol'] in ('SCTP', 'M2PA', 'M2UA', 'M3UA') and proof['status'] == 'observed'
                     and (field_id := message.get('_peerSocketFields', {}).get(side))):
                 proof = {**proof, 'evidence': {**proof['evidence'], 'fieldId': field_id,

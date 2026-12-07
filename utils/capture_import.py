@@ -65,7 +65,7 @@ from utils.capture_participants import (
     ethernet_participants, f1u_observation, gtpv2_control_header, gtpv2_control_role,
     icmp_participants, icmp_query_observation, icmp_quoted_endpoints,
     ip_control_participants, link_icmp_queries, link_sctp_address_changes,
-    ngap_roles, parse_node_config, resolve_participants, s1ap_roles,
+    ngap_roles, observed_transport_sockets, parse_node_config, resolve_participants, s1ap_roles,
     ran_peer_procedure_roles, split_ran_roles, ss7_message_carrier, ss7_point_codes, vxlan_context, vxlan_participants,
     xn_handover_observation, zigbee_participants,
 )
@@ -820,13 +820,10 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                             direct = _diameter_sctp_reassembly(proto, physical_transport, frame, path,
                                                                prior_diameter_fragments)
                     diameter_association = _sctp_association(physical_transport, locators) if direct else None
-                    ports = [fields(physical_transport, f'{transport_name}.{side}port') for side in ('src', 'dst')]
-                    addresses = [fields(networks[0], f'{networks[0].get("name")}.{side}') for side in ('src', 'dst')]
-                    if (direct and all(len(items) == 1 for items in ports + addresses)
-                            and all(re.fullmatch(r'[0-9]{1,5}', items[0].get('show', ''))
-                                    and 1 <= int(items[0].get('show')) <= 65535 for items in ports)):
+                    if direct and (sockets := observed_transport_sockets(protos[:index], physical_transport, node_ids)):
+                        meta['_diameterObservedSockets'] = dict(zip(('source', 'target'), sockets))
                         meta['_peerSocketFields'] = dict(zip(('source', 'target'),
-                            (node_ids[items[0]] for items in ports)))
+                            (socket['fieldIds'][1] for socket in sockets)))
                         if diameter_association:
                             meta['_diameterAssociation'] = diameter_association
                         if ((transport_name == 'tcp' or diameter_association)

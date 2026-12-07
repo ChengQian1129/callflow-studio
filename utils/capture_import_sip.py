@@ -1,9 +1,9 @@
 """SIP transaction observations extracted from one decoded capture."""
-from ipaddress import ip_address
 from collections import defaultdict
 import re
 
 from lab_capture import field, fields
+from utils.capture_participants import observed_transport_sockets
 
 
 def sip_message_sockets(proto, layers, transport, node_ids):
@@ -12,33 +12,9 @@ def sip_message_sockets(proto, layers, transport, node_ids):
     is_request = len(methods) == 1 and bool(methods[0]) and not statuses
     if not is_request and (methods or len(statuses) != 1 or not re.fullmatch(r'[1-6][0-9]{2}', statuses[0])):
         return None
-    networks = [layer for layer in layers if layer.get('name') in ('ip', 'ipv6')]
-    transports = [layer for layer in layers if layer.get('name') in ('tcp', 'udp', 'sctp')]
-    if len(networks) != 1 or len(transports) != 1 or transports[0] is not transport:
-        return None
-    network, = networks
-    protocol = transport.get('name')
-    if protocol not in ('tcp', 'udp', 'sctp') or layers.index(network) >= layers.index(transport):
-        return None
-    sockets = []
-    for side in ('src', 'dst'):
-        addresses = fields(network, f'{network.get("name")}.{side}')
-        ports = fields(transport, f'{protocol}.{side}port')
-        if len(addresses) != 1 or len(ports) != 1:
-            return None
-        address_field, = addresses
-        port_field, = ports
-        try:
-            address = ip_address(address_field.get('show', ''))
-        except ValueError:
-            return None
-        port = port_field.get('show', '')
-        if address.is_unspecified or address.is_multicast or not re.fullmatch(r'[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
-            return None
-        host = f'[{address}]' if address.version == 6 else str(address)
-        sockets.append({'label': f'{host}:{port}', 'transport': protocol.upper(),
-                        'fieldIds': [node_ids[address_field], node_ids[port_field]]})
-    return (None if is_request else statuses[0]), sockets
+    if sockets := observed_transport_sockets(layers, transport, node_ids):
+        return (None if is_request else statuses[0]), sockets
+    return None
 
 
 def via_hops(proto):

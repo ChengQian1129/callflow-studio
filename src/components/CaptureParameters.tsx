@@ -614,10 +614,14 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
         {capture.radioBearer && <p className="mt-3 break-words text-xs text-slate-700">{radioBearerLabel(capture.radioBearer)}</p>}
         {capture.nodeParticipants && <div className="mt-3 space-y-1 break-words text-xs text-slate-600">
           {Object.values(capture.nodeParticipants).map((node, index) =>
-            (node.evidence || node.declaration || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
+            (node.evidence || node.declaration || node.observedSocket || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
               {node.reason === 'Transport endpoints unavailable' ? node.role || node.label : node.label}
-              {node.observedIdentity && node.observedIdentity.host !== node.label && ' · ' + node.observedIdentity.host}
+              {node.observedIdentity && node.observedIdentity.host !== node.label
+                && (node.declaration || node.label === node.observedSocket?.label)
+                && ' · ' + node.observedIdentity.host}
               {node.roleEvidence && node.role && ' · ' + node.role}
+              {node.observedSocket && node.observedSocket.label !== node.label
+                && <> · {fieldLink(node.observedSocket.transport + ' ' + node.observedSocket.label, node.observedSocket.fieldIds[1])}</>}
               {node.evidence ? ' · ' + node.evidence.basis + ' · frame ' + node.evidence.frame : ''}
               {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
               {node.evidence?.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}
