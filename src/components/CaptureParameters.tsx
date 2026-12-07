@@ -614,18 +614,24 @@ export function CaptureParametersView({ step: inputStep, fullDecode, onFullDecod
         {capture.radioBearer && <p className="mt-3 break-words text-xs text-slate-700">{radioBearerLabel(capture.radioBearer)}</p>}
         {capture.nodeParticipants && <div className="mt-3 space-y-1 break-words text-xs text-slate-600">
           {Object.values(capture.nodeParticipants).map((node, index) =>
-            (node.evidence || node.declaration || node.observedSocket || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
+            (node.evidence || node.observedSocket || node.declaration || isNrRadio && node.reason || node.reason === 'Conflicting node evidence') && <div key={index}>
               {node.reason === 'Transport endpoints unavailable' ? node.role || node.label : node.label}
-              {node.observedIdentity && node.observedIdentity.host !== node.label
-                && (node.declaration || node.label === node.observedSocket?.label)
-                && ' · ' + node.observedIdentity.host}
-              {node.roleEvidence && node.role && ' · ' + node.role}
-              {node.observedSocket && node.observedSocket.label !== node.label
-                && <> · {fieldLink(node.observedSocket.transport + ' ' + node.observedSocket.label, node.observedSocket.fieldIds[1])}</>}
-              {node.evidence ? ' · ' + node.evidence.basis + ' · frame ' + node.evidence.frame : ''}
+              {node.observedIdentity && node.observedIdentity.host !== node.label && ' · ' + node.observedIdentity.host}
+              {node.evidence && <> · {node.evidence.basis}
+                {node.evidence.downlink
+                  ? <> · uplink frames {node.evidence.peerFrame}, {node.evidence.frame}
+                    {' · downlink frames '}{node.evidence.downlink.frame}, {node.evidence.downlink.peerFrame}</>
+                  : <> · frame {node.evidence.frame}{node.evidence.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}</>}
+              </>}
               {node.procedureRole ? ' · ' + node.procedureRole.name : ''}
-              {node.evidence?.peerFrame !== undefined ? ', ' + node.evidence.peerFrame : ''}
-              {node.roleEvidence && <> · {node.roleEvidence.basis} · frame {node.roleEvidence.frame}
+              {node.observedSocket && node.observedSocket.label !== node.label
+                ? <> · {fieldLink(node.observedSocket.transport + (node.observedSocket.carrier ? ' carrier ' : ' ') + node.observedSocket.label, node.observedSocket.fieldIds[1])}</> : ''}
+              {node.observedNodeId
+                ? ' · ' + (node.observedNodeId.kind || 'PFCP Node ID') + ' ' + node.observedNodeId.value + ' · frame ' + node.observedNodeId.frame
+                : step.protocol === 'PFCP' && node.observedSocket ? ' · PFCP Node ID unresolved'
+                  : step.protocol === 'X2AP' && node.role === 'eNB' ? ' · Global eNB ID unresolved'
+                    : step.protocol === 'XNAP' && node.role ? ' · Global NG-RAN Node ID unresolved' : ''}
+              {node.roleEvidence && <> · {node.role} · {node.roleEvidence.basis} · frame {node.roleEvidence.frame}
                 {node.roleEvidence.peerFrame !== undefined ? ', ' + node.roleEvidence.peerFrame : ''}</>}
               {node.declaration ? ' · ' + node.declaration.filename : ''}{node.reason === 'Transport endpoints unavailable' ? ' · Device instance unknown' : node.reason ? ' · ' + node.reason : ''}
             </div>)}

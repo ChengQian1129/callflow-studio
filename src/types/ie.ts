@@ -184,7 +184,7 @@ type CaptureParticipantWitness = {
     id: string; label: string; frame: number; messageId: string;
 };
 
-type CaptureObservedSocket = { label: string; transport: string; fieldIds: string[] };
+type CaptureObservedSocket = { label: string; transport: string; fieldIds: string[]; carrier?: boolean };
 
 export type CapturedRadioBearer = {
     direction: 'uplink' | 'downlink' | 'unknown';
@@ -291,11 +291,15 @@ export interface MessageStep extends StepBase {
         nodeParticipants?: Record<'source' | 'target', {
             id: string; label: string; role?: string | null; status: 'observed' | 'declared' | 'unresolved';
             reason?: string;
-            evidence?: { basis: string; messageId: string; frame: number; peerFrame?: number } | null;
+            evidence?: {
+                basis: string; messageId: string; frame: number; peerFrame?: number; fieldId?: string;
+                downlink?: { messageId: string; frame: number; peerFrame: number; fieldId: string };
+            } | null;
             roleEvidence?: { basis: string; messageId: string; frame: number; peerFrame?: number };
             observedIdentity?: { host: string; realm: string };
-            observedSocket?: { label: string; transport: string; fieldIds: [string, string] };
             procedureRole?: { name: string; fieldId: string };
+            observedSocket?: CaptureObservedSocket;
+            observedNodeId?: { value: string; fieldId: string; messageId: string; frame: number; kind?: 'Global eNB ID' | 'Global NG-RAN Node ID' };
             declaration?: { filename: string; sha256: string; id: string };
         }>;
         icmpQueryPeer?: { messageId: string; frame: number; kind: 'request' | 'reply' };

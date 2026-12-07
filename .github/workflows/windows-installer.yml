@@ -1,0 +1,75 @@
+name: Windows installer
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-installer.yml'
+      - 'scripts/desktop/installer/**'
+  push:
+    branches: [main, prepare/windows-preview]
+    paths:
+      - '.github/workflows/windows-installer.yml'
+      - 'scripts/desktop/installer/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: Install and uninstall a fixture payload
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the installer lifecycle
+        shell: pwsh
+        run: |
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path -LiteralPath $makensis)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python -B scripts/desktop/installer/smoke_windows_installer.py --makensis $makensis
+
+  desktop-setup:
+    name: Install and open the packaged Studio
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $qa = Join-Path $env:RUNNER_TEMP 'callflow-setup'
+          New-Item -ItemType Directory $qa | Out-Null
+          npm ci
+          node node_modules/typescript/bin/tsc
+          node scripts/build_studio_frontend.mjs "$qa/frontend"
+          npm install --prefix "$qa/tools" --no-save playwright-core@1.58.2
+          python -m pip install -r requirements.txt --only-binary=:all: --target "$qa/packages" --report "$qa/python-install.json"
+
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path -LiteralPath $makensis)) { choco install nsis --yes --no-progress }
+          $electron = "$qa/electron.zip"
+          Invoke-WebRequest 'https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip' -OutFile $electron
+          $decoder = "$qa/wireshark.exe"
+          Invoke-WebRequest 'https://www.wireshark.org/download/win64/all-versions/Wireshark-4.6.9-x64.exe' -OutFile $decoder
+          if ((Get-FileHash $decoder).Hash -ine 'bf9b5ce8a89f244c376a9b1a946276eaa06463dde3e33069a34d7f102f5878cf') {
+            throw 'Unexpected Wireshark installer checksum'
+          }
+          7z x $decoder "-o$qa/decoder" -y -bso0 -bsp0 '-x!$PLUGINSDIR' '-x!$TEMP' '-x!uninstall.exe' '-x!npcap*.exe' '-x!USBPcap*.exe'
+
+          python -B scripts/package_windows_studio.py --frontend "$qa/frontend" --python-home $env:pythonLocation --packages "$qa/packages" --install-report "$qa/python-install.json" --decoder "$qa/decoder" --electron-zip $electron --project-license LICENSE --out "$qa/CallflowStudio" --makensis $makensis --installer-version 0.1.0 --installer-only --omit-message-catalog
+          python -B scripts/desktop/installer/smoke_packaged_studio.py "$qa/CallflowStudio-Setup.exe" "$qa/tools/node_modules/playwright-core/index.mjs"
