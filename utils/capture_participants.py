@@ -1439,12 +1439,14 @@ def _observed_host_alias(rules, port):
 DIAMETER_PEER_PURPOSES = {
     ('0', '257'): 'Capability',
     ('16777251', '318'): 'Authentication',
+    ('16777216', '300'): 'UserAuthorization',
     ('16777216', '301'): 'ServerAssignment',
     ('16777216', '302'): 'LocationQuery',
     ('16777216', '303'): 'MultimediaAuthentication',
 }
 DIAMETER_ROLE_EVIDENCE = {
     'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
+    'UserAuthorization': ('I-CSCF', 'HSS', 'Diameter Cx User Authorization'),
     'ServerAssignment': ('S-CSCF', 'HSS', 'Diameter Cx Server Assignment'),
     'LocationQuery': ('I-CSCF', 'HSS', 'Diameter Cx Location Query'),
     'MultimediaAuthentication': ('S-CSCF', 'HSS', 'Diameter Cx Multimedia Authentication'),
@@ -1461,8 +1463,23 @@ def diameter_peer_message(proto, node_ids):
     if purpose is None or unique('version') != '0x01':
         return None
     request = unique('flags.request')
-    if request not in ('True', 'False') or (request == 'False' and unique('Result-Code') != '2001'):
+    if request not in ('True', 'False'):
         return None
+    avps = proto.findall('field[@name="diameter.avp"]')
+    if request == 'False':
+        standard_result = fields(proto, 'diameter.Result-Code')
+        experimental_result = fields(proto, 'diameter.Experimental-Result-Code')
+        if purpose == 'UserAuthorization' and experimental_result:
+            # TS 29.229 V17.3.0 §§6.1.2 and 6.2.1.1–2.
+            groups = [group for avp in avps for group in avp.findall('field[@name="diameter.Experimental-Result"]')]
+            if (standard_result or len(groups) != 1 or len(experimental_result) != 1
+                    or fields(groups[0], 'diameter.Experimental-Result-Code') != experimental_result
+                    or [node.get('show') for node in fields(groups[0], 'diameter.Vendor-Id')] != ['10415']
+                    or experimental_result[0].get('show') not in ('2001', '2002')):
+                return None
+        elif unique('Result-Code') != '2001' or (purpose == 'UserAuthorization'
+                and fields(proto, 'diameter.Experimental-Result')):
+            return None
     hop, end = unique('hopbyhopid'), unique('endtoendid')
     if not all(re.fullmatch(r'0x[0-9a-f]{8}', value, re.IGNORECASE) for value in (hop, end)):
         return None
@@ -1501,14 +1518,24 @@ def diameter_peer_message(proto, node_ids):
             if not matching:
                 return None
         field_id = node_ids[matching[0]]
+    elif purpose == 'UserAuthorization':
+        # TS 29.228 V19.2.0 §6.1.1 and TS 29.229 V17.3.0 §§6.1.1–2.
+        names = ('Public-Identity', 'Visited-Network-Identifier') if request == 'True' else (
+            'Server-Name', 'Server-Capabilities')
+        matching = [node for avp in avps for name in names
+                    for node in avp.findall(f'field[@name="diameter.{name}"]')]
+        if (not matching or (request == 'True' and len(matching) != 2)
+                or len({node.get('name') for node in matching}) != len(matching)):
+            return None
+        field_id = node_ids[matching[0]]
     elif purpose == 'MultimediaAuthentication':
         # TS 29.228 clause 6.3. Require the IMS authentication data at
         # the upper AVP level on both sides of the successful exchange.
         if fields(proto, 'diameter.Experimental-Result-Code'):
             return None
         matching = [avp for avp in proto.findall('field[@name="diameter.avp"]')
-                    if field(avp, 'diameter.avp.code') == '612'
-                    and field(avp, 'diameter.avp.vendorId') == '10415']
+                    if [node.get('show') for node in avp.findall('field[@name="diameter.avp.code"]')] == ['612']
+                    and [node.get('show') for node in avp.findall('field[@name="diameter.avp.vendorId"]')] == ['10415']]
         if not matching or (request == 'True' and not unique('Server-Name')):
             return None
         field_id = node_ids[matching[0]]
