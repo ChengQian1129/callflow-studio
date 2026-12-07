@@ -338,6 +338,18 @@ def _json_chunks(encoder, value):
     yield ']}'
 
 
+def _replace_record(source, destination):
+    for attempt in range(7):
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError as error:
+            # Windows readers can briefly hold the old job record open.
+            if destination.name != 'job.json' or getattr(error, 'winerror', None) not in (5, 32) or attempt == 6:
+                raise
+            time.sleep(.01 * (attempt + 1))
+
+
 def _json_write(path, value, max_bytes=None, *, unpublished=False):
     temp = path if unpublished else path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
     size = 0
@@ -358,15 +370,7 @@ def _json_write(path, value, max_bytes=None, *, unpublished=False):
         if unpublished:
             complete = True
             return size
-        for attempt in range(7):
-            try:
-                os.replace(temp, path)
-                break
-            except PermissionError as error:
-                # Windows readers can briefly hold the old job record open.
-                if path.name != 'job.json' or getattr(error, 'winerror', None) not in (5, 32) or attempt == 6:
-                    raise
-                time.sleep(.01 * (attempt + 1))
+        _replace_record(temp, path)
         return size
     finally:
         if not complete:
@@ -2331,6 +2335,9 @@ class CaptureImportStore:
 
     def _run(self, owner, identity, attempt):
         directory = self.directory(owner, identity)
+        state_file = directory / 'job.json'
+        storage_failure = directory / 'decode-storage-failure.json'
+        reserved_failure = False
         result_directory = directory / ('decoded-' + attempt)
         decoded = result_directory / 'decoded.pdml'
         process = None
@@ -2360,8 +2367,11 @@ class CaptureImportStore:
                 data = self.read(owner, identity)
                 if data['state'] == 'cancelled' or data.get('attempt') != attempt:
                     return
+                # Allocate a terminal record before decoder output can fill the volume.
+                _json_write(storage_failure, {**data, 'state': 'failed', 'error': DECODE_STORAGE_ERROR})
+                reserved_failure = True
                 data['state'] = 'decoding'
-                _json_write(directory / 'job.json', data)
+                _json_write(state_file, data)
             timing_mark('decodingStateWritten')
             self._prune_attempts(directory, data.get('resultDirectory'))
             result_directory.mkdir()
@@ -2502,7 +2512,7 @@ class CaptureImportStore:
                             data.update(decoderProfile='auto', decoderProfiles=selected_profiles)
                         elif profile_digest:
                             data['decoderProfileSha256'] = profile_digest
-                    _json_write(directory / 'job.json', data)
+                    _json_write(state_file, data)
         except Exception as exc:
             if isinstance(exc, OSError) and exc.errno == ENOSPC:
                 exc = CaptureImportError(DECODE_STORAGE_ERROR)
@@ -2519,13 +2529,21 @@ class CaptureImportStore:
                 if data['state'] != 'cancelled' and data.get('attempt') == attempt:
                     data.update(state='failed', error=str(exc) if isinstance(exc, CaptureImportError)
                                 else 'The decoded capture could not be imported. No draft was created.')
-                    _json_write(directory / 'job.json', data)
+                    try:
+                        _json_write(state_file, data)
+                    except OSError as error:
+                        if error.errno != ENOSPC or not reserved_failure:
+                            raise
+                        _replace_record(storage_failure, state_file)
         finally:
             if process is not None and process.poll() is None:
                 process.kill()
                 process.wait(timeout=10)
             with suppress(OSError):
                 self._prune_attempts(directory, self.read(owner, identity).get('resultDirectory'))
+            if reserved_failure:
+                with suppress(OSError):
+                    storage_failure.unlink(missing_ok=True)
 
     def cancel(self, owner, identity):
         directory = self.directory(owner, identity)
