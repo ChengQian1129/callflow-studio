@@ -70,10 +70,11 @@ def write_http2_probe(path):
 def write_ss7_probe(path):
     source = ipaddress.IPv4Address('192.0.2.10').packed
     target = ipaddress.IPv4Address('198.51.100.20').packed
-    # MTP3 NI 2, SCCP service, DPC 0x123456, OPC 0x000021, SLS 28.
-    routing = bytes.fromhex('83 563412 210000 1c')
     frames = []
-    for sequence, called_pointer in ((1, 3), (2, 1)):
+    for sequence, (opc, called_pointer) in enumerate(((0x0921, 3), (0x21, 1), (0x030921, 3)), 1):
+        # NI 2, SCCP service, DPC 0x123456 and SLS 28. The first OPC mimics
+        # a malformed ITU UDT, the third also allows an unverified Japan type.
+        routing = bytes.fromhex('83 563412') + opc.to_bytes(3, 'little') + b'\x1c'
         # Q.713 class-0 UDT. The second frame points into its fixed header.
         sccp = bytes((0x09, 0, called_pointer, 5, 7)) + bytes.fromhex('028506 028507 01ab')
         m2pa = (struct.pack('!BBBBIII', 1, 0, 11, 1, 17 + len(routing) + len(sccp), 0, sequence)

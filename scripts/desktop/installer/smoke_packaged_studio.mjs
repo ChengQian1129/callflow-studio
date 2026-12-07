@@ -35,7 +35,7 @@ async function checkCapture(page, path, { frame, section, protocol = 'ICMP' }) {
   const { messages } = await listed.json();
   if (protocol === 'SCCP') {
     assert.deepEqual(messages.filter(row => row.protocol === 'SCCP').map(row => row.frames), [[frame]]);
-    assert.deepEqual(messages.filter(row => row.protocol === 'M2PA').map(row => row.frames), [[1], [2]]);
+    assert.deepEqual(messages.filter(row => row.protocol === 'M2PA').map(row => row.frames), [[1], [2], [3]]);
   } else {
     assert.equal(messages.length, frame);
   }
@@ -76,7 +76,7 @@ async function checkCapture(page, path, { frame, section, protocol = 'ICMP' }) {
     await flow.locator(`[data-preview-step-id="${selected.id}"]`).getByRole('button').first().click();
     const details = flow.locator('.capture-parameters');
     for (const [node, pointCode, basis, address] of [
-      [source, 33, 'mtp3.opc', '192.0.2.10:34670'],
+      [source, 2337, 'mtp3.opc', '192.0.2.10:34670'],
       [target, 1193046, 'mtp3.dpc', '198.51.100.20:35777'],
     ]) {
       assert.equal(node.label, `Point code ${pointCode}`);
@@ -108,7 +108,7 @@ try {
   await checkCapture(page, http2, { frame: 1, protocol: 'HTTP2' });
   await checkCapture(page, ss7, { frame: 1, protocol: 'SCCP' });
   console.log('The installed app decoded classic PCAP and two-section PCAPNG, and opened both original HTTP/2 TCP port fields.');
-  console.log('The installed app showed both 24-bit SCCP point codes and SCTP carrier sockets, and withheld SCCP on the malformed frame.');
+  console.log('The installed app showed both 24-bit SCCP point codes and SCTP carrier sockets, and withheld SCCP on the malformed and ambiguous frames.');
 } finally {
   await app.close();
 }

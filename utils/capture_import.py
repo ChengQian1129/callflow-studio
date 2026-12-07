@@ -56,7 +56,9 @@ from utils.capture_import_nr import (
 )
 from pcapng.exceptions import PcapngLoadError
 
-from utils.capture_import_mtp3 import limit_recovered_m2pa, m2pa_24bit_sccp_matches
+from utils.capture_import_mtp3 import (
+    has_competing_sccp_layout, limit_recovered_m2pa, m2pa_24bit_sccp_matches, without_m2pa_routing,
+)
 from utils.capture_import_n3 import gtpu_teid
 from utils.capture_import_pfcp import NODE_ID_MESSAGE_TYPES, collect_pfcp, pfcp_role_witnesses
 from utils.capture_import_rls import nas_relay_payload, rls_observation
@@ -1812,8 +1814,8 @@ def _m2ua_ansi_candidate(packet, frame):
 
 def _m2pa_24bit_candidates(original, trial, frames, cancelled):
     if not frames:
-        return set()
-    accepted = set()
+        return set(), set()
+    accepted, ambiguous = set(), set()
     try:
         with trial.open('rb') as stream, closing(capture_packets(original, original.stat().st_size)) as records:
             for frame, (packet, record) in enumerate(zip(_pdml_packets(stream), records, strict=True), 1):
@@ -1830,14 +1832,15 @@ def _m2pa_24bit_candidates(original, trial, frames, cancelled):
                         or field(packet, 'frame.cap_len') != str(captured)):
                     continue
                 if (parts := _checked_m2pa_sccp(packet, 8)) and m2pa_24bit_sccp_matches(raw, *parts):
-                    accepted.add(frame)
+                    _, _, start, end = parts
+                    (ambiguous if has_competing_sccp_layout(raw, start, end) else accepted).add(frame)
     except CaptureImportError:
         raise
     except (ValueError, PcapngLoadError, KeyError, AttributeError, RuntimeError, struct.error):
         # Keep the baseline decode if the independent record reader could
         # not bind its packet offsets to this capture.
-        return set()
-    return accepted
+        return set(), set()
+    return accepted, ambiguous
 
 
 def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output, *, original):
@@ -1850,7 +1853,7 @@ def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output, *, ori
             if (field(packet, 'sccp.message_type') in ('0x00', '0x01')
                     and _m2ua_ansi_candidate(packet, frame) is not None):
                 frames.add(frame)
-            if (parts := _checked_m2pa_sccp(packet, 5)) and field(parts[1], 'sccp.message_type') == '0x00':
+            if _checked_m2pa_sccp(packet, 5):
                 m2pa_frames.add(frame)
     if not (frames or m2pa_frames):
         return {}
@@ -1900,16 +1903,18 @@ def _try_ansi_mtp3(decoded, selected, run_decoder, cancelled, max_output, *, ori
                         and set(packet.findall('.//proto[@name="_ws.malformed"]')) <= address_warnings
                         and _sccp_udt_data_start(sccp, start, end) == tcap_start):
                     validated[frame] = MTP3_ANSI_PROFILE
-        m2pa_verified = _m2pa_24bit_candidates(original, trial, m2pa_frames, cancelled)
+        m2pa_verified, m2pa_ambiguous = _m2pa_24bit_candidates(original, trial, m2pa_frames, cancelled)
         validated.update(dict.fromkeys(m2pa_verified, MTP3_ANSI_PROFILE))
-        if not validated:
+        if not (validated or m2pa_ambiguous):
             return {}
 
         def project(frame, packet):
+            if frame in m2pa_ambiguous:
+                return without_m2pa_routing(packet)
             return limit_recovered_m2pa(packet) if frame in m2pa_verified else packet
 
         _merge_pdml_frames(decoded, {MTP3_ANSI_PROFILE: trial}, validated, cancelled, max_output, project=project)
-        return {MTP3_ANSI_PROFILE: _profile_digest(MTP3_ANSI_PROFILE)}
+        return {MTP3_ANSI_PROFILE: _profile_digest(MTP3_ANSI_PROFILE)} if validated else {}
     finally:
         trial.unlink(missing_ok=True)
 
@@ -2634,10 +2639,6 @@ class CaptureImportStore:
                     # Restrict PPID 0 overrides to verified frames when the baseline already decodes Diameter.
                     selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible,
                                                      scoped_sctp=bool(diameter_sctp_frames))
-                    if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
-                        selected_profiles.update(_try_japanese_mtp3(
-                            decoded, selected_profiles, run_decoder, projection_cancelled,
-                            self.max_output))
                     if M3UA_PPID0_PROFILE in eligible and not selected_profiles.keys() & set(_AUTO_SCTP_PROFILES):
                         recovered, m3ua_ppid0_frames = _combine_sctp_decodes(
                             decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output,
@@ -2645,9 +2646,13 @@ class CaptureImportStore:
                         selected_profiles.update(recovered)
                     if MTP3_ANSI_PROFILE in available and MTP3_ANSI_PROFILE in eligible:
                         selected_profiles.update(_try_ansi_mtp3(
-                            decoded, {name: digest for name, digest in selected_profiles.items()
-                                      if name != MTP3_JAPAN_PROFILE},
-                            run_decoder, projection_cancelled, self.max_output, original=directory / 'original'))
+                            decoded, selected_profiles, run_decoder, projection_cancelled,
+                            self.max_output, original=directory / 'original'))
+                    # Check the Japanese layout on the remaining baseline frames.
+                    if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
+                        selected_profiles.update(_try_japanese_mtp3(
+                            decoded, [name for name in selected_profiles if name != MTP3_ANSI_PROFILE],
+                            run_decoder, projection_cancelled, self.max_output))
                     if RLS_PROFILE in available and RLS_PROFILE in eligible:
                         decoded, recovered = _recover_rls_frames(
                             decoded, selected_profiles, run_decoder, projection_cancelled, self.max_output)

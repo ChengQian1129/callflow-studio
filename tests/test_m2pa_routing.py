@@ -2,7 +2,9 @@ from copy import deepcopy
 import unittest
 from xml.etree.ElementTree import fromstring
 
-from utils.capture_import_mtp3 import limit_recovered_m2pa, m2pa_24bit_sccp_matches
+from utils.capture_import_mtp3 import (
+    has_competing_sccp_layout, limit_recovered_m2pa, m2pa_24bit_sccp_matches, without_m2pa_routing,
+)
 
 
 class M2paRoutingTests(unittest.TestCase):
@@ -41,6 +43,7 @@ class M2paRoutingTests(unittest.TestCase):
                 sccp.find('field[@name="sccp.message_type"]').set('show', f'0x{data[0]:02x}')
                 original = read(data)
                 self.assertTrue(m2pa_24bit_sccp_matches(original, mtp3, sccp, 41, len(original)))
+                self.assertFalse(has_competing_sccp_layout(original, 41, len(original)))
                 controls = {
                     'incorrect PPID': (15, 2),
                     'incorrect length': (23, 0),
@@ -64,7 +67,10 @@ class M2paRoutingTests(unittest.TestCase):
                     competing = bytearray(original)
                     competing[offset] = 3
                     source_code.set('show', str(int.from_bytes(competing[37:40], 'little')))
-                    self.assertFalse(m2pa_24bit_sccp_matches(competing, mtp3, sccp, 41, len(competing)))
+                    self.assertTrue(m2pa_24bit_sccp_matches(competing, mtp3, sccp, 41, len(competing)))
+                    self.assertTrue(has_competing_sccp_layout(competing, 41, len(competing)))
+                    competing[offset] = 9
+                    self.assertFalse(has_competing_sccp_layout(competing, 41, len(competing)))
                 source_code.set('show', '1')
 
                 limit_recovered_m2pa(candidate)
@@ -73,3 +79,5 @@ class M2paRoutingTests(unittest.TestCase):
                 self.assertIsNone(sccp.find('.//field[@name="sccp.variant_specific"]'))
                 self.assertEqual(mtp3.find('field[@name="mtp3.opc"]').get('show'), '1')
                 self.assertEqual(mtp3.find('field[@name="mtp3.dpc"]').get('show'), '4098')
+
+        self.assertEqual([layer.get('name') for layer in without_m2pa_routing(packet)], ['m2pa'])
