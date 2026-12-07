@@ -1438,11 +1438,16 @@ def _observed_host_alias(rules, port):
 
 DIAMETER_PEER_PURPOSES = {
     ('0', '257'): 'Capability',
+    ('0', '280'): 'Watchdog',
     ('16777251', '318'): 'Authentication',
     ('16777216', '300'): 'UserAuthorization',
     ('16777216', '301'): 'ServerAssignment',
     ('16777216', '302'): 'LocationQuery',
     ('16777216', '303'): 'MultimediaAuthentication',
+}
+DIAMETER_IDENTITY_EVIDENCE = {
+    'Capability': 'Diameter Capabilities Exchange Origin-Host',
+    'Watchdog': 'Diameter Device Watchdog Origin-Host',
 }
 DIAMETER_ROLE_EVIDENCE = {
     'Authentication': ('MME', 'HSS', 'Diameter S6a E-UTRAN Authentication Information'),
@@ -1497,6 +1502,13 @@ def diameter_peer_message(proto, node_ids):
             return None
         identity.append((value.rstrip('.').lower(), node_ids[matching[0]]))
     field_id = identity[0][1]
+    if purpose == 'Watchdog' and (
+        unique('flags.proxyable') != 'False' or unique('flags.error') != 'False'
+        or any(fields(proto, 'diameter.' + name) for name in (
+            'Proxy-Info', 'Route-Record', 'Experimental-Result', 'Experimental-Result-Code',
+        ))
+    ):
+        return None
     if purpose in DIAMETER_ROLE_EVIDENCE:
         if unique('flags.error') != 'False' or any(
             fields(proto, 'diameter.' + key) for key in ('Proxy-Info', 'Route-Record')
@@ -1577,6 +1589,8 @@ def _diameter_peer_evidence(messages, purpose, peers=None):
         if len(requests) != 1 or len(answers) != 1 or requests[0][4] >= answers[0][4]:
             continue
         pair = (requests[0], answers[0])
+        if purpose == 'Watchdog' and pair[0][1:3] == pair[1][1:3]:
+            continue
         if peers is not None:
             identities = {item[1:3] for item in pair}
             if len(identities) != 2 or any(set(peers.get(key, {})) != {(host, realm)}
@@ -1586,7 +1600,7 @@ def _diameter_peer_evidence(messages, purpose, peers=None):
             key, host, realm, field_id, frame, message_id = item
             label = (host, realm) if peers is None else DIAMETER_ROLE_EVIDENCE[purpose][index]
             claims[key].setdefault(label, {
-                'basis': ('Diameter Capabilities Exchange Origin-Host' if peers is None
+                'basis': (DIAMETER_IDENTITY_EVIDENCE[purpose] if peers is None
                           else DIAMETER_ROLE_EVIDENCE[purpose][2]),
                 'fieldId': field_id, 'frame': frame, 'peerFrame': pair[1 - index][4], 'messageId': message_id,
             })
@@ -1596,7 +1610,11 @@ def _diameter_peer_evidence(messages, purpose, peers=None):
 def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnesses=None):
     _link_xn_handover_releases(messages)
     by_id = {message['id']: message for message in messages}
-    diameter_peers = _diameter_peer_evidence(messages, 'Capability')
+    diameter_peers = defaultdict(dict)
+    for purpose in DIAMETER_IDENTITY_EVIDENCE:
+        for key, identities in _diameter_peer_evidence(messages, purpose).items():
+            for identity, witness in identities.items():
+                diameter_peers[key].setdefault(identity, witness)
     declarations = defaultdict(list)
     for rule in (node_config or {}).get('declarations', ()):
         declarations[rule['address']].append(rule)
