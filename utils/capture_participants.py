@@ -1603,7 +1603,7 @@ def diameter_identity_message(proto, node_ids):
     return code, (request == 'True', hop, end, identity[0][0], identity[1][0], witness, location)
 
 
-def _diameter_peer_evidence(messages, code, *, peers=None):
+def _diameter_peer_evidence(messages, code, *, peers=None, exchange_roles=None):
     exchanges = defaultdict(lambda: ([], []))
     for message in messages:
         capability = message.pop('_diameter' + code, None)
@@ -1641,10 +1641,15 @@ def _diameter_peer_evidence(messages, code, *, peers=None):
                 continue
             basis = (DIAMETER_PEER_EXCHANGES[code] if peers is None
                      else DIAMETER_ROLE_EXCHANGES[code][2])
-            claims[key].setdefault(label, {
+            witness = {
                 'basis': basis, 'fieldId': field_id,
                 'frame': frame, 'peerFrame': pair[1 - index][4], 'messageId': message_id,
-            })
+            }
+            claims[key].setdefault(label, witness)
+            if exchange_roles is not None:
+                peer_message_id = pair[1 - index][5]
+                exchange_roles[message_id, key] = (label, witness)
+                exchange_roles[peer_message_id, key] = (label, witness)
     return claims
 
 
@@ -1666,8 +1671,10 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if radio and radio.get('scope') and radio.get('ueId') is not None:
             radio_context_ids[radio['scope']].add(radio['ueId'])
     votes = defaultdict(dict)
+    diameter_exchange_roles = {}
     for code in DIAMETER_ROLE_EXCHANGES:
-        for key, roles in _diameter_peer_evidence(messages, code, peers=diameter_peers).items():
+        for key, roles in _diameter_peer_evidence(
+                messages, code, peers=diameter_peers, exchange_roles=diameter_exchange_roles).items():
             for role, witness in roles.items():
                 votes[key].setdefault(role, witness)
     gtp_advertised = defaultdict(list)
@@ -1950,6 +1957,12 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'procedureRole': procedure_roles[side]}
             if side in diameter_sockets:
                 proof = {**proof, 'observedSocket': diameter_sockets[side]}
+                matched_role = diameter_exchange_roles.get((message['id'], key))
+                if (matched_role and not proof.get('role') and proof.get('observedIdentity')
+                        and len(_specific_roles(votes.get(key, {}))) > 1):
+                    role, witness = matched_role
+                    proof.update(procedureRole={'name': role, 'fieldId': witness['fieldId']},
+                                 roleEvidence=witness)
             if (message['protocol'] in ('SCTP', 'M2PA', 'M2UA', 'M3UA') and proof['status'] == 'observed'
                     and (field_id := message.get('_peerSocketFields', {}).get(side))):
                 proof = {**proof, 'evidence': {**proof['evidence'], 'fieldId': field_id,
