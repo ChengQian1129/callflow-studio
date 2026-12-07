@@ -38,8 +38,29 @@ class N3ResetTests(TestCase):
                     ])
                 messages.append({
                     'id': 'reset', 'ngap': {'association': {'scope': 'same'}},
+                    'sourceKey': 'amf', 'targetKey': 'gnb',
                     '_n3Event': ngap_n3_event((kind, name, fromstring('<field>' + body + '</field>')), scope, {}),
                 })
                 messages.extend({'id': identity, 'src': '192.0.2.2', 'dst': '192.0.2.1', '_n3Packet': (scope, teid)}
                                 for identity, _, _, teid in peers)
                 self.assertEqual(set(ngap_n3_bindings(messages)), remaining)
+
+    def test_late_reset_ack_preserves_reestablished_tunnel(self):
+        scope = ('0', '0', ())
+        ngap = {'association': {'scope': 'same'}, 'ranUeId': '1', 'amfUeId': '101'}
+        messages = []
+        for teid in (11, 12):
+            messages.extend([
+                {'id': f'request-{teid}', 'ngap': ngap, 'sourceKey': 'amf', 'targetKey': 'gnb',
+                 '_n3Event': ('request', scope, {'1': ('192.0.2.1', teid, 'up')})},
+                {'id': f'response-{teid}', 'ngap': ngap, 'sourceKey': 'gnb', 'targetKey': 'amf',
+                 '_n3Event': ('response', scope, {'1': ('192.0.2.2', teid, 'down')})},
+            ])
+            if teid == 11:
+                messages.append({'id': 'reset', 'ngap': ngap, 'sourceKey': 'amf', 'targetKey': 'gnb',
+                                 '_n3Event': ('reset', scope, (('1', '101'),))})
+        messages.append({'id': 'ack', 'ngap': ngap, 'sourceKey': 'gnb', 'targetKey': 'amf',
+                         '_n3Event': ('reset-ack', scope, (('1', '101'),))})
+        messages.extend({'id': str(teid), 'src': '192.0.2.2', 'dst': '192.0.2.1', '_n3Packet': (scope, teid)}
+                        for teid in (11, 12))
+        self.assertEqual(set(ngap_n3_bindings(messages)), {'12'})

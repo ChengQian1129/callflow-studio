@@ -111,7 +111,8 @@ def ngap_n3_event(outer, scope, node_ids):
     kind, name, body = outer
     if (kind, name) not in _SETUP:
         if name in ('NGReset', 'NGResetAcknowledge'):
-            return 'reset', scope, _reset_targets(kind, name, body)
+            event = 'reset' if name == 'NGReset' else 'reset-ack'
+            return event, scope, _reset_targets(kind, name, body)
         if name.startswith(_PATH_CHANGE):
             return 'change', scope, {}
         return None
@@ -135,6 +136,7 @@ def ngap_n3_bindings(messages):
     active = {}
     tunnels = defaultdict(dict)
     matched = {}
+    reset_requests = {}
 
     def clear(key):
         if previous := active.pop(key, None):
@@ -153,8 +155,16 @@ def ngap_n3_bindings(messages):
         ngap = message['ngap']
         association = ngap['association']['scope']
         ran, amf = ngap.get('ranUeId'), ngap.get('amfUeId')
-        if kind in ('reset', 'change'):
-            targets = sessions if kind == 'reset' else ((ran, amf),)
+        if kind in ('reset', 'reset-ack', 'change'):
+            targets = ((ran, amf),) if kind == 'change' else sessions
+            if kind != 'change' and targets:
+                source, target = message['sourceKey'], message['targetKey']
+                if kind == 'reset':
+                    reset_requests[scope, association, source, target] = frozenset(targets)
+                elif reset_requests.get((scope, association, target, source)) == frozenset(targets):
+                    # The request already invalidated its contexts. An ACK
+                    # must not invalidate a tunnel established since then.
+                    continue
             for key in pending.keys() | active.keys():
                 domain, connection, ran_id, amf_id, _ = key
                 if scope != domain or connection != association:
