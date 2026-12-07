@@ -133,6 +133,43 @@ def capture_packets(path, max_bytes):
             raise ValueError('Select a classic PCAP or PCAPNG file.')
 
 
+def pcapng_sections(path, check_limits):
+    """Return exact byte ranges and packet counts for a multi-section PCAPNG."""
+    sections = []
+    with path.open('rb') as stream:
+        if stream.read(4) != PCAPNG_SECTION:
+            return sections
+        stream.seek(0)
+        size = os.fstat(stream.fileno()).st_size
+        start = count = total_packets = 0
+        byte_order = None
+        while (offset := stream.tell()) < size:
+            check_limits()
+            header = stream.read(12)
+            if header[:4] == PCAPNG_SECTION:
+                if offset:
+                    sections.append((start, offset, count))
+                start, count = offset, 0
+                byte_order = PCAPNG_BYTE_ORDER.get(header[8:12])
+            if byte_order is None or len(header) != 12:
+                raise ValueError('Invalid PCAPNG section header.')
+            kind, length = struct.unpack_from(byte_order + 'II', header)
+            if (length < PCAPNG_MINIMUM_BLOCK_LENGTH.get(kind, 12) or length % 4
+                    or offset + length > size):
+                raise ValueError('Invalid PCAPNG block length.')
+            stream.seek(offset + length - 4)
+            if stream.read(4) != header[4:8]:
+                raise ValueError('Invalid PCAPNG block trailer.')
+            if kind in (2, 3, 6):
+                count += 1
+                total_packets += 1
+                if total_packets > MAX_CAPTURE_PACKETS:
+                    raise ValueError('The capture contains too many packets.')
+        if sections:
+            sections.append((start, size, count))
+    return sections
+
+
 def verify_join(parts, joined, max_bytes):
     """Verify record order and bytes, and derive the frame ranges for each part."""
     counts = [0] * len(parts)

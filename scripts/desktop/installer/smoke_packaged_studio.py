@@ -21,7 +21,7 @@ def checksum(data):
     return total ^ 0xffff
 
 
-def write_probe(path):
+def write_probes(classic, multi_section):
     source = ipaddress.IPv4Address('192.0.2.10').packed
     target = ipaddress.IPv4Address('198.51.100.20').packed
     ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 28, 1, 0, 64, 1, 0, source, target)
@@ -29,14 +29,25 @@ def write_probe(path):
     frame = (bytes.fromhex('0200000000020200000000010800') + ip[:10]
              + struct.pack('!H', checksum(ip)) + ip[12:] + echo[:2]
              + struct.pack('!H', checksum(echo)) + echo[4:])
-    path.write_bytes(struct.pack('<IHHIIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
-                     + struct.pack('<IIII', 1, 0, len(frame), len(frame)) + frame)
+    classic.write_bytes(struct.pack('<IHHIIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+                        + struct.pack('<IIII', 1, 0, len(frame), len(frame)) + frame)
+
+    def block(kind, body):
+        length = len(body) + 12
+        return struct.pack('<II', kind, length) + body + struct.pack('<I', length)
+
+    section = (block(0x0a0d0d0a, struct.pack('<IHHq', 0x1a2b3c4d, 1, 0, -1))
+               + block(1, struct.pack('<HHI', 1, 0, 65535))
+               + block(6, struct.pack('<IIIII', 0, 0, 1_000_000, len(frame), len(frame))
+                       + frame + bytes(-len(frame) % 4)))
+    multi_section.write_bytes(section * 2)
 
 
 def exercise(setup, playwright, scratch):
     install = scratch / 'Installed Studio'
     capture = scratch / 'probe.pcap'
-    write_probe(capture)
+    multi_section = scratch / 'two-sections.pcapng'
+    write_probes(capture, multi_section)
     setup_hash = sha256(setup)
     require(setup.with_suffix('.exe.sha256').read_text(encoding='ascii').split()[0] == setup_hash,
             'Setup checksum mismatch.')
@@ -53,7 +64,8 @@ def exercise(setup, playwright, scratch):
                 require(sha256(install / relative) == expected, f'Installed file differs: {relative}')
             print(f'Verified {len(manifest["files"])} installed payload files. Setup SHA-256 {setup_hash}', flush=True)
             driver = Path(__file__).with_name('smoke_packaged_studio.mjs')
-            subprocess.run(['node', str(driver), str(playwright), str(install), str(capture), str(scratch)],
+            subprocess.run(['node', str(driver), str(playwright), str(install), str(capture),
+                            str(multi_section), str(scratch)],
                            check=True, timeout=150)
         finally:
             uninstall = install / 'Uninstall Callflow Studio.exe'
