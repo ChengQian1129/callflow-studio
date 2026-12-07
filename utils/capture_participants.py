@@ -2158,28 +2158,31 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         if not selector or not selector['connection']:
             continue
         scope = (domain, selector['address'], selector['port'])
-        amf_claims[scope].setdefault((key, identity), {
+        amf_claims[scope].setdefault((key, identity, selector['connection']), {
             'basis': 'NG Setup Response served GUAMI', 'messageId': message['id'],
             'frame': message['order'][0], 'fieldId': field_id,
         })
     amf_bindings = {}
     for scope, claims in amf_claims.items():
-        identities = {identity for _, identity in claims}
+        identities = {identity for _, identity, _ in claims}
         if len(claims) < 2 or len(identities) != 1:
             continue
         observed = []
-        for (key, _), evidence in claims.items():
+        for (key, _, connection), evidence in claims.items():
             lane, _, proof = cache[key]
             if (proof.get('role') == 'AMF' and not proof.get('reason')
                     and not proof.get('declaration') and lane not in conflicts):
-                observed.append((key, evidence))
-        if len(observed) < 2:
+                observed.append((key, connection, evidence))
+        per_connection = {}
+        for _, connection, evidence in observed:
+            per_connection.setdefault(connection, evidence)
+        if len(per_connection) < 2:
             continue
         identity, = identities
         group = ('confirmed NGAP AMF', scope, identity)
-        first, second = observed[:2]
-        for key, evidence in observed:
-            peer = second if key == first[0] else first
+        first, second = list(per_connection.items())[:2]
+        for key, connection, evidence in observed:
+            peer = second if connection == first[0] else first
             amf_bindings[key] = (group, {**evidence, 'peerFrame': peer[1]['frame']})
     ngap_keys = {message['id']: keys for message, keys, _ in bindings if message['protocol'] == 'NGAP'} if n3_bindings else {}
     endpoint_labels, used_labels = {}, set()
