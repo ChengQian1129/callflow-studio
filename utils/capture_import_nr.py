@@ -156,14 +156,23 @@ def nr_radio_observation(proto, parents, location, envelope, epochs):
         return {'unresolved': 'No scoped NR radio UEId'}
 
     scope = ('nr-radio', location.get('sectionNumber') or '0', location['interfaceId'] or '0', outer, identity)
-    epoch, previous_record = epochs.get(scope, (0, None))
+    epoch, previous_record, release_seen = epochs.get(scope, (0, None, False))
     if setup and direction['direction'] == 'uplink':
         # Only a timestamp- and byte-identical capture record reuses the epoch.
         at = location['timeEpoch']
         record = (at, sha256(original.encode('utf-8')).digest()) if at != '0' else None
         if record is None or record != previous_record:
             epoch = location['frame']
-            epochs[scope] = (epoch, record)
+            epochs[scope] = (epoch, record, False)
+    elif proto.get('name') == 'nr-rrc' and direction['direction'] == 'downlink':
+        # 38.331 V17.9.0 §§5.3.3.4 and 5.3.8. A new Setup after Release
+        # starts a new context even if the capture missed the uplink request.
+        # Only the Setup changes lanes, so Release retransmissions stay together.
+        if release_seen and fields(proto, 'nr-rrc.rrcSetup_element'):
+            epoch = location['frame']
+            epochs[scope] = (epoch, None, False)
+        elif fields(proto, 'nr-rrc.rrcRelease_element'):
+            epochs[scope] = (epoch, previous_record, True)
     return {**direction, 'scope': (*scope, epoch), 'ueId': ue_id}
 
 
