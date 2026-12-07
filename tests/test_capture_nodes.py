@@ -49,6 +49,44 @@ class CaptureNodeTests(unittest.TestCase):
             index = json.loads((output / "index.json").read_bytes())
         return [row["nodeParticipants"] for row in index["messages"]]
 
+    def test_http2_retains_tcp_fields_only_from_an_unambiguous_packet(self):
+        def packet_with_tcp(frame, network, source_port):
+            return f'''<packet>
+                <proto name="frame"><field name="frame.number" show="{frame}"/></proto>
+                {network}
+                <proto name="tcp">
+                    <field name="tcp.stream" show="{frame}"/>
+                    <field name="tcp.srcport" show="{source_port}"/>
+                    <field name="tcp.dstport" show="7777"/>
+                </proto>
+                <proto name="http2"><field name="http2.stream">
+                    <field name="http2.streamid" show="1"/>
+                    <field name="http2.type" show="1"/>
+                    <field name="http2.headers.method" show="GET"/>
+                </field></proto>
+            </packet>'''
+
+        ipv6 = '''<proto name="ipv6"><field name="ipv6.src" show="2001:db8::1"/>
+            <field name="ipv6.dst" show="2001:db8::2"/></proto>'''
+        ipv4 = '''<proto name="ip"><field name="ip.src" show="192.0.2.1"/>
+            <field name="ip.dst" show="192.0.2.2"/></proto>'''
+        direct, multiple_networks, invalid_port = self.decode(
+            packet_with_tcp(1, ipv6, 45670),
+            packet_with_tcp(2, ipv4 + ipv6, 45670),
+            packet_with_tcp(3, ipv6, 0),
+        )
+        for side, expected in (('source', '[2001:db8::1]:45670'), ('target', '[2001:db8::2]:7777')):
+            node = direct[side]
+            self.assertNotIn('role', node)
+            self.assertEqual(node['observedSocket']['label'], expected)
+            self.assertEqual(node['observedSocket']['transport'], 'TCP')
+            self.assertEqual(len(node['observedSocket']['fieldIds']), 2)
+            self.assertTrue(all(field.startswith('frame-1.') for field in node['observedSocket']['fieldIds']))
+        for observation in (multiple_networks, invalid_port):
+            for node in observation.values():
+                self.assertNotIn('role', node)
+                self.assertNotIn('observedSocket', node)
+
     def test_nr_identity_conflict_preserves_only_independently_observed_roles(self):
         def mac(frame, ue_id, direction, *, interface=0, decoded_direction=None):
             wire = b'mac-nr' + bytes((1, direction, 3, 2, 0x46, 1, 3, 0, ue_id, 1, 0))
