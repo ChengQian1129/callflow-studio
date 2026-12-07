@@ -1,0 +1,87 @@
+"""Verify the bundled installer, native application, decoder and cleanup on Windows CI."""
+
+import argparse
+import ipaddress
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+
+from build_windows_installer import sha256
+from smoke_windows_installer import START_SHORTCUT, USER_DATA, registration, require
+
+
+def checksum(data):
+    total = sum(struct.unpack(f'!{len(data) // 2}H', data))
+    while total > 0xffff:
+        total = (total & 0xffff) + (total >> 16)
+    return total ^ 0xffff
+
+
+def write_probe(path):
+    source = ipaddress.IPv4Address('192.0.2.10').packed
+    target = ipaddress.IPv4Address('198.51.100.20').packed
+    ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 28, 1, 0, 64, 1, 0, source, target)
+    echo = struct.pack('!BBHHH', 8, 0, 0, 7, 1)
+    frame = (bytes.fromhex('0200000000020200000000010800') + ip[:10]
+             + struct.pack('!H', checksum(ip)) + ip[12:] + echo[:2]
+             + struct.pack('!H', checksum(echo)) + echo[4:])
+    path.write_bytes(struct.pack('<IHHIIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+                     + struct.pack('<IIII', 1, 0, len(frame), len(frame)) + frame)
+
+
+def exercise(setup, playwright, scratch):
+    install = scratch / 'Installed Studio'
+    capture = scratch / 'probe.pcap'
+    write_probe(capture)
+    setup_hash = sha256(setup)
+    require(setup.with_suffix('.exe.sha256').read_text(encoding='ascii').split()[0] == setup_hash,
+            'Setup checksum mismatch.')
+    USER_DATA.mkdir()
+    sentinel = USER_DATA / 'keep-project.txt'
+    sentinel.write_text('Callflow test project', encoding='utf-8')
+    try:
+        try:
+            subprocess.run(f'"{setup}" /S /D={install}', check=True, timeout=180)
+            require(registration() == str(install), 'Setup did not register the installed application.')
+            require(START_SHORTCUT.is_file(), 'Setup did not create its Start Menu shortcut.')
+            manifest = json.loads((install / 'manifest.json').read_bytes())
+            for relative, expected in manifest['files'].items():
+                require(sha256(install / relative) == expected, f'Installed file differs: {relative}')
+            print(f'Verified {len(manifest["files"])} installed payload files. Setup SHA-256 {setup_hash}', flush=True)
+            driver = Path(__file__).with_name('smoke_packaged_studio.mjs')
+            subprocess.run(['node', str(driver), str(playwright), str(install), str(capture), str(scratch)],
+                           check=True, timeout=150)
+        finally:
+            uninstall = install / 'Uninstall Callflow Studio.exe'
+            if registration() == str(install) and uninstall.is_file():
+                subprocess.run([str(uninstall), '/S'], check=True, timeout=90)
+                deadline = time.monotonic() + 60
+                while install.exists() and time.monotonic() < deadline:
+                    time.sleep(0.25)
+        require(not install.exists() and registration() is None and not START_SHORTCUT.exists(),
+                'Uninstall left program files, registration or the Start Menu shortcut.')
+        require(sentinel.read_text(encoding='utf-8') == 'Callflow test project', 'Uninstall changed user data.')
+        print('Uninstalled the packaged Studio and preserved the project sentinel.', flush=True)
+    finally:
+        sentinel.unlink(missing_ok=True)
+        USER_DATA.rmdir()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('setup', type=Path)
+    parser.add_argument('playwright', type=Path)
+    args = parser.parse_args()
+    require(os.environ.get('GITHUB_ACTIONS') == 'true' and registration() is None
+            and not USER_DATA.exists() and not START_SHORTCUT.exists(), 'Use a clean Windows CI profile.')
+    with TemporaryDirectory(prefix='callflow-setup-') as scratch:
+        exercise(args.setup.resolve(), args.playwright.resolve(), Path(scratch))
+
+
+if __name__ == '__main__':
+    main()
+
