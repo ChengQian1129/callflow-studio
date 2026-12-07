@@ -41,6 +41,20 @@ def decode(directory, *packets):
 
 
 class AccessEndpointTests(unittest.TestCase):
+    def test_undecoded_vlan_does_not_inherit_untagged_roles(self):
+        for protocol, reset in (("ngap", "NGReset"), ("s1ap", "Reset")):
+            with self.subTest(protocol=protocol), TemporaryDirectory() as directory:
+                ambiguous = packet(protocol, reset, 2).replace(
+                    '<proto name="ip">', '<proto name="vlan"/><proto name="ip">',
+                )
+                witness, observation = decode(directory, packet(protocol, "UplinkNASTransport", 1), ambiguous)
+                for side, socket in (("source", "192.0.2.1:41001"), ("target", "192.0.2.2:41002")):
+                    node = observation["nodeParticipants"][side]
+                    self.assertIn("role", witness["nodeParticipants"][side])
+                    self.assertEqual(node["label"], socket)
+                    self.assertEqual(node["status"], "observed")
+                    self.assertNotIn("role", node)
+
     def test_conflicting_association_indexes_do_not_inherit_roles(self):
         for protocol, reset in (("ngap", "NGReset"), ("s1ap", "Reset")):
             with self.subTest(protocol=protocol), TemporaryDirectory() as directory:
