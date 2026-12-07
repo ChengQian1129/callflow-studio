@@ -191,7 +191,7 @@ def ngap_roles(proto):
     message_name = None
     if proto.find('./field[@name="ngap.NGAP_PDU"]') is not None:
         outer = _ran_pdu_message(proto, outer_only=True)
-        if outer is None:
+        if outer is None or outer[0] != _ran_pdu_kind(outer[1]):
             return None
         _, message_name, body = outer
 
@@ -369,7 +369,7 @@ def s1ap_roles(proto):
     }
     if proto.find('./field[@name="s1ap.S1AP_PDU"]') is not None:
         outer = _ran_pdu_message(proto, outer_only=True)
-        if outer and (roles := directions.get(outer[1])):
+        if outer and outer[0] == _ran_pdu_kind(outer[1]) and (roles := directions.get(outer[1])):
             return (*roles, 'S1AP ' + outer[1])
         return None
     matches = [message for message in directions if fields(proto, 's1ap.' + message + '_element')]
@@ -582,6 +582,15 @@ def _link_xn_handover_releases(messages):
                 }
 
 
+def _ran_pdu_kind(name):
+    # TS 38.413 and TS 36.413 classify Handover Command as the reply to Handover Required.
+    if name == 'HandoverCommand' or name.endswith(('Response', 'Complete', 'Confirm', 'Acknowledge')):
+        return 'successfulOutcome'
+    if name.endswith(('Failure', 'Refuse')):
+        return 'unsuccessfulOutcome'
+    return 'initiatingMessage'
+
+
 def split_ran_roles(proto):
     protocol = proto.get('name')
     direction, upstream, downstream = SPLIT_RAN_DIRECTIONS[protocol]
@@ -593,9 +602,7 @@ def split_ran_roles(proto):
     kind, name, witness = message
     if name not in upstream and name not in downstream:
         return None
-    expected = ('successfulOutcome' if name.endswith(('Response', 'Complete', 'Confirm', 'Acknowledge')) else
-                'unsuccessfulOutcome' if name.endswith(('Failure', 'Refuse')) else 'initiatingMessage')
-    if kind != expected:
+    if kind != _ran_pdu_kind(name):
         return None
     roles = direction if name in upstream else direction[::-1]
     return (*roles, protocol.upper() + ' ' + name), witness
