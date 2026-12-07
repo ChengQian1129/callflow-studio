@@ -1771,6 +1771,12 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                         'role': resolved_role, 'evidence': evidence or socket_evidence,
                         'declaration': {'filename': node_config['filename'], 'sha256': node_config['sha256'],
                                         'id': identity}})
+                    if diameter_claims:
+                        ((host, realm), witness), = diameter_claims.items()
+                        proof = cache[key][2]
+                        proof.update(evidence=witness, observedIdentity={'host': host, 'realm': realm})
+                        if evidence:
+                            proof['roleEvidence'] = evidence
                 elif diameter_claims:
                     ((host, _realm), witness), = diameter_claims.items()
                     proof = {'status': 'observed', 'evidence': witness}
