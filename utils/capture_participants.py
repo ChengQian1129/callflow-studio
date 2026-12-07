@@ -1486,14 +1486,19 @@ def diameter_peer_message(proto, node_ids):
         ):
             return None
     if purpose == 'Authentication':
+        if any(fields(proto, 'diameter.' + name) for name in (
+            'Experimental-Result-Code', 'Requested-UTRAN-GERAN-Authentication-Info',
+            'UTRAN-Vector', 'GERAN-Vector',
+        )):
+            return None
         if request == 'True':
             matching = [node for avp in proto.findall('field[@name="diameter.avp"]')
                         for node in avp.findall('field[@name="diameter.Requested-EUTRAN-Authentication-Info"]')]
-            if len(matching) != 1 or fields(proto, 'diameter.Requested-UTRAN-GERAN-Authentication-Info'):
+            if len(matching) != 1:
                 return None
         else:
             matching = fields(proto, 'diameter.E-UTRAN-Vector')
-            if not matching or fields(proto, 'diameter.UTRAN-Vector') or fields(proto, 'diameter.GERAN-Vector'):
+            if not matching:
                 return None
         field_id = node_ids[matching[0]]
     elif purpose == 'MultimediaAuthentication':
