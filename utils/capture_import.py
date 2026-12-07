@@ -1296,8 +1296,9 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, 
                   and field(chunk, 'sctp.data_payload_proto_id') == '0']
         if chunks:
             eligible.extend(_AUTO_SCTP_PROFILES)
-            if diameter_sctp_frames is not None and packet.find('proto[@name="diameter"]') is not None:
-                diameter_sctp_frames.add(frame)
+        if (diameter_sctp_frames is not None and packet.find('proto[@name="sctp"]') is not None
+                and packet.find('proto[@name="diameter"]') is not None):
+            diameter_sctp_frames.add(frame)
         udp = packet.find('proto[@name="udp"]')
         payload = udp.find('field[@name="udp.payload"]') if udp is not None else None
         raw = payload.get('value', '') if payload is not None else ''
@@ -2237,8 +2238,7 @@ class CaptureImportStore:
                     diameter_sctp_frames = set()
                     eligible = _auto_decoder_probe(decoded, projection_cancelled,
                                                    diameter_sctp_frames=diameter_sctp_frames)
-                    # A capture-wide PPID 0 override can discard Diameter
-                    # observations already decoded on those DATA chunks.
+                    # Restrict PPID 0 overrides to verified frames when the baseline already decodes Diameter.
                     selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible,
                                                      scoped_sctp=bool(diameter_sctp_frames))
                     if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
