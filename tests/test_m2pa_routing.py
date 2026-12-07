@@ -12,7 +12,7 @@ class M2paRoutingTests(unittest.TestCase):
           <proto name="mtp3">
             <field name=""><field name="mtp3.network_indicator" show="0x02"/></field>
             <field name="">
-              <field name="mtp3.opc" pos="37" size="3" show="513" hide="yes"/>
+              <field name="mtp3.opc" pos="37" size="3" show="1" hide="yes"/>
               <field name="mtp3.dpc" pos="34" size="3" show="4098" hide="yes"/>
               <field name="mtp3.sls" pos="40" size="1" show="28"/>
             </field>
@@ -23,7 +23,7 @@ class M2paRoutingTests(unittest.TestCase):
           </proto>
           <proto name="gsm_map"/>
         </packet>''')
-        routing = bytes.fromhex('830210000102001c')
+        routing = bytes.fromhex('830210000100001c')
         unitdata = bytes.fromhex('090003050702850602850701ab')
         extended = bytes.fromhex('11010e0406080902850602850701ab1004c17adfcc00')
 
@@ -57,9 +57,19 @@ class M2paRoutingTests(unittest.TestCase):
                         mutated[offset] = value
                         self.assertFalse(m2pa_24bit_sccp_matches(mutated, mtp3, sccp, 41, len(mutated)))
 
+                source_code = mtp3.find('.//field[@name="mtp3.opc"]')
+                # Keep the wide candidate consistent with the bytes while
+                # leaving a valid shorter-layout SCCP type at each boundary.
+                for offset in (38, 39):
+                    competing = bytearray(original)
+                    competing[offset] = 3
+                    source_code.set('show', str(int.from_bytes(competing[37:40], 'little')))
+                    self.assertFalse(m2pa_24bit_sccp_matches(competing, mtp3, sccp, 41, len(competing)))
+                source_code.set('show', '1')
+
                 limit_recovered_m2pa(candidate)
                 self.assertIsNone(candidate.find('proto[@name="gsm_map"]'))
                 self.assertIsNone(mtp3.find('.//field[@name="mtp3.sls"]'))
                 self.assertIsNone(sccp.find('.//field[@name="sccp.variant_specific"]'))
-                self.assertEqual(mtp3.find('field[@name="mtp3.opc"]').get('show'), '513')
+                self.assertEqual(mtp3.find('field[@name="mtp3.opc"]').get('show'), '1')
                 self.assertEqual(mtp3.find('field[@name="mtp3.dpc"]').get('show'), '4098')
