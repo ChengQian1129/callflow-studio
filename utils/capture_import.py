@@ -77,7 +77,7 @@ from utils.capture_participants import (
 )
 from utils.capture_rotation import (
     MAX_CAPTURE_PACKETS, MAX_ROTATION_PARTS, capture_name, mergecap_path,
-    capture_packets, rotation_frame_sources, stage_rotation,
+    capture_packets, pcapng_sections, rotation_frame_sources, stage_rotation,
 )
 
 
@@ -1507,6 +1507,77 @@ def _pdml_packets(stream):
             root.clear()
 
 
+def _rebase_section_packet(packet, section, offset, frame_fields):
+    for node in packet.iter('field'):
+        name, value = node.get('name'), node.get('show', '')
+        if name == 'frame.section_number':
+            node.set('show', str(section))
+            node.set('showname', f'Section number: {section}')
+        elif name in frame_fields and value.isascii() and value.isdecimal() and int(value):
+            number = str(int(value) + offset)
+            node.set('show', number)
+            if name == 'num' and 'value' in node.attrib:
+                node.set('value', format(int(number), 'x'))
+            if label := node.get('showname'):
+                title, colon, detail = label.partition(':')
+                if colon:
+                    detail = re.sub(rf'(?<!\d){value}(?!\d)', number, detail, count=1)
+                    node.set('showname', title + colon + detail)
+    if (frame := packet.find('proto[@name="frame"]')) is not None and frame.get('showname'):
+        heading = re.sub(r'^Frame (\d+)', lambda match: f'Frame {int(match[1]) + offset}', frame.get('showname'))
+        frame.set('showname', heading)
+
+
+def _decode_sections(original, sections, target, scratch, run, frame_fields, check_limits, max_output, *, sparse):
+    capture = scratch / 'section.pcapng'
+    pdml = scratch / 'section.pdml'
+    try:
+        with original.open('rb') as source, target.open('wb') as output:
+            output.write(b'<?xml version="1.0" encoding="utf-8"?><pdml>\n')
+            offset = 0
+            for section, (start, end, packet_count) in enumerate(sections, 1):
+                if not packet_count:
+                    continue
+                source.seek(start)
+                with capture.open('wb') as part:
+                    while source.tell() < end:
+                        check_limits()
+                        data = source.read(min(1024 * 1024, end - source.tell()))
+                        if not data:
+                            raise CaptureImportError('The retained capture is incomplete.')
+                        part.write(data)
+                if not run(capture, pdml):
+                    return False
+                capture.unlink()
+                previous = represented = 0
+                with pdml.open('rb') as decoded:
+                    for packet in _pdml_packets(decoded):
+                        check_limits()
+                        number = int(field(packet, 'frame.number', '0'))
+                        if not previous < number <= packet_count:
+                            raise CaptureImportError('Decoded frame numbers do not match the capture section.')
+                        previous = number
+                        represented += 1
+                        _rebase_section_packet(packet, section, offset, frame_fields)
+                        output.write(ET.tostring(packet, encoding='utf-8'))
+                        if output.tell() > max_output:
+                            raise CaptureImportError('Decoded output exceeds the configured import limit.')
+                if not sparse and represented != packet_count:
+                    raise CaptureImportError('The decoded frame count differs from the original capture section.')
+                pdml.unlink()
+                offset += packet_count
+            output.write(b'\n</pdml>')
+            if output.tell() > max_output:
+                raise CaptureImportError('Decoded output exceeds the configured import limit.')
+        return True
+    finally:
+        # A cancelled decoder may still hold these paths until the job stops it.
+        with suppress(OSError):
+            capture.unlink(missing_ok=True)
+        with suppress(OSError):
+            pdml.unlink(missing_ok=True)
+
+
 def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *, sparse=False, project=None):
     merged = decoded.with_name('merged.pdml.gz' if sparse else 'merged.pdml')
     with ExitStack() as stack:
@@ -2463,7 +2534,8 @@ class CaptureImportStore:
             result_directory.mkdir()
             # Only this isolated child reads this saved file. No capture interface,
             # uploaded scripts, arbitrary profile names or user CLI flags are accepted.
-            arguments = [str(self.executable), '-n', '-2', '-r', decoder_path(directory / 'original'), '-T', 'pdml']
+            original = directory / 'original'
+            arguments = ['-T', 'pdml']
             for preference in data.get('decoderPreferences', BASE_PREFERENCES):
                 if preference not in (*BASE_PREFERENCES, SCTP_ASSOCIATION_PREFERENCE):
                     raise CaptureImportError('The recorded capture decoder configuration is unavailable.')
@@ -2476,10 +2548,16 @@ class CaptureImportStore:
             analysis_arguments = analysis_decoder_arguments(data.get('analysisProfile'))
             deadline = time.monotonic() + self.timeout
 
-            def run_decoder(target, name, extra):
+            def check_limits():
+                if projection_cancelled():
+                    raise CaptureImportError('Import cancelled.')
+                if time.monotonic() > deadline:
+                    raise CaptureImportError('Decoding timed out. Try a smaller capture.')
+
+            def run_process(target, name, options):
                 nonlocal process
                 with target.open('wb') as output, (result_directory / 'decode.stderr').open('wb') as error:
-                    process = subprocess.Popen([*arguments, *extra, *analysis_arguments], stdout=output,
+                    process = subprocess.Popen([str(self.executable), *options], stdout=output,
                                                stderr=error, stdin=subprocess.DEVNULL,
                                                creationflags=_creationflags(), env=self._decoder_environment())
                     while process.poll() is None:
@@ -2499,6 +2577,39 @@ class CaptureImportStore:
                     if process.returncode:
                         logger.debug('Capture decoder returned %s for %s', process.returncode, name)
                     return process.returncode == 0
+
+            try:
+                sections = pcapng_sections(original, check_limits)
+            except ValueError as error:
+                raise CaptureImportError(str(error)) from error
+            frame_fields = {'num', 'frame.number'}
+            if sections:
+                field_list = result_directory / 'decoder-fields.tsv'
+                if not run_process(field_list, 'field catalog', ['-G', 'fields']):
+                    raise CaptureImportError('The decoder field catalog could not be read.')
+                with field_list.open(encoding='utf-8', errors='replace') as source:
+                    for line in source:
+                        check_limits()
+                        columns = line.split('\t', 4)
+                        if len(columns) >= 4 and columns[0] == 'F' and columns[3] == 'FT_FRAMENUM':
+                            frame_fields.add(columns[2])
+                field_list.unlink()
+                if len(frame_fields) == 2:
+                    raise CaptureImportError('The decoder did not identify frame reference fields.')
+
+            def run_decoder(target, name, extra):
+                def decode(capture, destination):
+                    return run_process(destination, name, [
+                        '-n', '-2', '-r', decoder_path(capture), *arguments, *extra, *analysis_arguments,
+                    ])
+
+                if sections:
+                    try:
+                        return _decode_sections(original, sections, target, result_directory, decode, frame_fields,
+                                                check_limits, self.max_output, sparse='-Y' in extra)
+                    except (ET.ParseError, ValueError) as error:
+                        raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from error
+                return decode(original, target)
 
             timing_mark('decoderStarted')
             if not run_decoder(decoded, profile, DECODER_PROFILES.get(profile, (None, ()))[1]):
