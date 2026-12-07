@@ -11,7 +11,7 @@ from utils import capture_import as capture
 
 class CaptureStorageTest(unittest.TestCase):
     def test_output_failure_preserves_original_and_retries_auto_decode(self):
-        for failure in ('candidate', 'projection'):
+        for failure in ('candidate', 'projection', 'projection-and-state'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as root:
                 self.check_retry(root, failure)
 
@@ -29,25 +29,33 @@ class CaptureStorageTest(unittest.TestCase):
         capture._json_write(directory / 'job.json', job)
         write_json = capture._json_write
         fault = failure
+        failed_writes = []
 
         def write_state(path, data, *args, **kwargs):
             if path.name == 'job.json' and data['state'] == 'failed':
+                if fault == 'projection-and-state':
+                    failed_writes.append(path)
+                    raise OSError(errno.ENOSPC, 'terminal state could not be written')
                 if any(directory.glob('decoded-*')):
                     raise OSError(errno.ENOSPC, 'out of space until partial decode is removed')
             return write_json(path, data, *args, **kwargs)
 
         def run_tshark(args, *, stdout, **kwargs):
             candidate = '-X' in args
-            stdout.write(b'<pdml/>')
+            stdout.write(b'<pdml><packet><proto name="frame">'
+                         b'<field name="frame.number" show="1"/>'
+                         b'</proto></packet></pdml>')
             code = 16 if candidate and fault == 'candidate' else 0
             return SimpleNamespace(returncode=code, poll=lambda: code)
 
         def project(*args, **kwargs):
-            if fault == 'projection':
+            if fault in ('projection', 'projection-and-state'):
                 raise OSError(errno.ENOSPC, 'capture details could not be written')
             return {'messageCount': 1}
 
-        def probe(*args, **kwargs):
+        def probe(*args, confirmed_frames=None, **kwargs):
+            if confirmed_frames is not None:
+                confirmed_frames.add(1)
             return {capture.RLS_PROFILE: [1, 1]}
 
         with store.workers, patch.object(capture, '_json_write', side_effect=write_state), \
@@ -62,6 +70,8 @@ class CaptureStorageTest(unittest.TestCase):
             self.assertIn('Free up disk space', failed['error'])
             self.assertEqual(original.read_bytes(), raw)
             self.assertEqual(list(directory.glob('decoded-*')), [])
+            self.assertFalse((directory / 'decode-storage-failure.json').exists())
+            self.assertEqual(len(failed_writes), int(failure == 'projection-and-state'))
 
             fault = None
             store.retry(1, identity, 'auto')
@@ -70,3 +80,4 @@ class CaptureStorageTest(unittest.TestCase):
             self.assertEqual(ready['state'], 'ready')
             self.assertEqual(ready['decoderProfile'], capture.RLS_PROFILE)
             self.assertEqual(ready['sha256'], failed['sha256'])
+            self.assertTrue((store.result_directory(1, identity) / 'decoded.pdml.gz').is_file())

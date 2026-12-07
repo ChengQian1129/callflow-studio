@@ -29,3 +29,13 @@ function rls.dissector(buffer, pinfo, tree)
   return buffer:len()
 end
 DissectorTable.get('udp.port'):add(4997, rls)
+rls:register_heuristic('udp', function(buffer, pinfo, tree)
+  -- A remapped listener can still carry a complete RlsPduTransmission.
+  if buffer:len() < 27 or buffer(0,3):uint() ~= 0x030303
+      or buffer(4,1):uint() ~= 6 or buffer(13,1):uint() ~= 1
+      or not channels[buffer(18,4):uint()] then return false end
+  local size = buffer(22,4):uint()
+  if size < 1 or size > 16384 or 26 + size ~= buffer:len() then return false end
+  rls.dissector(buffer, pinfo, tree)
+  return true
+end)

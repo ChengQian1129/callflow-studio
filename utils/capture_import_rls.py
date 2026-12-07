@@ -1,5 +1,8 @@
-"""Read the physical hop carried by the fixed UERANSIM RLS decoder profile."""
-from lab_capture import field
+"""Read the physical hop carried by the UERANSIM RLS decoder profile."""
+import hashlib
+import re
+
+from lab_capture import field, fields
 
 
 def rls_observation(proto, rls, udp, carrier):
@@ -36,8 +39,23 @@ def rls_observation(proto, rls, udp, carrier):
     if not 0 <= channel <= 7 or field(rls, 'ueransim_rls.channel') != str(channel):
         return unresolved
     uplink = channel >= 5
-    src_is_gnb = carrier['src_port'] == '4997'
-    dst_is_gnb = carrier['dst_port'] == '4997'
-    if src_is_gnb != (not uplink) or dst_is_gnb != uplink:
-        return {'unresolved': 'UERANSIM RLS channel and UDP endpoint disagree'}
+    source_port, target_port = carrier['src_port'], carrier['dst_port']
+    if (not carrier['src'] or not carrier['dst']
+            or any(not re.fullmatch(r'[0-9]{1,5}', port) or not 1 <= int(port) <= 65535
+                   for port in (source_port, target_port))
+            or (carrier['src'], source_port) == (carrier['dst'], target_port)):
+        return {'unresolved': 'UERANSIM RLS UDP endpoints are incomplete or indistinguishable'}
     return {'direction': 'uplink' if uplink else 'downlink'}
+
+
+def nas_relay_payload(proto, field_name, node_ids):
+    witnesses = fields(proto, field_name)
+    if len(witnesses) != 1:
+        return None
+    witness, = witnesses
+    raw = witness.get('value', '')
+    size = witness.get('size', '')
+    if (not re.fullmatch(r'[0-9]{1,5}', size) or not 3 <= int(size) <= 65535
+            or len(raw) != 2 * int(size) or not re.fullmatch(r'[0-9a-fA-F]+', raw)):
+        return None
+    return hashlib.sha256(bytes.fromhex(raw)).digest(), node_ids[witness]
