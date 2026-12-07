@@ -1350,7 +1350,9 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, 
                 valid = valid and (profile == 'lte-radio-dlt149' or (
                     layers[0].get('pos') == '0' and layers[0].get('size') == field(packet, 'frame.cap_len')))
             counts[profile][1] += bool(valid)
-            if valid and confirmed_frames is not None and len(chunks) == 1:
+            if valid and confirmed_frames is not None and profile == RLS_PROFILE:
+                confirmed_frames.add(frame)
+            elif valid and confirmed_frames is not None and len(chunks) == 1:
                 # Packet-level replacement is safe only for a single complete
                 # DATA payload. Other chunks may carry SCTP control messages.
                 data_chunks = [chunk for chunk in packet.findall('proto[@name="sctp"]/field[@name="sctp.chunk"]')
@@ -1371,7 +1373,7 @@ def _auto_decode(decoded, available, run_decoder, cancelled, eligible, *, scoped
             continue
         confirmed = {}
         for candidate in group:
-            if candidate not in available or candidate not in eligible:
+            if candidate == RLS_PROFILE or candidate not in available or candidate not in eligible:
                 continue
             digest = _profile_digest(candidate)
             if run_decoder(trial, candidate, DECODER_PROFILES[candidate][1]):
@@ -1413,25 +1415,52 @@ def _pdml_packets(stream):
             root.clear()
 
 
-def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output):
+def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *, sparse=False):
     merged = decoded.with_name('merged.pdml')
     with ExitStack() as stack:
         paths = [decoded, *alternatives.values()]
         readers = [_pdml_packets(stack.enter_context(path.open('rb'))) for path in paths]
+        if sparse:
+            # The filtered alternative includes only packets containing the protocol.
+            candidate, = readers[1:]
+            replacements = (packet for packet in candidate if int(field(packet, 'frame.number')) in choices)
+            rows = ((packet, next(replacements)) if frame in choices else (packet,)
+                    for frame, packet in enumerate(readers[0], 1))
+        else:
+            rows = zip(*readers, strict=True)
         output = stack.enter_context(merged.open('wb'))
         output.write(b'<?xml version="1.0" encoding="utf-8"?>\n<pdml>\n')
-        for frame, packets in enumerate(zip(*readers, strict=True), 1):
+        for frame, packets in enumerate(rows, 1):
             if cancelled():
                 raise CaptureImportError('Import cancelled.')
             if any(field(packet, 'frame.number') != str(frame) for packet in packets):
                 raise ET.ParseError('Decoder outputs disagree on packet sequence')
-            alternative_packets = dict(zip(alternatives, packets[1:], strict=True))
+            alternative_packets = dict(zip(alternatives, packets[1:], strict=not sparse))
             packet = alternative_packets.get(choices.get(frame), packets[0])
             output.write(ET.tostring(packet, encoding='utf-8'))
             if output.tell() > max_output:
                 raise CaptureImportError('Decoded output exceeds the configured import limit.')
         output.write(b'</pdml>\n')
     merged.replace(decoded)
+
+
+def _recover_rls_frames(decoded, selected, run_decoder, cancelled, max_output):
+    trial = decoded.with_name('radio-candidate.pdml')
+    digest = _profile_digest(RLS_PROFILE)
+    flags = [flag for name in (*selected, RLS_PROFILE) for flag in DECODER_PROFILES[name][1]]
+    flags.extend(('-Y', 'ueransim_rls'))
+    try:
+        if not run_decoder(trial, RLS_PROFILE, flags):
+            return {}
+        frames = set()
+        _auto_decoder_probe(trial, cancelled, (RLS_PROFILE,), confirmed_frames=frames)
+        if not frames:
+            return {}
+        _merge_pdml_frames(decoded, {RLS_PROFILE: trial}, dict.fromkeys(frames, RLS_PROFILE), cancelled, max_output,
+                           sparse=True)
+        return {RLS_PROFILE: digest}
+    finally:
+        trial.unlink(missing_ok=True)
 
 
 def _combine_sctp_decodes(decoded, available, selected, run_decoder, cancelled, max_output, *, preserve_frames=()):
@@ -2247,6 +2276,9 @@ class CaptureImportStore:
                     # Restrict PPID 0 overrides to verified frames when the baseline already decodes Diameter.
                     selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible,
                                                      scoped_sctp=bool(diameter_sctp_frames))
+                    if RLS_PROFILE in available and RLS_PROFILE in eligible and RLS_PROFILE not in selected_profiles:
+                        selected_profiles.update(_recover_rls_frames(
+                            decoded, selected_profiles, run_decoder, projection_cancelled, self.max_output))
                     if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
                         selected_profiles.update(_try_japanese_mtp3(
                             decoded, selected_profiles, run_decoder, projection_cancelled,
