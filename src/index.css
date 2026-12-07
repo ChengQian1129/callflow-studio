@@ -520,15 +520,21 @@ textarea:focus-visible {
 .studio-flow-scope {
   position: absolute;
   z-index: 31;
-  bottom: 20px;
+  bottom: 34px;
   left: 50%;
   transform: translateX(-50%);
 }
 .studio-flow-scope .lg-segmented {
-  --lg-tab-width: 112px;
-  --lg-segment-lens: rgb(71 85 105 / 16%);
-  --lg-segment-label: #172437;
+  --lg-tab-width: 114px;
+  --lg-segment-track: rgb(100 116 139 / 13%);
+  --lg-segment-lens: rgb(148 163 184 / 11%);
+  --lg-segment-label: #253348;
+  --lg-lens-drop: rgb(30 41 59 / 9%);
+  --lg-lens-grow-x: 18px;
+  --lg-lens-grow-y: 10px;
 }
+.studio-flow-scope .lg-tab { font-size: 12px; }
+.studio-flow-scope .lg-tab[aria-checked="true"] { font-weight: 600; }
 /* Keep the real labels above the moving lens and remove its optical label copy. */
 .studio-flow-scope .lg-segmented .lg-tab-lensed { opacity: 0; }
 .studio-flow-scope .lg-segmented .lg-tab-labels:not(.lg-tab-lensed) {
