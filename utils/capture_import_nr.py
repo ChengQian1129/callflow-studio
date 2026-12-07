@@ -148,12 +148,12 @@ def nr_radio_observation(proto, parents, location, envelope, epochs):
     if outer == 'mac-nr':
         identity = wire['rnti']
         if wire['rntiType'] != 3 or not identity or identity > 65519:
-            return {'unresolved': 'No scoped NR C-RNTI'}
+            return {**direction, 'identityConflict': 'No scoped NR C-RNTI'}
         decoded = _context_values(outer_proto, outer, 'rnti')
         if decoded and _number(decoded) != identity:
-            return {'unresolved': 'Conflicting NR C-RNTI'}
+            return {**direction, 'identityConflict': 'Conflicting NR C-RNTI'}
     elif not wire['ueId']:
-        return {'unresolved': 'No scoped NR radio UEId'}
+        return {**direction, 'identityConflict': 'No scoped NR radio UEId'}
 
     scope = ('nr-radio', location.get('sectionNumber') or '0', location['interfaceId'] or '0', outer, identity)
     epoch, previous_record, release_seen = epochs.get(scope, (0, None, False))
