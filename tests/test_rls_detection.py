@@ -12,8 +12,11 @@ class RlsDetectionTest(unittest.TestCase):
     def test_retains_verified_envelope_with_malformed_inner_fields(self):
         for decoded_channel, ports, expected in (
             (1, (4997, 5062), [1, 1]),
+            (1, (47639, 5062), [1, 1]),
+            (1, (47639, 0), [1, 0]),
+            (1, (4997, 4997), [1, 1]),
             (3, (4997, 5062), [1, 0]),
-            (1, (5062, 4997), [1, 0]),
+            (1, (5062, 4997), [1, 1]),
         ):
             with self.subTest(decoded_channel=decoded_channel, ports=ports):
                 wire = bytearray(27)
