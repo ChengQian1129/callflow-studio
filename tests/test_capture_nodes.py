@@ -6,9 +6,10 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
+from xml.etree import ElementTree as ET
 
 from utils.capture_import import decode_pdml
-from utils.capture_participants import parse_node_config
+from utils.capture_participants import parse_node_config, ran_setup_observation
 
 
 def packet(frame, protocol, message, *, vlan=10, association="1"):
@@ -47,6 +48,46 @@ class CaptureNodeTests(unittest.TestCase):
             decode_pdml(source, output, node_config=node_config)
             index = json.loads((output / "index.json").read_bytes())
         return [row["nodeParticipants"] for row in index["messages"]]
+
+    def test_xn_setup_declares_only_the_scoped_global_ng_ran_node_id(self):
+        def observe(identity, *, procedure="17"):
+            proto = ET.fromstring(f"""
+              <proto name="xnap"><field name="xnap.XnAP_PDU">
+                <field name="xnap.initiatingMessage_element">
+                  <field name="xnap.procedureCode" show="{procedure}"/>
+                  <field name="xnap.initiatingMessage_value_element">
+                    <field name="xnap.XnSetupRequest_element" testId="setup">
+                      <field name="xnap.protocolIEs"><field>
+                        <field name="xnap.ProtocolIE_Field_element">
+                          <field name="xnap.id" show="14"/>
+                          <field name="xnap.protocolIE_Field_value_element">
+                            <field name="xnap.GlobalNG_RANNode_ID" testId="identity">{identity}</field>
+                          </field>
+                        </field>
+                      </field></field>
+                    </field>
+                  </field>
+                </field>
+              </field></proto>""")
+            return ran_setup_observation(proto, {node: node.get("testId") for node in proto.iter()})
+
+        gnb = """<field name="xnap.gNB_element">
+          <field name="xnap.plmn_id" value="99f907"/>
+          <field name="xnap.gnb_id" show="0">
+            <field name="per.bit_string_length" show="28"/><field name="xnap.gnb_ID" value="0000b000"/>
+          </field>
+        </field>"""
+        enb = """<field name="xnap.ng_eNB_element">
+          <field name="xnap.plmn_id" value="130062"/>
+          <field name="xnap.enb_id"><field name="xnap.enb_ID_shortmacro" value="000040"/></field>
+        </field>"""
+        self.assertEqual(observe(gnb), ("setup", ("999-70 / gNB 2816 (28 bits)", "gNB", "Global NG-RAN Node ID", "identity")))
+        self.assertEqual(observe(enb), ("setup", ("310-260 / ng-eNB Short Macro 1", "ng-eNB", "Global NG-RAN Node ID", "identity")))
+        for invalid in ("", gnb + enb, gnb.replace('show="28"', 'show="21"'),
+                        gnb.replace("99f907", "99f9f7"), gnb.replace("0000b000", "0000b001")):
+            with self.subTest(identity=invalid):
+                self.assertEqual(observe(invalid), ("setup", None))
+        self.assertIsNone(observe(gnb, procedure="6"))
 
     def test_x2_setup_scopes_global_enb_ids_to_distinct_sctp_peers(self):
         def setup(frame, *, response=False, association="3", identifier="0019d0", ppid="27"):

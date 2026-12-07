@@ -550,47 +550,45 @@ def _ran_pdu_message(proto, *, outer_only=False):
     return kind, name, witness
 
 
-def x2_setup_observation(proto, node_ids):
+def ran_setup_observation(proto, node_ids):
+    protocol = proto.get('name')
+    x2 = protocol == 'x2ap'
+    name, pdu, procedure, ie_id, id_field = (
+        ('X2', 'X2AP', '6', '21', 'GlobalENB_ID_element') if x2 else
+        ('Xn', 'XnAP', '17', '14', 'GlobalNG_RANNode_ID'))
     outer = _ran_pdu_message(proto, outer_only=True)
-    if outer is None or outer[:2] not in (('initiatingMessage', 'X2SetupRequest'),
-                                        ('successfulOutcome', 'X2SetupResponse')):
+    if outer is None or outer[:2] not in (('initiatingMessage', name + 'SetupRequest'),
+                                        ('successfulOutcome', name + 'SetupResponse')):
         return None
     kind, _, body = outer
-    wrapper = proto.find(f'./field[@name="x2ap.X2AP_PDU"]/field[@name="x2ap.{kind}_element"]')
-    if [node.get('show') for node in wrapper.findall('./field[@name="x2ap.procedureCode"]')] != ['6']:
+    wrapper = proto.find(f'./field[@name="{protocol}.{pdu}_PDU"]/field[@name="{protocol}.{kind}_element"]')
+    if [node.get('show') for node in wrapper.findall(f'./field[@name="{protocol}.procedureCode"]')] != [procedure]:
         return None
-    # TS 36.423 V18.4.0 §§8.3.3.2, 9.1.2.3–4 and 9.2.22. Each
-    # message identifies its own sender; served-cell PLMNs are unrelated.
+    # TS 36.423 V18.4.0 §§8.3.3.2, 9.1.2.3–4 and 9.2.22, and
+    # TS 38.423 V18.9.0 §§8.4.1, 9.1.3.1–2 and 9.2.2.1–4.
+    # The mandatory identity IE identifies the sender of this Setup message.
     identity = None
-    ies = body.findall('./field[@name="x2ap.protocolIEs"]/field/field[@name="x2ap.ProtocolIE_Field_element"]')
-    advertised = [ie for ie in ies if any(node.get('show') == '21'
-                  for node in ie.findall('./field[@name="x2ap.id"]'))]
-    if (len(advertised) == 1
-            and [node.get('show') for node in advertised[0].findall('./field[@name="x2ap.id"]')] == ['21']):
-        ids = advertised[0].findall('./field[@name="x2ap.protocolIE_Field_value_element"]'
-                                    '/field[@name="x2ap.GlobalENB_ID_element"]')
-        if len(ids) == 1 and (value := _global_enb_id(ids[0])):
-            identity = value, node_ids[ids[0]]
+    ies = body.findall(f'./field[@name="{protocol}.protocolIEs"]/field/field[@name="{protocol}.ProtocolIE_Field_element"]')
+    advertised = [(ie, [node.get('show') for node in ie.findall(f'./field[@name="{protocol}.id"]')])
+                  for ie in ies]
+    matches = [(ie, identifiers) for ie, identifiers in advertised if ie_id in identifiers]
+    if len(matches) == 1 and matches[0][1] == [ie_id]:
+        ids = matches[0][0].findall(f'./field[@name="{protocol}.protocolIE_Field_value_element"]'
+                                   f'/field[@name="{protocol}.{id_field}"]')
+        if len(ids) == 1 and (parsed := _x2_enb_id(ids[0]) if x2 else _xn_node_id(ids[0])):
+            value, role = parsed
+            label = 'Global eNB ID' if x2 else 'Global NG-RAN Node ID'
+            identity = value, role, label, node_ids[ids[0]]
     return node_ids[body], identity
 
 
-def _global_enb_id(node):
-    plmns = node.findall('./field[@name="x2ap.pLMN_Identity"]')
-    choices = node.findall('./field[@name="x2ap.eNB_ID"]')
-    if len(plmns) != 1 or len(choices) != 1:
-        return None
-    plmn = plmns[0].get('value', '').lower()
+def _ran_id_value(node, plmn_name, kind, bits, identifier):
+    plmns = node.findall(f'./field[@name="{plmn_name}"]')
+    plmn = plmns[0].get('value', '').lower() if len(plmns) == 1 else ''
     if not re.fullmatch(r'[0-9]{2}[0-9f][0-9]{3}', plmn):
         return None
     mcc = plmn[1] + plmn[0] + plmn[3]
     mnc = plmn[5] + plmn[4] + (plmn[2] if plmn[2] != 'f' else '')
-    widths = {'macro_eNB_ID': ('Macro', 20), 'home_eNB_ID': ('Home', 28),
-              'short_Macro_eNB_ID': ('Short Macro', 18), 'long_Macro_eNB_ID': ('Long Macro', 21)}
-    identifiers = [(widths[name], child.get('value', '')) for child in choices[0]
-                   if (name := child.get('name', '').removeprefix('x2ap.')) in widths]
-    if len(identifiers) != 1:
-        return None
-    (kind, bits), identifier = identifiers[0]
     padding = -bits % 8
     if not re.fullmatch(f'[0-9a-fA-F]{{{(bits + padding) // 4}}}', identifier):
         return None
@@ -598,6 +596,50 @@ def _global_enb_id(node):
     if value & ((1 << padding) - 1):
         return None
     return f'{mcc}-{mnc} / {kind} {value >> padding}'
+
+
+def _ran_enb_bits(choice, variants):
+    variants_present = [(variants[child.get('name')], child.get('value', '')) for child in choice
+                        if child.get('name') in variants]
+    if len(variants_present) == 1:
+        (kind, bits), identifier = variants_present[0]
+        return kind, bits, identifier
+    return None
+
+
+def _x2_enb_id(node):
+    choices = node.findall('./field[@name="x2ap.eNB_ID"]')
+    variants = {'x2ap.macro_eNB_ID': ('Macro', 20), 'x2ap.home_eNB_ID': ('Home', 28),
+                'x2ap.short_Macro_eNB_ID': ('Short Macro', 18), 'x2ap.long_Macro_eNB_ID': ('Long Macro', 21)}
+    if len(choices) == 1 and (bits := _ran_enb_bits(choices[0], variants)):
+        if value := _ran_id_value(node, 'x2ap.pLMN_Identity', *bits):
+            return value, 'eNB'
+    return None
+
+
+def _xn_node_id(node):
+    nodes = [child for child in node if child.get('name') in ('xnap.gNB_element', 'xnap.ng_eNB_element')]
+    if len(nodes) != 1:
+        return None
+    peer, = nodes
+    if peer.get('name') == 'xnap.gNB_element':
+        choices = peer.findall('./field[@name="xnap.gnb_id"]')
+        if len(choices) != 1 or choices[0].get('show') != '0':
+            return None
+        lengths = choices[0].findall('./field[@name="per.bit_string_length"]')
+        ids = choices[0].findall('./field[@name="xnap.gnb_ID"]')
+        width = lengths[0].get('show', '') if len(lengths) == 1 else ''
+        if len(ids) == 1 and re.fullmatch(r'2[2-9]|3[0-2]', width):
+            if value := _ran_id_value(peer, 'xnap.plmn_id', 'gNB', int(width), ids[0].get('value', '')):
+                return f'{value} ({width} bits)', 'gNB'
+    else:
+        choices = peer.findall('./field[@name="xnap.enb_id"]')
+        variants = {'xnap.enb_ID_macro': ('ng-eNB Macro', 20), 'xnap.enb_ID_shortmacro': ('ng-eNB Short Macro', 18),
+                    'xnap.enb_ID_longmacro': ('ng-eNB Long Macro', 21)}
+        if len(choices) == 1 and (bits := _ran_enb_bits(choices[0], variants)):
+            if value := _ran_id_value(peer, 'xnap.plmn_id', *bits):
+                return value, 'ng-eNB'
+    return None
 
 
 RAN_PROCEDURE_DIRECTIONS = {
@@ -1889,14 +1931,15 @@ def _radio_relay_bindings(bindings, relay_epochs):
     return result, conflicts
 
 
-def _x2_setup_evidence(messages):
+def _ran_setup_evidence(messages):
     setup, claims, roles = {}, defaultdict(dict), {}
     for message in messages:
-        observation = message.pop('_x2Setup', None)
+        observation = message.pop('_ranSetup', None)
         if observation is None:
             continue
         field_id, identity = observation
-        evidence = {'basis': 'X2AP X2 Setup', 'messageId': message['id'],
+        basis = 'X2AP X2 Setup' if message['protocol'] == 'X2AP' else 'XnAP Xn Setup'
+        evidence = {'basis': basis, 'messageId': message['id'],
                     'frame': message['frames'][0], 'fieldId': field_id}
         endpoints = [_selectors(message, side, None) for side in ('source', 'target')]
         keys = tuple(_endpoint_key(message, side, selectors)
@@ -1907,8 +1950,8 @@ def _x2_setup_evidence(messages):
                 roles.setdefault(key, evidence)
         witness = None
         if identity:
-            value, field_id = identity
-            witness = {**evidence, 'fieldId': field_id, 'value': value, 'kind': 'Global eNB ID'}
+            value, role, label, field_id = identity
+            witness = {**evidence, 'fieldId': field_id, 'value': value, 'kind': label, 'role': role}
             if scoped:
                 claims[keys[0]].setdefault(value, witness)
         setup[message['id']] = evidence, scoped, witness
@@ -1920,7 +1963,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
     n3_bindings = ngap_n3_bindings(messages, relay_epochs=relay_epochs)
     ambiguous_m3ua_networks = _ambiguous_m3ua_network_observations(messages)
     _link_xn_handover_releases(messages)
-    x2_setup, x2_claims, x2_roles = _x2_setup_evidence(messages)
+    ran_setup, ran_claims, ran_roles = _ran_setup_evidence(messages)
     by_id = {message['id']: message for message in messages}
     rls_sockets = {message['id']: message.pop('_rlsSockets') for message in messages if '_rlsSockets' in message}
     diameter_peers = defaultdict(dict)
@@ -2272,8 +2315,8 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
         message_sockets.update(message.pop('_n3Sockets', {}))
         message_sockets.update(message.pop('_ngapSockets', {}))
-        x2_sockets = message.pop('_x2Sockets', {})
-        message_sockets.update(x2_sockets)
+        ran_sockets = message.pop('_ranPeerSockets', {})
+        message_sockets.update(ran_sockets)
         message_sockets.update(rls_sockets.get(message['id']) or rls_sockets.get(
             message.get('decoderOccurrence', {}).get('carrierId'), {}))
         pfcp_node_ids = message.pop('_pfcpNodeIds', {})
@@ -2344,28 +2387,37 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 proof = {**proof, 'observedSocket': message_sockets[side]}
                 if side in pfcp_node_ids:
                     proof['observedNodeId'] = pfcp_node_ids[side]
-            if side in x2_sockets:
-                setup = x2_setup.get(message['id'])
-                prior_role = x2_roles.get(key)
+            if side in ran_sockets:
+                setup = ran_setup.get(message['id'])
+                prior_role = ran_roles.get(key)
                 frame = message['frames'][0]
                 if setup or (prior_role and prior_role['frame'] < frame):
                     role_evidence, scoped, sender = setup or (prior_role, True, None)
-                    peer_ids = x2_claims.get(key, {})
+                    peer_ids = ran_claims.get(key, {})
                     other = 'target' if side == 'source' else 'source'
-                    other_ids = x2_claims.get(keys[other], {})
+                    other_ids = ran_claims.get(keys[other], {})
                     # Conflicting declarations invalidate its association-wide ID.
                     # Subsequent observations only inherit an already witnessed claim.
                     conflict = scoped and (len(peer_ids) > 1 or peer_ids.keys() & other_ids.keys())
                     identity = sender if side == 'source' else None
                     if scoped and not conflict:
                         identity = next(iter(peer_ids.values()), None)
-                    if conflict or proof.get('role') not in (None, 'eNB'):
-                        lane, label = key, x2_sockets[side]['label']
-                        proof = {**observed_sockets[key][2], 'observedSocket': x2_sockets[side],
+                    observed_roles = {peer['role']: peer for peer in peer_ids.values()
+                                      if setup or peer['frame'] < frame}
+                    if not scoped and identity:
+                        observed_roles[identity['role']] = identity
+                    generic = 'eNB' if message['protocol'] == 'X2AP' else 'NG-RAN'
+                    role = generic
+                    if generic == 'NG-RAN' and len(observed_roles) == 1:
+                        (role, witness), = observed_roles.items()
+                        role_evidence = {field: witness[field] for field in ('basis', 'frame', 'fieldId', 'messageId')}
+                    if conflict or proof.get('role') not in (None, role, generic):
+                        lane, label = key, ran_sockets[side]['label']
+                        proof = {**observed_sockets[key][2], 'observedSocket': ran_sockets[side],
                                  'reason': 'Conflicting node evidence'}
-                    proof = {**proof, 'status': 'observed', 'role': 'eNB', 'roleEvidence': role_evidence}
                     if identity and not conflict and (setup or identity['frame'] < frame):
-                        proof['observedNodeId'] = identity
+                        proof['observedNodeId'] = {field: value for field, value in identity.items() if field != 'role'}
+                    proof = {**proof, 'status': 'observed', 'role': role, 'roleEvidence': role_evidence}
             matched_role = diameter_exchange_roles.get((message['id'], key))
             if matched_role and side in message_sockets and proof.get('observedIdentity'):
                 role, witness = matched_role
