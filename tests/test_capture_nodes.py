@@ -40,8 +40,8 @@ def packet(frame, protocol, message, *, vlan=10, association="1"):
     </packet>"""
 
 
-def radio_packet(frame, name, direction, *, interface=0, ue_id=0, inner='', decoded_direction=None):
-    wire = b'mac-nr' + bytes((1, direction, 3, 2, 0x46, 1, 3, 0, ue_id, 1, 0))
+def radio_packet(frame, name, direction, *, interface=0, ue_id=0, inner='', decoded_direction=None, rnti=0x4601):
+    wire = b'mac-nr' + bytes((1, direction, 3, 2)) + rnti.to_bytes(2, 'big') + bytes((3, 0, ue_id, 1, 0))
     rrc = f'<proto name="nr-rrc"><field name="nr-rrc.{name}_element"/></proto>'
     if inner:
         rrc = f'<proto name="rlc-nr"><field name="rlc-nr.context">{inner}</field>{rrc}</proto>'
@@ -159,6 +159,20 @@ class CaptureNodeTests(unittest.TestCase):
         self.assertEqual(len(set(lane[:4])), 1)
         self.assertEqual(len(set(lane[5:])), 1)
         self.assertEqual(len({lane[0], lane[4], lane[5]}), 3)
+
+    def test_nr_without_scoped_rnti_retains_roles_and_uses_separate_lanes(self):
+        rows = self.decode(
+            radio_packet(1, 'rrcSetup', 1, rnti=0),
+            radio_packet(2, 'rrcSetupComplete', 0, rnti=0),
+            radio_packet(3, 'rrcSetup', 1, rnti=0, decoded_direction=0),
+        )
+        for frame, roles in ((1, ['gNB', 'UE']), (2, ['UE', 'gNB'])):
+            nodes = rows[frame - 1]
+            self.assertEqual([nodes[side]['role'] for side in ('source', 'target')], roles)
+            self.assertTrue(all(node['reason'] == 'No scoped NR C-RNTI' and node['evidence']['frame'] == frame
+                                for node in nodes.values()))
+        self.assertEqual(len({node['id'] for row in rows[:2] for node in row.values()}), 4)
+        self.assertTrue(all('role' not in node for node in rows[2].values()))
 
     def test_xn_setup_declares_only_the_scoped_global_ng_ran_node_id(self):
         def observe(identity, *, procedure="17"):
