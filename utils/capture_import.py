@@ -748,6 +748,11 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
             # payloads and transport fields without dropping unknown decodes.
             if name == 'http2':
                 streams = [node for node in proto if node.get('name') == 'http2.stream']
+                sockets = None
+                if (parents.get(proto) is packet and physical_transport is not None
+                        and parents.get(physical_transport) is packet and physical_transport.get('name') == 'tcp'):
+                    sockets = observed_transport_sockets(
+                        without_ipv4_decode_stub(protos[:index]), physical_transport, node_ids)
                 # Wireshark emits a decoded MIME tree beside its DATA field.
                 # A single stream in this occurrence gives the body an exact owner.
                 multipart = [node for node in proto if node.tag == 'proto'
@@ -775,6 +780,8 @@ def decode_pdml(path: Path, directory: Path, cancelled=lambda: False, *, decoder
                         'http': {'kind': 'unknown'}, 'frames': [], 'packetLocations': [], 'readingFieldIds': []},
                         'fields': [], 'seen': set(), 'ended': False, 'request_frames': set(), 'final_headers': set()})
                     message = group['meta']
+                    if sockets and '_http2Sockets' not in message:
+                        message['_http2Sockets'] = dict(zip(('source', 'target'), sockets))
                     reading_roots = [stream, *(multipart if kind == '0' else ())]
                     if kind == '0' and json_body is not None:
                         reading_roots.append(json_body)

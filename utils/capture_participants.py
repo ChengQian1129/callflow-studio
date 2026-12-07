@@ -2315,6 +2315,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
         point_codes = message.pop('_ss7PointCodes', {})
         carrier_sockets = message.pop('_ss7CarrierSockets', {})
         message_sockets = message.pop('_pfcpIdentitySockets', {})
+        message_sockets.update(message.pop('_http2Sockets', {}))
         message_sockets.update(message.pop('_diameterObservedSockets', {}))
         message_sockets.update(message.pop('_n3Sockets', {}))
         message_sockets.update(message.pop('_ngapSockets', {}))

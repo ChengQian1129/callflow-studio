@@ -43,11 +43,32 @@ def write_probes(classic, multi_section):
     multi_section.write_bytes(section * 2)
 
 
+def write_http2_probe(path):
+    source = ipaddress.IPv4Address('192.0.2.10').packed
+    target = ipaddress.IPv4Address('198.51.100.20').packed
+    # Cleartext HTTP/2 preface, empty SETTINGS, and an END_HEADERS | END_STREAM
+    # GET request using HPACK static entries for :method, :scheme and :path.
+    payload = (b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n'
+               + bytes.fromhex('000000040000000000 000003010500000001 828684'))
+    tcp = struct.pack('!HHIIBBHHH', 45670, 7777, 1, 1, 0x50, 0x18, 65535, 0, 0)
+    pseudo = struct.pack('!4s4sBBH', source, target, 0, 6, len(tcp) + len(payload))
+    tcp_checksum = checksum(pseudo + tcp + payload + bytes(len(payload) % 2))
+    tcp = tcp[:16] + struct.pack('!H', tcp_checksum) + tcp[18:]
+    ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(tcp) + len(payload),
+                     1, 0, 64, 6, 0, source, target)
+    frame = (bytes.fromhex('0200000000020200000000010800') + ip[:10]
+             + struct.pack('!H', checksum(ip)) + ip[12:] + tcp + payload)
+    path.write_bytes(struct.pack('<IHHIIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+                     + struct.pack('<IIII', 1, 0, len(frame), len(frame)) + frame)
+
+
 def exercise(setup, playwright, scratch):
     install = scratch / 'Installed Studio'
     capture = scratch / 'probe.pcap'
     multi_section = scratch / 'two-sections.pcapng'
+    http2 = scratch / 'http2.pcap'
     write_probes(capture, multi_section)
+    write_http2_probe(http2)
     setup_hash = sha256(setup)
     require(setup.with_suffix('.exe.sha256').read_text(encoding='ascii').split()[0] == setup_hash,
             'Setup checksum mismatch.')
@@ -65,7 +86,7 @@ def exercise(setup, playwright, scratch):
             print(f'Verified {len(manifest["files"])} installed payload files. Setup SHA-256 {setup_hash}', flush=True)
             driver = Path(__file__).with_name('smoke_packaged_studio.mjs')
             subprocess.run(['node', str(driver), str(playwright), str(install), str(capture),
-                            str(multi_section), str(scratch)],
+                            str(multi_section), str(http2), str(scratch)],
                            check=True, timeout=150)
         finally:
             uninstall = install / 'Uninstall Callflow Studio.exe'
