@@ -1316,10 +1316,10 @@ def _auto_decoder_probe(pdml, cancelled, profiles=(), *, confirmed_frames=None, 
             eligible.append(DIAMETER_TCP_PROFILE)
         for name in eligible:
             counts.setdefault(name, [0, 0])[0] += 1
-        # NR framing is checked from its outer UDP bytes, independently of
-        # malformed or unsupported messages inside the radio payload.
+        # Radio profiles verify the outer framing independently of malformed
+        # or unsupported fields inside the radio payload.
         for profile in profiles:
-            if profile not in eligible or (profile != NR_RADIO_PROFILE
+            if profile not in eligible or (profile not in (NR_RADIO_PROFILE, RLS_PROFILE)
                                            and packet.find('.//proto[@name="_ws.malformed"]') is not None):
                 continue
             protocol = DECODER_PROFILES[profile][0]
