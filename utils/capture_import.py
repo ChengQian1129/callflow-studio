@@ -1416,7 +1416,7 @@ def _pdml_packets(stream):
 
 
 def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *, sparse=False):
-    merged = decoded.with_name('merged.pdml')
+    merged = decoded.with_name('merged.pdml.gz' if sparse else 'merged.pdml')
     with ExitStack() as stack:
         paths = [decoded, *alternatives.values()]
         readers = [_pdml_packets(stack.enter_context(path.open('rb'))) for path in paths]
@@ -1428,7 +1428,8 @@ def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *,
                     for frame, packet in enumerate(readers[0], 1))
         else:
             rows = zip(*readers, strict=True)
-        output = stack.enter_context(merged.open('wb'))
+        output = stack.enter_context(gzip.open(merged, 'wb', compresslevel=1) if sparse else merged.open('wb'))
+        size = 0
         output.write(b'<?xml version="1.0" encoding="utf-8"?>\n<pdml>\n')
         for frame, packets in enumerate(rows, 1):
             if cancelled():
@@ -1437,11 +1438,15 @@ def _merge_pdml_frames(decoded, alternatives, choices, cancelled, max_output, *,
                 raise ET.ParseError('Decoder outputs disagree on packet sequence')
             alternative_packets = dict(zip(alternatives, packets[1:], strict=not sparse))
             packet = alternative_packets.get(choices.get(frame), packets[0])
-            output.write(ET.tostring(packet, encoding='utf-8'))
-            if output.tell() > max_output:
+            size += output.write(ET.tostring(packet, encoding='utf-8'))
+            if size > max_output:
                 raise CaptureImportError('Decoded output exceeds the configured import limit.')
         output.write(b'</pdml>\n')
+    if sparse:
+        decoded.unlink()
+        return merged
     merged.replace(decoded)
+    return decoded
 
 
 def _recover_rls_frames(decoded, selected, run_decoder, cancelled, max_output):
@@ -1451,14 +1456,14 @@ def _recover_rls_frames(decoded, selected, run_decoder, cancelled, max_output):
     flags.extend(('-Y', 'ueransim_rls'))
     try:
         if not run_decoder(trial, RLS_PROFILE, flags):
-            return {}
+            return decoded, {}
         frames = set()
         _auto_decoder_probe(trial, cancelled, (RLS_PROFILE,), confirmed_frames=frames)
         if not frames:
-            return {}
-        _merge_pdml_frames(decoded, {RLS_PROFILE: trial}, dict.fromkeys(frames, RLS_PROFILE), cancelled, max_output,
+            return decoded, {}
+        merged = _merge_pdml_frames(decoded, {RLS_PROFILE: trial}, dict.fromkeys(frames, RLS_PROFILE), cancelled, max_output,
                            sparse=True)
-        return {RLS_PROFILE: digest}
+        return merged, {RLS_PROFILE: digest}
     finally:
         trial.unlink(missing_ok=True)
 
@@ -2281,9 +2286,6 @@ class CaptureImportStore:
                     # Restrict PPID 0 overrides to verified frames when the baseline already decodes Diameter.
                     selected_profiles = _auto_decode(decoded, available, run_decoder, projection_cancelled, eligible,
                                                      scoped_sctp=bool(diameter_sctp_frames))
-                    if RLS_PROFILE in available and RLS_PROFILE in eligible and RLS_PROFILE not in selected_profiles:
-                        selected_profiles.update(_recover_rls_frames(
-                            decoded, selected_profiles, run_decoder, projection_cancelled, self.max_output))
                     if MTP3_JAPAN_PROFILE in available and MTP3_JAPAN_PROFILE in eligible:
                         selected_profiles.update(_try_japanese_mtp3(
                             decoded, selected_profiles, run_decoder, projection_cancelled,
@@ -2292,6 +2294,10 @@ class CaptureImportStore:
                         recovered, m3ua_ppid0_frames = _combine_sctp_decodes(
                             decoded, available, selected_profiles, run_decoder, projection_cancelled, self.max_output,
                             preserve_frames=diameter_sctp_frames)
+                        selected_profiles.update(recovered)
+                    if RLS_PROFILE in available and RLS_PROFILE in eligible:
+                        decoded, recovered = _recover_rls_frames(
+                            decoded, selected_profiles, run_decoder, projection_cancelled, self.max_output)
                         selected_profiles.update(recovered)
                 except ET.ParseError:
                     raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None
@@ -2304,12 +2310,13 @@ class CaptureImportStore:
                 raise CaptureImportError('The decoder configuration changed. Retry importing the capture.')
             timing_mark('projectionStarted')
             try:
-                summary = decode_pdml(decoded, result_directory, projection_cancelled,
-                                      decoder_profile=tuple(selected_profiles), m3ua_ppid0_frames=m3ua_ppid0_frames,
-                                      max_details=self.max_output, compress_details=True, timing_mark=timing_mark,
-                                      unpublished_details=True,  # This attempt is hidden until the job is ready.
-                                      node_config=data.get('nodeConfig'), fxt=data.get('fxt'),
-                                      analysis_profile=data.get('analysisProfile'))
+                with (gzip.open(decoded, 'rb') if decoded.suffix == '.gz' else decoded.open('rb')) as source:
+                    summary = decode_pdml(source, result_directory, projection_cancelled,
+                                          decoder_profile=tuple(selected_profiles), m3ua_ppid0_frames=m3ua_ppid0_frames,
+                                          max_details=self.max_output, compress_details=True, timing_mark=timing_mark,
+                                          unpublished_details=True,  # This attempt is hidden until the job is ready.
+                                          node_config=data.get('nodeConfig'), fxt=data.get('fxt'),
+                                          analysis_profile=data.get('analysisProfile'))
             except ET.ParseError as error:
                 logger.warning('Invalid capture decoder XML at line %d, column %d', *error.position)
                 raise CaptureImportError('The decoder output could not be read. Retry decoding the retained capture.') from None
@@ -2325,13 +2332,21 @@ class CaptureImportStore:
                 raise CaptureImportError('No supported signaling messages were decoded. The current draft was not changed.')
             decoded_digest = hashlib.sha256()
             timing_mark('compressionStarted')
-            with decoded.open('rb') as source, gzip.open(decoded.with_suffix('.pdml.gz'), 'wb', compresslevel=1) as archive:
+            with ExitStack() as stack:
+                compressed = decoded.suffix == '.gz'
+                source = stack.enter_context(gzip.open(decoded, 'rb') if compressed else decoded.open('rb'))
+                if not compressed:
+                    archive = stack.enter_context(gzip.open(decoded.with_suffix('.pdml.gz'), 'wb', compresslevel=1))
                 while chunk := source.read(1024 * 1024):
                     if self._cancelled(owner, identity, attempt):
                         raise CaptureImportError('Import cancelled.')
                     decoded_digest.update(chunk)
-                    archive.write(chunk)
-            decoded.unlink()
+                    if not compressed:
+                        archive.write(chunk)
+            if compressed:
+                decoded.replace(decoded.with_name('decoded.pdml.gz'))
+            else:
+                decoded.unlink()
             timing_mark('compressionFinished')
             with job_lock(directory):
                 data = self.read(owner, identity)
