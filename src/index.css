@@ -541,8 +541,36 @@ textarea:focus-visible {
   --lg-foreground: #23354d;
   font-weight: 500;
 }
+.studio-saved-flow-panel {
+  width: min(42rem, calc(100vw - 160px));
+  border-radius: 16px;
+  transform-origin: top right;
+  transition: opacity 170ms ease-out, transform 210ms cubic-bezier(.22, 1, .36, 1);
+}
+.studio-saved-flow-panel[data-state="closed"] {
+  opacity: 0;
+  transform: translateY(-4px) scale(.985);
+  pointer-events: none;
+  transition-duration: 110ms;
+}
+@starting-style {
+  .studio-saved-flow-panel[data-state="open"] {
+    opacity: 0;
+    transform: translateY(-6px) scale(.98);
+  }
+}
+.studio-saved-flow-search {
+  padding: 5px 10px 5px 5px;
+  border-radius: 25px;
+  background: #edf2f8;
+}
+.studio-saved-flow-search .lg-input { max-width: none; }
+@media (prefers-reduced-motion: reduce) {
+  .studio-saved-flow-panel,
+  .studio-saved-flow-panel[data-state="closed"] { transition: none; }
+}
 @media (prefers-reduced-transparency: reduce) {
-  .studio-glass-action.lg-button {
+  .studio-glass-action.lg-button, .studio-saved-flow-search .lg-glass {
     --lg-glass: #fff;
     --lg-filter: none !important;
     --lg-blur: 0px;

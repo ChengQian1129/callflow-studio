@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Eye, Loader2, Network, Search } from 'lucide-react';
+import { SearchField } from 'glisse';
+import StudioActionButton from './StudioActionButton';
+import { desktopEnvironment } from '../utils/desktopEnvironment';
+import { useTransitionPresence } from '../hooks/useTransitionPresence';
 import { labJson, loadLabRun, type LabRun, type LabRunSummary } from '../utils/labProcedure';
 import { filterOpen5gsSourceCases, type Open5gsCaseEvidenceFilter, type Open5gsSourceCase, type Open5gsSourceCaseCatalog } from '../utils/open5gsCatalog';
 
@@ -28,6 +32,8 @@ export default function ProcedureRunMenu({ onLoad, onOpenCatalog, sourceRead = f
   const [open5gsError, setOpen5gsError] = useState('');
   const [error, setError] = useState('');
   const root = useRef<HTMLDivElement>(null);
+  const windowsStudio = Boolean(desktopEnvironment()?.openFileMenu);
+  const popup = useTransitionPresence(open && windowsStudio);
 
   useEffect(() => {
     if (!open) return;
@@ -103,14 +109,21 @@ export default function ProcedureRunMenu({ onLoad, onOpenCatalog, sourceRead = f
   const runtimeRuns = runs.filter(run => run.runtime_status);
   const nativeTestRuns = runs.filter(run => !run.runtime_status && run.coverage_status === 'native_test_only');
   const verifiedCount = runs.length - runtimeRuns.length - nativeTestRuns.length;
-  return <div className="relative" ref={root}>
-    <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} aria-haspopup="dialog"
+  return <div className="relative" ref={root} onKeyDown={event => {
+    if (!open || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    root.current?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')?.focus();
+  }}>
+    <StudioActionButton type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} aria-haspopup="dialog"
       className="flex items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100">
       {busy ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />}
       {busy ? 'Loading flows' : 'Browse saved flows'} <ChevronDown size={12} />
-    </button>
-    {open && <div role="dialog" aria-label="End-to-end flows" className="absolute right-0 top-full z-[60] mt-3 flex max-h-[min(78vh,720px)] w-[min(42rem,calc(100vw-2rem))] flex-col rounded-lg border border-slate-200 bg-white shadow-xl"
-      onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>
+    </StudioActionButton>
+    {(windowsStudio ? popup.present : open) && <div ref={windowsStudio ? popup.ref : undefined}
+      role="dialog" aria-label="End-to-end flows" aria-hidden={!open || undefined} data-state={popup.state}
+      className={`absolute right-0 top-full z-[60] mt-3 flex max-h-[min(78vh,720px)] w-[min(42rem,calc(100vw-2rem))] flex-col rounded-lg border border-slate-200 bg-white shadow-xl${windowsStudio ? ' studio-saved-flow-panel' : ''}`}>
       <div className="border-b border-slate-100 px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -139,12 +152,17 @@ export default function ProcedureRunMenu({ onLoad, onOpenCatalog, sourceRead = f
             Ericsson cases
           </a>}
         </div>
-        <label className="mt-3 flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-slate-500 focus-within:border-blue-400">
+        {windowsStudio ? <div data-theme="light" className="studio-saved-flow-search mt-3 flex items-center gap-3">
+          <SearchField className="min-w-0 flex-1"
+            aria-label={activeTab === 'saved' ? 'Search saved flows' : 'Search Open5GS cases'} value={query} onValueChange={setQuery}
+            placeholder={activeTab === 'saved' ? 'Flow name or ID' : 'Suite, test function, or protocol'} />
+          <span className="text-[11px] tabular-nums text-slate-500">{activeTab === 'saved' ? filteredRuns.length : filteredSourceCases.length}</span>
+        </div> : <label className="mt-3 flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-slate-500 focus-within:border-blue-400">
           <Search size={14} aria-hidden="true" />
           <input type="search" aria-label={activeTab === 'saved' ? 'Search saved flows' : 'Search Open5GS cases'} value={query} onChange={e => setQuery(e.target.value)} placeholder={activeTab === 'saved' ? 'Flow name or ID' : 'Suite, test function, or protocol'}
             className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400" />
           <span className="text-[11px] tabular-nums text-slate-400">{activeTab === 'saved' ? filteredRuns.length : filteredSourceCases.length}</span>
-        </label>
+        </label>}
         {activeTab === 'open5gs' && <div className="mt-2 flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-[11px] text-slate-500">
             Suite
