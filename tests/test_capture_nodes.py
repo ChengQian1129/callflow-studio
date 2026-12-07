@@ -91,6 +91,50 @@ class CaptureNodeTests(unittest.TestCase):
                         self.assertEqual(source["evidence"]["basis"], "PFCP CP Function Features IE")
                         self.assertEqual(source["evidence"]["frame"], 1)
 
+    def test_ngap_amf_requires_matching_handshakes_on_distinct_associations(self):
+        def response(frame, *, association, peer_port, vlan=10, pointer="00", name="amf.example"):
+            payload = f"""
+              <field name="ngap.NGSetupResponse_element">
+                <field name="ngap.AMFName" show="{name}"/>
+                <field name="ngap.ServedGUAMIList" show="1">
+                  <field name="ngap.ServedGUAMIItem_element">
+                    <field name="ngap.gUAMI_element">
+                      <field name="ngap.pLMNIdentity" value="99f907"/>
+                      <field name="ngap.aMFRegionID" value="02"/>
+                      <field name="ngap.aMFSetID" value="0040"/>
+                      <field name="ngap.aMFPointer" value="{pointer}"/>
+                    </field>
+                  </field>
+                </field>
+              </field>"""
+            return (packet(frame, "ngap", "NGSetupResponse", vlan=vlan, association=association)
+                    .replace("initiatingMessagevalue", "successfulOutcome_value")
+                    .replace("initiatingMessage", "successfulOutcome")
+                    .replace("32002", str(peer_port))
+                    .replace('<field name="ngap.NGSetupResponse_element"/>', payload))
+
+        first = response(1, association="1", peer_port=32002)
+        cases = (
+            ("matching independent handshakes", {}, True),
+            ("same association, different peer path", {"association": "1"}, False),
+            ("different VLAN", {"vlan": 20}, False),
+            ("conflicting GUAMI", {"pointer": "04"}, False),
+            ("missing valid GUAMI", {"pointer": ""}, False),
+        )
+        for scenario, changes, merged in cases:
+            with self.subTest(scenario=scenario):
+                second = response(2, **({"association": "2", "peer_port": 32003} | changes))
+                one, two = (row["source"] for row in self.decode(first, second))
+                self.assertEqual(one["role"], "AMF")
+                self.assertEqual(two["role"], "AMF")
+                self.assertEqual(one["id"] == two["id"], merged)
+                if merged:
+                    self.assertEqual(one["evidence"]["peerFrame"], 2)
+                    self.assertEqual(two["evidence"]["peerFrame"], 1)
+                else:
+                    self.assertNotIn("peerFrame", one["evidence"])
+                    self.assertNotIn("peerFrame", two["evidence"])
+
     def test_role_evidence_stays_with_its_association_and_vlan(self):
         for protocol, setup, roles in (
             ("f1ap", "F1SetupRequest", ("gNB-DU", "gNB-CU")),
