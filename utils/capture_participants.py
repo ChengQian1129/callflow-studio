@@ -185,11 +185,13 @@ def parse_node_config(source):
 
 
 def ngap_roles(proto):
+    if proto.find('.//proto[@name="_ws.malformed"]') is not None:
+        return None
     body = proto
     message_name = None
     if proto.find('./field[@name="ngap.NGAP_PDU"]') is not None:
         outer = _ran_pdu_message(proto, outer_only=True)
-        if outer is None:
+        if outer is None or outer[0] != _ran_pdu_kind(outer[1]):
             return None
         _, message_name, body = outer
 
@@ -215,7 +217,7 @@ def ngap_roles(proto):
                 branches = [child for child in identity if child.get('name', '').startswith('ngap.')
                             and child.get('name', '').endswith('_element')]
                 if len(branches) == 1 and (choice := choices.get(branches[0].get('name'))):
-                    if identity.get('show') == choice[0] and body.find('.//proto[@name="_ws.malformed"]') is None:
+                    if identity.get('show') == choice[0]:
                         ran = choice[1]
         return ran, 'AMF', 'NG Setup request'
     if matches('NGSetupResponse') or matches('NGSetupFailure'):
@@ -312,6 +314,8 @@ def ngap_roles(proto):
 
 
 def s1ap_roles(proto):
+    if proto.find('.//proto[@name="_ws.malformed"]') is not None:
+        return None
     # TS 36.413 V17.6.0 sections 8.2.1–8.2.4, 8.3.1–8.3.3, 8.4.1–8.4.4,
     # 8.6.2.1–8.6.2.3 and 8.7.3.
     directions = {
@@ -365,7 +369,7 @@ def s1ap_roles(proto):
     }
     if proto.find('./field[@name="s1ap.S1AP_PDU"]') is not None:
         outer = _ran_pdu_message(proto, outer_only=True)
-        if outer and (roles := directions.get(outer[1])):
+        if outer and outer[0] == _ran_pdu_kind(outer[1]) and (roles := directions.get(outer[1])):
             return (*roles, 'S1AP ' + outer[1])
         return None
     matches = [message for message in directions if fields(proto, 's1ap.' + message + '_element')]
@@ -578,6 +582,15 @@ def _link_xn_handover_releases(messages):
                 }
 
 
+def _ran_pdu_kind(name):
+    # TS 38.413 and TS 36.413 classify Handover Command as the reply to Handover Required.
+    if name == 'HandoverCommand' or name.endswith(('Response', 'Complete', 'Confirm', 'Acknowledge')):
+        return 'successfulOutcome'
+    if name.endswith(('Failure', 'Refuse')):
+        return 'unsuccessfulOutcome'
+    return 'initiatingMessage'
+
+
 def split_ran_roles(proto):
     protocol = proto.get('name')
     direction, upstream, downstream = SPLIT_RAN_DIRECTIONS[protocol]
@@ -589,9 +602,7 @@ def split_ran_roles(proto):
     kind, name, witness = message
     if name not in upstream and name not in downstream:
         return None
-    expected = ('successfulOutcome' if name.endswith(('Response', 'Complete', 'Confirm', 'Acknowledge')) else
-                'unsuccessfulOutcome' if name.endswith(('Failure', 'Refuse')) else 'initiatingMessage')
-    if kind != expected:
+    if kind != _ran_pdu_kind(name):
         return None
     roles = direction if name in upstream else direction[::-1]
     return (*roles, protocol.upper() + ' ' + name), witness
