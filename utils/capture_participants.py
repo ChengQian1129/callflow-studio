@@ -2262,6 +2262,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
             if distinct_point_codes or (source in observed_sockets and target in observed_sockets):
                 conflicts.add(lane)
     radio_relays = {}
+    radio_core_evidence = {}
     relay_candidates, relay_conflicts = _radio_relay_bindings(bindings, relay_epochs)
     for radio, (core, evidence) in relay_candidates.items():
         radio_lane, _, radio_proof = cache[radio]
@@ -2271,6 +2272,7 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                 and radio_proof.get('role') == 'gNB' and core_proof.get('role') in ('gNB', 'NG-RAN')
                 and (not radio_proof.get('declaration') or radio_lane == core_lane)):
             radio_relays[radio] = (core, evidence)
+            radio_core_evidence.setdefault(core, evidence)
     radio_core_lanes = {cache[core][0] for core, _ in radio_relays.values()}
     amf_claims = defaultdict(dict)
     for message, keys, _ in bindings:
@@ -2386,6 +2388,9 @@ def resolve_participants(messages, access_witnesses, node_config, *, pfcp_witnes
                     proof = {**proof, 'roleEvidence': proof['evidence'], 'evidence': relay_evidence}
             if lane in radio_core_lanes and label == 'NG-RAN':
                 label = 'gNB'
+            if (message['protocol'] == 'NGAP' and key in radio_core_evidence
+                    and proof.get('role') == 'NG-RAN' and not proof.get('reason')):
+                proof = {**proof, 'role': 'gNB', 'roleEvidence': radio_core_evidence[key]}
             if key in amf_bindings:
                 lane, witness = amf_bindings[key]
                 proof = {**proof, 'roleEvidence': proof['evidence'], 'evidence': witness}

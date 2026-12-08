@@ -195,7 +195,11 @@ class RadioRelayTest(unittest.TestCase):
                 if merged:
                     self.assertEqual(ran['evidence']['downlink']['frame'], messages[-2]['order'][0])
                     self.assertEqual(ran['evidence']['downlink']['peerFrame'], messages[-1]['order'][0])
+                    self.assertEqual(core['role'], 'gNB')
+                    self.assertEqual(core['roleEvidence'], ran['evidence'])
                 else:
+                    self.assertEqual(core['role'], 'NG-RAN')
+                    self.assertNotIn('roleEvidence', core)
                     if name == 'ambiguous peers':
                         self.assertEqual(ran['reason'], 'Conflicting node evidence')
                     self.assertNotIn('downlink', ran['evidence'])

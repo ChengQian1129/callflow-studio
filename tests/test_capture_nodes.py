@@ -174,6 +174,19 @@ class CaptureNodeTests(unittest.TestCase):
         self.assertEqual(len({node['id'] for row in rows[:2] for node in row.values()}), 4)
         self.assertTrue(all('role' not in node for node in rows[2].values()))
 
+    def test_nr_system_information_does_not_join_a_ue_context(self):
+        broadcast = radio_packet(1, 'systemInformation', 1, rnti=0)
+        setup = radio_packet(2, 'rrcSetup', 1, rnti=0x4601)
+        rows = self.decode(broadcast, setup)
+        self.assertEqual(rows[0]['source']['role'], 'gNB')
+        self.assertEqual(rows[0]['target']['role'], 'UE')
+        self.assertEqual(rows[0]['source']['reason'], 'No scoped NR C-RNTI')
+        self.assertEqual(rows[0]['target']['reason'], 'No scoped NR C-RNTI')
+        self.assertNotEqual(rows[0]['source']['id'], rows[1]['source']['id'])
+        self.assertNotEqual(rows[0]['target']['id'], rows[1]['target']['id'])
+        self.assertNotEqual(rows[0]['source']['id'], rows[1]['source']['id'])
+        self.assertEqual(rows[1]['source']['role'], 'gNB')
+
     def test_xn_setup_declares_only_the_scoped_global_ng_ran_node_id(self):
         def observe(identity, *, procedure="17"):
             proto = ET.fromstring(f"""
